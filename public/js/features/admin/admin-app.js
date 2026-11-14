@@ -1,5 +1,5 @@
 import { adminStore } from './state.js';
-import { renderLogin } from './auth.js';
+import { renderLogin, renderServerError } from './auth.js';
 import { renderDashboard } from './dashboard.js';
 import * as defaultApiClient from '../../shared/api.js';
 
@@ -30,6 +30,7 @@ export function createAdminApp(options = {}) {
     updateEnquiryStatus: apiClient.updateEnquiryStatus,
     deleteEnquiry: apiClient.deleteEnquiry,
     uploadMedia: apiClient.uploadMedia,
+    refreshSession: () => refreshSession(),
     renderDashboard: () => {
       const root = getRoot();
       if (root) renderDashboard(root, store, context);
@@ -63,8 +64,18 @@ export function createAdminApp(options = {}) {
         store.setUser(session.user);
         store.setProjects(session.projects || []);
         store.setSettings(session.settings || null);
-        store.setEnquiries(session.enquiries || []);
-        store.setActivity(session.activity || {});
+        store.setEnquiries(session.enquiries);
+        store.setActivity(session.activity);
+        if (session.availability) {
+          store.setAvailability(session.availability);
+        } else {
+          store.setAvailability({
+            projects: 'available',
+            settings: 'available',
+            enquiries: Array.isArray(session.enquiries) ? 'available' : 'unavailable',
+            activity: session.activity && typeof session.activity === 'object' ? 'available' : 'unavailable'
+          });
+        }
 
         if (root) {
           renderDashboard(root, store, context);
@@ -77,9 +88,17 @@ export function createAdminApp(options = {}) {
       }
     } catch (err) {
       if (currentSeq !== sessionSequence) return;
-      store.reset();
+
+      // DO NOT reset user or clear cookie on server/network failure
+      // Provide a clean recoverable server error view with Retry action
       if (root) {
-        renderLogin(root, err.message || 'Session verification failed.', context);
+        const hasActiveDashboard = Boolean(root.querySelector('.admin-shell'));
+        if (hasActiveDashboard) {
+          store.notice(err.message || 'Connection lost. Please retry.', true);
+          renderDashboard(root, store, context);
+        } else {
+          renderServerError(root, err.message, context, () => refreshSession());
+        }
       }
     }
   }

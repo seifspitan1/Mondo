@@ -40,6 +40,34 @@ export async function recordEvent(type, slug = '') {
  * @returns {Promise<{ project_open: number, trailer_play: number, form_start: number, enquiry_submitted: number }>}
  */
 export async function getActivityMetrics() {
+  if (!isSupabaseConfigured()) {
+    const error = new Error('Database service is not configured.');
+    error.status = 503;
+    error.code = 'UNCONFIGURED';
+    throw error;
+  }
+
+  let data;
+  let error;
+  try {
+    const res = await findAllEventTypes();
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    console.error('Database transport failure while loading activity metrics:', err.message || err);
+    const transportErr = new Error('Failed to communicate with the database.');
+    transportErr.status = 500;
+    transportErr.cause = err;
+    throw transportErr;
+  }
+
+  if (error) {
+    console.error('Failed to load event types for activity metrics:', error.message || error);
+    const dbErr = new Error(error.message || 'Database query error while loading activity metrics.');
+    dbErr.status = 500;
+    throw dbErr;
+  }
+
   const metrics = {
     project_open: 0,
     trailer_play: 0,
@@ -47,22 +75,12 @@ export async function getActivityMetrics() {
     enquiry_submitted: 0
   };
 
-  if (!isSupabaseConfigured()) {
-    return metrics;
-  }
-
-  try {
-    const { data, error } = await findAllEventTypes();
-
-    if (!error && Array.isArray(data)) {
-      for (const row of data) {
-        if (typeof metrics[row.type] === 'number') {
-          metrics[row.type] += 1;
-        }
+  if (Array.isArray(data)) {
+    for (const row of data) {
+      if (typeof metrics[row.type] === 'number') {
+        metrics[row.type] += 1;
       }
     }
-  } catch (err) {
-    console.error('Error fetching activity metrics:', err.message);
   }
 
   return metrics;

@@ -5,22 +5,41 @@ import { findAllProjects, upsertProject } from '../repositories/project.reposito
 
 /**
  * Returns list of projects, merging database overrides onto defaults.
+ * For public reads (strict: false), gracefully falls back to canonical defaults on database errors.
+ * For admin reads (strict: true), propagates database errors to prevent fabricated workspace state.
  * @param {boolean} includeHidden
+ * @param {object} options
+ * @param {boolean} options.strict
  * @returns {Promise<Array<object>>}
  */
-export async function getProjects(includeHidden = false) {
+export async function getProjects(includeHidden = false, { strict = false } = {}) {
   const merged = new Map(defaultProjects.map((p) => [p.id, { ...p }]));
 
-  if (isSupabaseConfigured()) {
+  try {
     const overrides = await findAllProjects();
     for (const [id, project] of overrides) {
       merged.set(id, project);
     }
+  } catch (err) {
+    if (strict) {
+      throw err;
+    }
+    // Public website fallback: log diagnostic and gracefully serve canonical defaults
+    console.warn('Projects falling back to canonical defaults on public read:', err.message || err);
   }
 
   return [...merged.values()]
     .filter((p) => includeHidden || p.published)
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+}
+
+/**
+ * Strict admin read: returns full project portfolio including hidden drafts.
+ * Requires verified database access; throws if database is unconfigured or failing.
+ * @returns {Promise<Array<object>>}
+ */
+export async function getAdminProjects() {
+  return await getProjects(true, { strict: true });
 }
 
 /**
@@ -55,7 +74,7 @@ export async function saveProject(projectInput) {
   }
 
   const project = parsed.data;
-  const existing = await getProjects(true);
+  const existing = await getAdminProjects();
   if (existing.some((x) => x.slug === project.slug && x.id !== project.id)) {
     const error = new Error('This project URL is already in use.');
     error.status = 409;

@@ -46,9 +46,47 @@ export async function adminLogin(username, password) {
 }
 
 export async function checkSession() {
-  const res = await fetch('/api/v1/session');
-  if (!res.ok) return { authenticated: false };
-  return await res.json();
+  let res;
+  try {
+    res = await fetch('/api/v1/session');
+  } catch (err) {
+    const netErr = new Error('Network error. Unable to reach the studio workspace.');
+    netErr.status = 0;
+    netErr.isNetworkError = true;
+    throw netErr;
+  }
+
+  // HTTP 401 indicates genuine lack of authentication
+  if (res.status === 401) {
+    return { authenticated: false };
+  }
+
+  // Server error (5xx) or unexpected status: do not treat as unauthenticated
+  if (!res.ok) {
+    let message = 'Studio workspace is temporarily unavailable.';
+    try {
+      const data = await res.json();
+      if (data && typeof data.error === 'string') {
+        // Sanitize: do not expose internal stack traces or database details
+        if (!data.error.includes('stack') && !data.error.includes('node_modules') && !data.error.includes('at ')) {
+          message = data.error;
+        }
+      }
+    } catch {}
+
+    const serverErr = new Error(message);
+    serverErr.status = res.status;
+    serverErr.isServerError = true;
+    throw serverErr;
+  }
+
+  try {
+    return await res.json();
+  } catch (err) {
+    const parseErr = new Error('Invalid response received from the studio workspace.');
+    parseErr.status = res.status;
+    throw parseErr;
+  }
 }
 
 export async function adminLogout() {

@@ -33,3 +33,7 @@ export function getSupabase() {
 }
 
 export const STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'mondo-media';
+
+export function _resetSupabaseClientForTesting() {
+  supabaseClient = null;
+}

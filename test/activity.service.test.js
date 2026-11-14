@@ -37,12 +37,15 @@ test('Activity Service: recordEvent validates event types strictly', async () =>
   );
 });
 
-test('Activity Service: getActivityMetrics returns zeroed structure when unconfigured', async () => {
-  const metrics = await getActivityMetrics();
-  assert.deepEqual(metrics, {
-    project_open: 0,
-    trailer_play: 0,
-    form_start: 0,
-    enquiry_submitted: 0
-  });
+test('Activity Service: getActivityMetrics throws controlled 503 when unconfigured', async () => {
+  await assert.rejects(
+    async () => {
+      await getActivityMetrics();
+    },
+    (err) => {
+      assert.equal(err.status, 503);
+      assert.match(err.message, /Database service is not configured/);
+      return true;
+    }
+  );
 });

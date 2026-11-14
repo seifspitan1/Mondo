@@ -100,9 +100,17 @@ test('Enquiry Service: submitEnquiry fails gracefully with 503 when database is 
   );
 });
 
-test('Enquiry Service: getEnquiries returns empty list when database is unconfigured', async () => {
-  const list = await getEnquiries(100);
-  assert.deepEqual(list, []);
+test('Enquiry Service: getEnquiries throws controlled 503 when database is unconfigured', async () => {
+  await assert.rejects(
+    async () => {
+      await getEnquiries(100);
+    },
+    (err) => {
+      assert.equal(err.status, 503);
+      assert.match(err.message, /Database service is not configured/);
+      return true;
+    }
+  );
 });
 
 test('Enquiry Service: updateEnquiryStatus validates status enum and fails closed on unconfigured DB', async () => {

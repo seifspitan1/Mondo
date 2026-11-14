@@ -41,9 +41,14 @@ export default async function handler(req, res) {
     if (!isAdmin(req)) {
       return res.status(403).json({ error: 'Admin access required.' });
     }
-    const limit = Number(req.query?.limit || 500);
-    const enquiries = await getEnquiries(limit);
-    return res.status(200).json({ ok: true, enquiries });
+    try {
+      const limit = Number(req.query?.limit || 500);
+      const enquiries = await getEnquiries(limit);
+      return res.status(200).json({ ok: true, enquiries });
+    } catch (err) {
+      const status = err.status || 500;
+      return res.status(status).json({ error: err.message || 'Could not load enquiries.' });
+    }
   }
 
   // 3. ADMIN STATUS UPDATE: PATCH

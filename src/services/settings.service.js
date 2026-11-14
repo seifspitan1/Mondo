@@ -4,18 +4,38 @@ import { settingsSchema, firstError } from '../schemas/settings.schema.js';
 import { findStudioSettings, upsertStudioSettings } from '../repositories/settings.repository.js';
 
 /**
- * Returns studio settings, falling back to canonical defaults if unconfigured.
+ * Returns studio settings.
+ * For public reads (strict: false), gracefully falls back to canonical defaults on database errors.
+ * For admin reads (strict: true), propagates database errors to prevent fabricated workspace state.
+ * @param {object} options
+ * @param {boolean} options.strict
  * @returns {Promise<object>}
  */
-export async function getSettings() {
-  if (isSupabaseConfigured()) {
+export async function getSettings({ strict = false } = {}) {
+  try {
     const settings = await findStudioSettings();
     if (settings) {
       return settings;
     }
+    // Database query succeeded with 0 overrides: return defaultSettings
+    return defaultSettings;
+  } catch (err) {
+    if (strict) {
+      throw err;
+    }
+    // Public website fallback: log diagnostic and gracefully serve canonical defaults
+    console.warn('Studio settings falling back to canonical defaults on public read:', err.message || err);
+    return defaultSettings;
   }
+}
 
-  return defaultSettings;
+/**
+ * Strict admin read: returns studio settings.
+ * Requires verified database access; throws if database is unconfigured or failing.
+ * @returns {Promise<object>}
+ */
+export async function getAdminSettings() {
+  return await getSettings({ strict: true });
 }
 
 /**

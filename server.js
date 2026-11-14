@@ -165,7 +165,8 @@ app.use((req, res) => {
 });
 
 // If run directly via node server.js, start listening
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+const isMain = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (isMain) {
   app.listen(port, () => {
     console.log(`MONDO local server running at http://localhost:${port}`);
   });
