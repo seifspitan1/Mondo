@@ -1,4 +1,5 @@
 import { icons } from '../../../shared/icons.js';
+import { adminIcons } from '../admin-icons.js';
 import { escapeHtml } from '../../../shared/dom.js';
 import { confirmDeleteEnquiry } from '../ui/dialogs.js';
 import {
@@ -30,6 +31,28 @@ export function filterEnquiries(enquiries = [], statusFilter = 'All', search = '
  * @returns {string}
  */
 export function generateInboxTabHtml(state) {
+  const isUnavailable = state.availability?.enquiries === 'unavailable' || !Array.isArray(state.enquiries);
+
+  if (isUnavailable) {
+    return `
+      <div class="inbox-toolbar">
+        <input type="search" id="lead-search" value="" placeholder="Search names, email, or briefs" aria-label="Search enquiries" disabled />
+        <select id="lead-status-filter" aria-label="Filter enquiry status" disabled>
+          <option selected>All</option>
+        </select>
+      </div>
+
+      <div class="admin-empty admin-empty-error">
+        ${adminIcons.alertTriangle(32)}
+        <h3>Inbox temporarily unavailable.</h3>
+        <p>We couldn’t load client briefs from the database. Unaffected studio sections remain accessible.</p>
+        <button id="retry-inbox-btn" class="button button-outline" style="margin-top: 1.5rem; display: inline-flex; align-items: center; gap: 8px;">
+          ${adminIcons.refresh(14)} Retry Inbox
+        </button>
+      </div>
+    `;
+  }
+
   const filtered = filterEnquiries(state.enquiries, state.statusFilter, state.search);
 
   return `
@@ -130,11 +153,30 @@ export function renderInboxTab(target, store, context = {}) {
   const container = typeof target === 'string' ? document.getElementById(target) : target;
   if (!container) return;
 
-  const updateStatusFn = context.updateEnquiryStatus || defaultUpdateEnquiryStatus;
-  const deleteFn = context.deleteEnquiry || defaultDeleteEnquiry;
-
   const state = store.getState();
+  const isUnavailable = state.availability?.enquiries === 'unavailable' || !Array.isArray(state.enquiries);
+
   container.innerHTML = generateInboxTabHtml(state);
+
+  if (isUnavailable) {
+    const retryBtn = container.querySelector('#retry-inbox-btn');
+    retryBtn?.addEventListener('click', async () => {
+      retryBtn.disabled = true;
+      retryBtn.innerHTML = `${icons.spinner(14)} Retrying...`;
+      try {
+        if (typeof context.refreshSession === 'function') {
+          await context.refreshSession();
+        } else if (typeof context.refresh === 'function') {
+          await context.refresh();
+        }
+      } catch (err) {
+        console.error('Retry inbox error:', err);
+      }
+    });
+    return;
+  }
+
+  const updateStatusFn = context.updateEnquiryStatus || defaultUpdateEnquiryStatus;
 
   // Search input: preserve focus and cursor position across re-renders
   const searchInput = container.querySelector('#lead-search');

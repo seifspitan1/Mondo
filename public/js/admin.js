@@ -5,7 +5,13 @@
 
 import { initAdminApp } from './features/admin/admin-app.js';
 import { adminStore } from './features/admin/state.js';
-import { icons } from './shared/icons.js';
+import { icons as sharedIcons } from './shared/icons.js';
+import { adminIcons } from './features/admin/admin-icons.js';
+
+const icons = {
+  ...sharedIcons,
+  ...adminIcons
+};
 import {
   checkSession,
   adminLogin,
@@ -17,6 +23,7 @@ import {
   uploadMedia
 } from './shared/api.js';
 import { escapeHtml } from './shared/dom.js';
+import { renderServerError, generateServerErrorHtml } from './features/admin/auth.js';
 
 export {
   initAdminApp,
@@ -30,7 +37,9 @@ export {
   updateEnquiryStatus,
   deleteEnquiry,
   uploadMedia,
-  escapeHtml
+  escapeHtml,
+  renderServerError,
+  generateServerErrorHtml
 };
 
 // Automatic bootstrap on DOM ready

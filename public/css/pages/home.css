@@ -599,10 +599,8 @@ body {
   margin-top: 20px;
 }
 
-.faq-section .muted {
-  font-size: 14px;
+.faq-section .text-link {
   margin-top: 24px;
-  margin-bottom: 12px;
 }
 
 .faq-list {

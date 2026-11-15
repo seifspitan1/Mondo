@@ -10,6 +10,12 @@ export function createInitialState() {
     settings: null,
     enquiries: [],
     activity: {},
+    availability: {
+      projects: 'available',
+      settings: 'available',
+      enquiries: 'available',
+      activity: 'available'
+    },
     user: null,
     editor: null,
     busy: false,
@@ -79,12 +85,22 @@ export function createAdminStore(initialState = {}) {
     },
 
     setEnquiries(enquiries) {
-      state.enquiries = Array.isArray(enquiries) ? enquiries : [];
+      state.enquiries = Array.isArray(enquiries) ? enquiries : null;
       notify();
     },
 
     setActivity(activity) {
-      state.activity = activity || {};
+      state.activity = activity && typeof activity === 'object' ? activity : null;
+      notify();
+    },
+
+    setAvailability(availability) {
+      state.availability = {
+        projects: availability?.projects || 'available',
+        settings: availability?.settings || 'available',
+        enquiries: availability?.enquiries || 'available',
+        activity: availability?.activity || 'available'
+      };
       notify();
     },
 

@@ -162,21 +162,15 @@ test('GET /api/v1/session characterization: method, token verification, and payl
   const badTokenJson = await badTokenRes.json();
   assert.equal(badTokenJson.authenticated, false);
 
-  // Valid session token
+  // Valid session token (unconfigured DB returns 503 to prevent silent fake fallbacks)
   process.env.JWT_SECRET = 'a-super-secret-jwt-key-with-over-32-chars';
   const token = signAdminToken('mondo-admin');
   const authRes = await fetch(`${baseUrl}/api/v1/session`, {
     headers: { cookie: `${COOKIE_NAME}=${token}` }
   });
-  assert.equal(authRes.status, 200);
+  assert.equal(authRes.status, 503);
   const authJson = await authRes.json();
-  assert.equal(authJson.authenticated, true);
-  assert.equal(authJson.user.username, 'mondo-admin');
-  assert.equal(authJson.user.role, 'admin');
-  assert.equal(Array.isArray(authJson.projects), true);
-  assert.equal(typeof authJson.settings, 'object');
-  assert.equal(Array.isArray(authJson.enquiries), true);
-  assert.equal(typeof authJson.activity, 'object');
+  assert.match(authJson.error, /Database service is temporarily unavailable/);
 });
 
 // ---------------------------------------------------------------------------
@@ -336,16 +330,15 @@ test('/api/v1/enquiries characterization: methods, Content-Type, honeypot, and a
   const unauthGet = await fetch(`${baseUrl}/api/v1/enquiries`);
   assert.equal(unauthGet.status, 403);
 
-  // Admin GET authenticated
+  // Admin GET authenticated (without database configured, fails gracefully with 503)
   process.env.JWT_SECRET = 'a-super-secret-jwt-key-with-over-32-chars';
   const token = signAdminToken('admin');
   const authGet = await fetch(`${baseUrl}/api/v1/enquiries`, {
     headers: { cookie: `${COOKIE_NAME}=${token}` }
   });
-  assert.equal(authGet.status, 200);
+  assert.equal(authGet.status, 503);
   const authGetJson = await authGet.json();
-  assert.equal(authGetJson.ok, true);
-  assert.equal(Array.isArray(authGetJson.enquiries), true);
+  assert.match(authGetJson.error, /Database service is not configured/);
 
   // Admin PATCH missing id or status
   const badPatch = await fetch(`${baseUrl}/api/v1/enquiries`, {

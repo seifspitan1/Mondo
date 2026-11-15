@@ -29,15 +29,12 @@ export function updateFooterSocials(settings, root = document) {
 
 /**
  * Updates the hero section description text if provided.
- * @param {string} tagline
- * @param {Document|HTMLElement} [root=document]
+ * Hero tagline permanently removed from homepage per design specs.
+ * @param {string} [_tagline]
+ * @param {Document|HTMLElement} [_root=document]
  */
-export function updateHeroTagline(tagline, root = document) {
-  if (!tagline) return;
-  const taglineEl = root.querySelector('.hero-description');
-  if (taglineEl) {
-    taglineEl.textContent = tagline;
-  }
+export function updateHeroTagline(_tagline, _root = document) {
+  // Hero tagline permanently removed from homepage
 }
 
 // Track active async operations for stale request cancellation
@@ -100,9 +97,7 @@ export async function mountHome({
       currentPackages = data.settings.packages;
       renderPackages(packagesContainer, currentPackages, isMonthly);
     }
-    if (data.settings?.tagline) {
-      updateHeroTagline(data.settings.tagline, root);
-    }
+    // Tagline rendering removed per homepage design specs
     if (data.settings) {
       updateFooterSocials(data.settings, root);
     }

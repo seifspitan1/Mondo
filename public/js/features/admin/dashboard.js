@@ -33,15 +33,24 @@ export const TAB_HEADERS = {
  * @returns {string}
  */
 export function generateDashboardShellHtml(state) {
-  const hasNewLeads = Array.isArray(state.enquiries) && state.enquiries.some((l) => l.status === 'New');
+  const isEnquiriesUnavailable = state.availability?.enquiries === 'unavailable' || !Array.isArray(state.enquiries);
+  const isActivityUnavailable = state.availability?.activity === 'unavailable' || !state.activity;
+
+  const hasNewLeads = !isEnquiriesUnavailable && state.enquiries.some((l) => l.status === 'New');
   const publishedCount = Array.isArray(state.projects)
     ? state.projects.filter((p) => p.published).length.toString().padStart(2, '0')
     : '00';
-  const newLeadsCount = Array.isArray(state.enquiries)
-    ? state.enquiries.filter((l) => l.status === 'New').length.toString().padStart(2, '0')
-    : '00';
-  const projectOpensCount = state.activity?.project_open || 0;
-  const briefsCount = state.activity?.enquiry_submitted || 0;
+  const newLeadsCount = isEnquiriesUnavailable
+    ? 'Unavailable'
+    : (Array.isArray(state.enquiries)
+        ? state.enquiries.filter((l) => l.status === 'New').length.toString().padStart(2, '0')
+        : '00');
+  const projectOpensCount = isActivityUnavailable
+    ? 'Unavailable'
+    : (state.activity?.project_open ?? 0);
+  const briefsCount = isActivityUnavailable
+    ? 'Unavailable'
+    : (state.activity?.enquiry_submitted ?? 0);
 
   const headerMeta = TAB_HEADERS[state.tab] || TAB_HEADERS.Projects;
 

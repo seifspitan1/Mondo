@@ -113,7 +113,10 @@ export async function submitEnquiry(enquiryInput, clientIp = '127.0.0.1') {
  */
 export async function getEnquiries(limit = 500) {
   if (!isSupabaseConfigured()) {
-    return [];
+    const error = new Error('Database service is not configured.');
+    error.status = 503;
+    error.code = 'UNCONFIGURED';
+    throw error;
   }
   return await findEnquiries(limit);
 }

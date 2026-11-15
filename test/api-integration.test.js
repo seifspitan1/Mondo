@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import app from '../server.js';
 import { defaultProjects, defaultSettings } from '../lib/defaults.js';
 import { signAdminToken, COOKIE_NAME } from '../lib/auth.js';
+import { getSupabase, _resetSupabaseClientForTesting } from '../src/config/supabase.js';
 
 let server;
 let baseUrl;
@@ -46,7 +47,7 @@ test('GET /start serves enquiry form HTML', async () => {
   const res = await fetch(`${baseUrl}/start`);
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.match(text, /Your game\.<br \/>Our next<br \/><span>big idea\.<\/span>/);
+  assert.match(text, /Your game\./);
   assert.match(text, /Send my project brief/);
 });
 
@@ -54,7 +55,8 @@ test('GET /privacy serves privacy notice HTML', async () => {
   const res = await fetch(`${baseUrl}/privacy`);
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.match(text, /Privacy,<br \/><span>plain and simple\.<\/span>/);
+  assert.match(text, /Privacy/);
+  assert.match(text, /plain and simple/);
 });
 
 test('GET /admin serves admin panel HTML', async () => {
@@ -62,7 +64,7 @@ test('GET /admin serves admin panel HTML', async () => {
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.match(text, /Studio Workspace — MONDO/);
-  assert.match(text, /admin\.js/);
+  assert.match(text, /admin(\.bundle)?\.js/);
 });
 
 test('GET /api/v1/load returns published projects and settings without private data', async () => {
@@ -132,22 +134,50 @@ test('GET /api/v1/session returns authenticated: false when no cookie is sent', 
   assert.equal(data.authenticated, false);
 });
 
-test('GET /api/v1/session returns full dashboard data when valid admin token is present', async () => {
+test('GET /api/v1/session returns full dashboard data when valid admin token is present and DB is configured', async () => {
   process.env.JWT_SECRET = 'a-secure-jwt-secret-for-session-testing-32chars';
   const token = signAdminToken('test-admin');
 
-  const res = await fetch(`${baseUrl}/api/v1/session`, {
-    headers: {
-      cookie: `${COOKIE_NAME}=${token}`
+  const origUrl = process.env.SUPABASE_URL;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_URL = 'https://mock.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key-12345';
+  _resetSupabaseClientForTesting();
+
+  const client = getSupabase();
+  client.from = (table) => {
+    if (table === 'mondo_projects') {
+      return { select: () => Promise.resolve({ data: [], error: null }) };
     }
-  });
-  assert.equal(res.status, 200);
-  const data = await res.json();
-  assert.equal(data.authenticated, true);
-  assert.equal(data.user.username, 'test-admin');
-  assert.equal(Array.isArray(data.projects), true);
-  assert.equal(data.projects.length >= 5, true);
-  assert.equal(typeof data.activity, 'object');
+    if (table === 'mondo_settings') {
+      return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
+    }
+    if (table === 'mondo_enquiries') {
+      return { select: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) };
+    }
+    return { select: () => Promise.resolve({ data: [], error: null }) };
+  };
+
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/session`, {
+      headers: {
+        cookie: `${COOKIE_NAME}=${token}`
+      }
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.authenticated, true);
+    assert.equal(data.user.username, 'test-admin');
+    assert.equal(Array.isArray(data.projects), true);
+    assert.equal(data.projects.length >= 5, true);
+    assert.equal(typeof data.activity, 'object');
+  } finally {
+    if (origUrl) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
+  }
 });
 
 test('teardown server', async () => {

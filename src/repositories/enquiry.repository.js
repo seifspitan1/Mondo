@@ -37,17 +37,37 @@ export async function insertEnquiry(row) {
  */
 export async function findEnquiries(limit = 500) {
   const supabase = getSupabase();
-  if (!supabase) return [];
+  if (!supabase) {
+    const error = new Error('Database service is not configured.');
+    error.status = 503;
+    error.code = 'UNCONFIGURED';
+    throw error;
+  }
 
-  const { data, error } = await supabase
-    .from('mondo_enquiries')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(limit);
+  let data;
+  let error;
+  try {
+    const res = await supabase
+      .from('mondo_enquiries')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    console.error('Database transport failure while loading enquiries:', err.message || err);
+    const transportErr = new Error('Failed to communicate with the database.');
+    transportErr.status = 500;
+    transportErr.cause = err;
+    throw transportErr;
+  }
 
   if (error) {
-    console.error('Failed to load enquiries:', error);
-    return [];
+    console.error('Failed to load enquiries from database:', error.message || error);
+    const dbErr = new Error(error.message || 'Database query error while loading enquiries.');
+    dbErr.status = 500;
+    dbErr.code = error.code;
+    throw dbErr;
   }
 
   return (data || []).map((row) => ({

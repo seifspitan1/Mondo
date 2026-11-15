@@ -101,3 +101,75 @@ export async function handleLogout(context = {}) {
     context.onLogoutSuccess();
   }
 }
+
+/**
+ * Generates HTML for the recoverable server/service failure screen.
+ * @param {string} errorMsg
+ * @returns {string}
+ */
+export function generateServerErrorHtml(errorMsg = '') {
+  const displayMsg = errorMsg || 'Studio workspace is temporarily unavailable due to a connection or server error.';
+  return `
+    <div style="min-height: 85vh; display: grid; place-items: center; padding: 20px;">
+      <div style="width: 100%; max-width: 440px; background: #121417; border: 1px solid #2d3239; border-radius: 10px; padding: 36px 32px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 26px;">
+          <a class="brand" href="/">
+            <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="42" />
+            <span class="brand-divider" aria-hidden="true"></span>
+            <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
+          </a>
+        </div>
+        <p class="eyebrow" style="margin-bottom: 12px; color: #f59e0b;">WORKSPACE UNAVAILABLE</p>
+        <h2 style="font-size: 24px; margin-bottom: 8px; letter-spacing: -0.04em;">Connection issue</h2>
+        <p class="muted" style="font-size: 12px; margin-bottom: 20px; line-height: 1.5;">
+          ${escapeHtml(displayMsg)}
+        </p>
+
+        <div style="display: flex; gap: 12px; align-items: center; margin-top: 24px;">
+          <button class="button" id="admin-retry-btn" type="button" style="justify-content: center;">
+            Retry connection
+          </button>
+          <button class="button button-outline" id="admin-error-signout-btn" type="button" style="justify-content: center;">
+            Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Renders the recoverable server/service failure view and binds retry and sign-out actions.
+ * @param {HTMLElement|string} target
+ * @param {string} errorMsg
+ * @param {Object} context
+ * @param {Function} onRetry
+ */
+export function renderServerError(target, errorMsg = '', context = {}, onRetry = null) {
+  const container = typeof target === 'string' ? document.getElementById(target) : target;
+  if (!container) return;
+
+  container.innerHTML = generateServerErrorHtml(errorMsg);
+
+  const retryBtn = container.querySelector('#admin-retry-btn');
+  const signoutBtn = container.querySelector('#admin-error-signout-btn');
+
+  if (retryBtn) {
+    retryBtn.addEventListener('click', async () => {
+      retryBtn.disabled = true;
+      retryBtn.innerHTML = `${icons.spinner(14)} Retrying…`;
+      if (typeof onRetry === 'function') {
+        await onRetry();
+      } else if (typeof context.refreshSession === 'function') {
+        await context.refreshSession();
+      }
+    });
+  }
+
+  if (signoutBtn) {
+    signoutBtn.addEventListener('click', async () => {
+      signoutBtn.disabled = true;
+      await handleLogout(context);
+    });
+  }
+}
