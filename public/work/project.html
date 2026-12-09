@@ -225,11 +225,13 @@
       }
       window.__MONDO_ON_SCRIPT_ERROR__ = onScriptError;
 
+
       window.addEventListener('error', function (e) {
-        if (e && e.target && (e.target.tagName === 'SCRIPT' || e.target.src)) {
+        if (e && e.target && e.target.tagName === 'SCRIPT') {
           onScriptError();
         }
       }, true);
+
 
       function handlePreHydrationRetry() {
         if (typeof window.__MONDO_RETRY_PROJECT__ === 'function') {

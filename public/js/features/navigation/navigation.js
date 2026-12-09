@@ -1,7 +1,11 @@
 
 import { icons } from '../../shared/icons.js';
 
-export function scrollToAnchor(target, { smooth = true, updateHistory = false } = {}) {
+export function scrollToAnchor(target, {
+  smooth = true,
+  updateHistory = false,
+  clearance: clearanceOverride
+} = {}) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return false;
   const id = typeof target === 'string' ? target.replace(/^#/, '') : target?.id;
   const sectionEl = id ? (document.getElementById(id) || document.querySelector('[name="' + CSS.escape(id) + '"]')) : target;
@@ -9,9 +13,11 @@ export function scrollToAnchor(target, { smooth = true, updateHistory = false } 
 
   const visibleEl = sectionEl.querySelector ? (sectionEl.querySelector('.eyebrow, .section-heading, h1, h2, h3') || sectionEl) : sectionEl;
   const isMobile = window.innerWidth <= 820;
-  const clearance = isMobile ? 20 : 28;
+  const clearance = Number.isFinite(clearanceOverride)
+    ? clearanceOverride
+    : (isMobile ? 20 : 28);
   const hH = document.querySelector('.site-header')?.offsetHeight || (isMobile ? 73 : 87);
-  const scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+  const scrollY = window.pageYOffset || document.documentElement?.scrollTop || 0;
   const targetTop = visibleEl.getBoundingClientRect().top + scrollY;
   const destY = Math.max(0, Math.round(targetTop - hH - clearance));
   const isRed = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -21,7 +27,10 @@ export function scrollToAnchor(target, { smooth = true, updateHistory = false } 
     else window.location.hash = '#' + id;
   }
 
-  window.scrollTo({ top: destY, behavior: smooth && !isRed ? 'smooth' : 'auto' });
+  window.scrollTo({
+    top: destY,
+    behavior: isRed ? 'instant' : (smooth ? 'smooth' : 'auto')
+  });
   return true;
 }
 

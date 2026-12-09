@@ -14,6 +14,11 @@ import {
   GATE_1_ACTIVATION_LOCK
 } from './features/navigation/pilot-gate.js';
 
+export {
+  initDirectWheel,
+  initSmoothInertia
+} from './features/navigation/lenis-scroll.js';
+
 export function initHybridNavigationPilot(options = {}) {
   const win = options.window || (typeof window !== 'undefined' ? window : null);
   if (!isHybridPilotEnabled({ ...options, window: win })) {
