@@ -1,6 +1,6 @@
 import { isAdmin } from '../../src/services/auth.service.js';
 import { sameOrigin } from '../../src/utils/csrf.js';
-import { saveProject } from '../../src/services/project.service.js';
+import { saveProject, reorderProjects } from '../../src/services/project.service.js';
 import { saveSettings } from '../../src/services/settings.service.js';
 
 export default async function handler(req, res) {
@@ -16,11 +16,18 @@ export default async function handler(req, res) {
   const body = req.body || {};
 
   try {
-    // Detect whether body is saving a project or studio settings
+    // Detect whether body is reordering projects, saving a project, or saving studio settings
+    const isExplicitReorder = body.type === 'reorder';
     const isExplicitProject = body.type === 'project';
     const isExplicitSettings = body.type === 'settings';
 
     const payload = body.data !== undefined ? body.data : body;
+
+    if (isExplicitReorder) {
+      const orderedIds = Array.isArray(payload?.orderedIds) ? payload.orderedIds : payload;
+      const result = await reorderProjects(orderedIds);
+      return res.status(200).json(result);
+    }
 
     const isSettings = isExplicitSettings || (payload && Array.isArray(payload.packages) && Array.isArray(payload.services));
 

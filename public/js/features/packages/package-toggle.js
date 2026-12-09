@@ -15,14 +15,6 @@ export function renderPackageCard(p, i, monthly) {
     ? `<span class="package-badge">${monthly ? 'KEEP THE MOMENTUM' : 'READY TO LAUNCH'}</span>`
     : '';
 
-  const serviceParam = monthly
-    ? 'Monthly Creatives'
-    : p.id === 'launch'
-      ? 'Launch Pack'
-      : p.id === 'lab'
-        ? 'Game Thumbnails'
-        : 'Custom Project';
-
   const talkTarget = p.name === 'YOUR NEXT MOVE' ? 'creative' : p.name.replace('MONDO ', '');
 
   return `
@@ -40,7 +32,7 @@ export function renderPackageCard(p, i, monthly) {
       <ul>
         ${(p.features || []).map((f) => `<li>${icons.check(15)}${escapeHtml(f)}</li>`).join('')}
       </ul>
-      <a class="button ${highlighted ? '' : 'button-outline'}" href="/start?service=${encodeURIComponent(serviceParam)}&package=${encodeURIComponent(p.name)}">
+      <a class="button ${highlighted ? '' : 'button-outline'}" href="#contact-mondo">
         Let’s talk ${escapeHtml(talkTarget)} ${icons.arrowUpRight(17)}
       </a>
     </article>

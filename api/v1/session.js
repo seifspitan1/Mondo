@@ -1,8 +1,6 @@
 import { getAdminUserFromRequest } from '../../src/services/auth.service.js';
 import { getAdminProjects } from '../../src/services/project.service.js';
 import { getAdminSettings } from '../../src/services/settings.service.js';
-import { getEnquiries } from '../../src/services/enquiry.service.js';
-import { getActivityMetrics } from '../../src/services/activity.service.js';
 
 export default async function handler(req, res) {
   // Admin session responses are strictly private and uncacheable
@@ -19,11 +17,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const [projectsSettled, settingsSettled, enquiriesSettled, activitySettled] = await Promise.allSettled([
+    const [projectsSettled, settingsSettled] = await Promise.allSettled([
       getAdminProjects(), // strict read: include hidden drafts, throw on DB outage
-      getAdminSettings(), // strict read: throw on DB outage
-      getEnquiries(500),
-      getActivityMetrics()
+      getAdminSettings() // strict read: throw on DB outage
     ]);
 
     // Critical dependencies: projects and studio settings
@@ -42,15 +38,6 @@ export default async function handler(req, res) {
 
     const projects = projectsSettled.value;
     const settings = settingsSettled.value;
-    const enquiries = enquiriesSettled.status === 'fulfilled' ? enquiriesSettled.value : null;
-    const activity = activitySettled.status === 'fulfilled' ? activitySettled.value : null;
-
-    if (enquiriesSettled.status === 'rejected') {
-      console.warn('Enquiries dependency failed during session load:', enquiriesSettled.reason?.message || enquiriesSettled.reason);
-    }
-    if (activitySettled.status === 'rejected') {
-      console.warn('Activity dependency failed during session load:', activitySettled.reason?.message || activitySettled.reason);
-    }
 
     return res.status(200).json({
       authenticated: true,
@@ -60,13 +47,9 @@ export default async function handler(req, res) {
       },
       projects,
       settings,
-      enquiries,
-      activity,
       availability: {
         projects: 'available',
-        settings: 'available',
-        enquiries: enquiriesSettled.status === 'fulfilled' ? 'available' : 'unavailable',
-        activity: activitySettled.status === 'fulfilled' ? 'available' : 'unavailable'
+        settings: 'available'
       }
     });
   } catch (err) {

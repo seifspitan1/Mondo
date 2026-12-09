@@ -1,0 +1,58 @@
+/* =============================================================================
+   MONDO — PHASE 05-R8-R7 CINEMATIC PACKAGES MOTION SYSTEM (LOCAL ONLY)
+   Scoped entrance visibility & inert directional exchange layer styling.
+   -----------------------------------------------------------------------------
+   ISOLATION & SAFE ROLLBACK CONTRACT:
+   - Strictly scoped to Homepage Packages stage (#packages-stage / .packages-stage).
+   - Leaves `packages-3d-preview.css` (Phase 05-R8-R6 Calm Charcoal) and
+     `packages-sculpted-totem.css` (Phase 05-R8-R5 Sculpted Totem) untouched.
+   - Zero alteration to resting 3D orbital transforms, dimensions, colors, or mask.
+   - No-JS safe: `.is-awaiting-entrance` is applied exclusively by JS after
+     verifying animation & observer readiness.
+   ============================================================================= */
+
+/* Entrance awaiting state: hide package cards and sculpted totem rig ONLY while
+   awaiting the first-time scroll arrival into the viewport. */
+.packages-stage.is-awaiting-entrance .package-card,
+.packages-stage.is-awaiting-entrance .packages-totem-rig {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Temporary inert outgoing clone layer used during directional One-off / Monthly
+   group exchange. Positioned dynamically via JS offsetTop/offsetLeft/width so it
+   matches #packages-grid with 0.0px delta across desktop, tablet, and mobile
+   (including <= 1023px where the freestanding totem sits above the grid). */
+.packages-stage > .packages-3d-preview.packages-grid-outgoing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 1;
+}
+
+/* Keep outgoing cards strictly non-interactive during exit */
+.packages-stage > .packages-3d-preview.packages-grid-outgoing *,
+.packages-stage > .packages-3d-preview.packages-grid-outgoing .package-card {
+  pointer-events: none !important;
+}
+
+/* Outgoing clone MUST never duplicate the orbital floor grounding (::before)
+   or fallback flat mask (::after) pseudo-elements. */
+.packages-stage > .packages-3d-preview.packages-grid-outgoing::before,
+.packages-stage > .packages-3d-preview.packages-grid-outgoing::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Reduced motion: guarantee immediate resting visibility even if class is present */
+@media (prefers-reduced-motion: reduce) {
+  .packages-stage.is-awaiting-entrance .package-card,
+  .packages-stage.is-awaiting-entrance .packages-totem-rig {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+}

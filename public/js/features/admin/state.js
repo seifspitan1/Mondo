@@ -3,36 +3,53 @@
  * Clean, predictable state container with explicit updater operations.
  */
 
+const VALID_TABS = new Set(['Projects', 'Packages', 'Studio']);
+const VALID_PROJECT_CATEGORY_TABS = new Set(['Thumbnails', 'Trailers']);
+
+export function normalizeAdminTab(tab) {
+  return VALID_TABS.has(tab) ? tab : 'Projects';
+}
+
+export function normalizeProjectCategoryTab(category) {
+  return VALID_PROJECT_CATEGORY_TABS.has(category) ? category : 'Thumbnails';
+}
+
 export function createInitialState() {
   return {
     tab: 'Projects',
+    projectCategoryTab: 'Thumbnails',
+    packageTab: 'one-off',
     projects: [],
     settings: null,
-    enquiries: [],
-    activity: {},
     availability: {
       projects: 'available',
-      settings: 'available',
-      enquiries: 'available',
-      activity: 'available'
+      settings: 'available'
     },
     user: null,
     editor: null,
     busy: false,
+    reordering: false,
     uploading: '',
+    uploadProgress: null,
     message: '',
     error: '',
-    search: '',
-    statusFilter: 'All',
-    openLeadId: '',
-    dirty: false
+    dirty: false,
+    dirtySections: {
+      Packages: false,
+      Studio: false
+    },
+    saveStatus: 'clean',
+    settingsVersion: 0
   };
 }
 
 export function createAdminStore(initialState = {}) {
+  const base = createInitialState();
   let state = {
-    ...createInitialState(),
-    ...initialState
+    ...base,
+    ...initialState,
+    tab: normalizeAdminTab(initialState?.tab ?? base.tab),
+    projectCategoryTab: normalizeProjectCategoryTab(initialState?.projectCategoryTab ?? base.projectCategoryTab)
   };
 
   const listeners = new Set();
@@ -65,7 +82,17 @@ export function createAdminStore(initialState = {}) {
     },
 
     setTab(tab) {
-      state.tab = tab;
+      state.tab = normalizeAdminTab(tab);
+      notify();
+    },
+
+    setProjectCategoryTab(category) {
+      state.projectCategoryTab = normalizeProjectCategoryTab(category);
+      notify();
+    },
+
+    setPackageTab(packageTab) {
+      state.packageTab = packageTab === 'monthly' ? 'monthly' : 'one-off';
       notify();
     },
 
@@ -84,28 +111,19 @@ export function createAdminStore(initialState = {}) {
       notify();
     },
 
-    setEnquiries(enquiries) {
-      state.enquiries = Array.isArray(enquiries) ? enquiries : null;
-      notify();
-    },
-
-    setActivity(activity) {
-      state.activity = activity && typeof activity === 'object' ? activity : null;
-      notify();
-    },
-
     setAvailability(availability) {
       state.availability = {
         projects: availability?.projects || 'available',
-        settings: availability?.settings || 'available',
-        enquiries: availability?.enquiries || 'available',
-        activity: availability?.activity || 'available'
+        settings: availability?.settings || 'available'
       };
       notify();
     },
 
     setEditor(editor) {
       state.editor = editor ? { ...editor } : null;
+      if (!editor) {
+        state.uploadProgress = null;
+      }
       notify();
     },
 
@@ -120,8 +138,18 @@ export function createAdminStore(initialState = {}) {
       notify();
     },
 
+    setReordering(reordering) {
+      state.reordering = Boolean(reordering);
+      notify();
+    },
+
     setUploading(uploading) {
       state.uploading = uploading || '';
+      notify();
+    },
+
+    setUploadProgress(uploadProgress) {
+      state.uploadProgress = uploadProgress ? { ...uploadProgress } : null;
       notify();
     },
 
@@ -131,23 +159,41 @@ export function createAdminStore(initialState = {}) {
       notify();
     },
 
-    setSearch(search) {
-      state.search = search || '';
+    setDirty(dirty, section = null) {
+      if (!dirty) {
+        if (section === 'Packages' || section === 'Studio') {
+          state.dirtySections = { ...state.dirtySections, [section]: false };
+          state.dirty = Boolean(state.dirtySections.Packages || state.dirtySections.Studio);
+        } else {
+          state.dirtySections = { Packages: false, Studio: false };
+          state.dirty = false;
+        }
+        if (!state.dirty && state.saveStatus !== 'saved') {
+          state.saveStatus = 'clean';
+        }
+      } else {
+        if (section === 'Packages' || section === 'Studio') {
+          state.dirtySections = { ...state.dirtySections, [section]: true };
+        }
+        state.dirty = true;
+        state.saveStatus = 'dirty';
+        state.settingsVersion = (state.settingsVersion || 0) + 1;
+      }
       notify();
     },
 
-    setStatusFilter(statusFilter) {
-      state.statusFilter = statusFilter || 'All';
+    markSectionDirty(section) {
+      if (section === 'Packages' || section === 'Studio') {
+        state.dirtySections = { ...state.dirtySections, [section]: true };
+      }
+      state.dirty = true;
+      state.saveStatus = 'dirty';
+      state.settingsVersion = (state.settingsVersion || 0) + 1;
       notify();
     },
 
-    setOpenLeadId(openLeadId) {
-      state.openLeadId = openLeadId || '';
-      notify();
-    },
-
-    setDirty(dirty) {
-      state.dirty = Boolean(dirty);
+    setSaveStatus(saveStatus) {
+      state.saveStatus = saveStatus || 'clean';
       notify();
     },
 

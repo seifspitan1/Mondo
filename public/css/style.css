@@ -37,6 +37,7 @@
    5. FEATURES & OVERLAYS
    ----------------------------------------------------------------------------- */
 @import './features/intro.css';
+@import './features/pure-crossfade.css';
 @import './features/quiet-mark.css';
 @import './features/loading-shell.css';
 
@@ -46,7 +47,6 @@
 @import './pages/home.css';
 @import './pages/work.css';
 @import './pages/project.css';
-@import './pages/start.css';
 @import './pages/privacy.css';
 @import './pages/admin.css';
 
@@ -54,3 +54,53 @@
    7. RESPONSIVE BREAKPOINTS & ACCESSIBILITY OVERRIDES
    ----------------------------------------------------------------------------- */
 @import './responsive/overrides.css';
+
+/* -----------------------------------------------------------------------------
+   8. EXPERIMENTAL PREVIEW — PHASE 05-R8 (REVERSIBLE, OPT-IN ONLY)
+   ----------------------------------------------------------------------------- */
+@import './components/packages-3d-preview.css';
+
+/* -----------------------------------------------------------------------------
+   9. PHASE 05-R8-R5 — SCULPTED TOTEM CENTRAL MASK (REVERSIBLE, OPT-IN ONLY)
+   ----------------------------------------------------------------------------- */
+@import './components/packages-sculpted-totem.css';
+
+/* -----------------------------------------------------------------------------
+   10. PHASE 05-R8-R7 — CINEMATIC PACKAGES MOTION SYSTEM (REVERSIBLE, LOCAL ONLY)
+   ----------------------------------------------------------------------------- */
+@import './components/packages-motion.css';
+
+/* -----------------------------------------------------------------------------
+   11. PHASE 05-R8-R8 — UNIFIED CHARCOAL SURFACE LANGUAGE (SELECTIVELY REVERSIBLE)
+   ----------------------------------------------------------------------------- */
+@import './components/mondo-surfaces.css';
+
+/* -----------------------------------------------------------------------------
+   12. PHASE 05-R8-R9 — SELECTED WORK PROJECT CARDS REFINEMENT (LOCAL ONLY)
+   ----------------------------------------------------------------------------- */
+@import './components/selected-work-cards.css';
+
+/* -----------------------------------------------------------------------------
+   13. PHASE 05-R8-R10 — WORK ARCHIVE CARDS & UNIFIED NAVIGATION CUE (LOCAL ONLY)
+   ----------------------------------------------------------------------------- */
+@import './components/work-archive-cards.css';
+
+/* -----------------------------------------------------------------------------
+   14. TRAILER PREVIEWS, FLOATING GLYPH AUDIO & VIDEO MODAL
+   ----------------------------------------------------------------------------- */
+@import './components/trailer-preview.css';
+
+/* -----------------------------------------------------------------------------
+   14. PHASE 06 — CLEAN MORPH FILM EXPERIENCE (HOMEPAGE)
+   ----------------------------------------------------------------------------- */
+@import './features/clean-morph-film.css';
+
+/* -----------------------------------------------------------------------------
+   15. CUSTOM CURSOR — CONCEPT 17 (FROST FRAGMENTS)
+   ----------------------------------------------------------------------------- */
+@import './features/frost-cursor.css';
+
+/* -----------------------------------------------------------------------------
+   16. SITE BACKGROUND — DARK CHARCOAL GRADIENT ATMOSPHERE (LOCAL ONLY)
+   ----------------------------------------------------------------------------- */
+@import './features/site-background.css';

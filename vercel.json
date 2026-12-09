@@ -27,10 +27,6 @@
       "destination": "/dist/js/project.bundle.js"
     },
     {
-      "source": "/js/start.js",
-      "destination": "/dist/js/start.bundle.js"
-    },
-    {
       "source": "/js/admin.js",
       "destination": "/dist/js/admin.bundle.js"
     },
@@ -140,15 +136,6 @@
     },
     {
       "source": "/work/:slug",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/start",
       "headers": [
         {
           "key": "Cache-Control",

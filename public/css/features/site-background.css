@@ -1,0 +1,80 @@
+/* =============================================================================
+   MONDO — SITE BACKGROUND: DARK CHARCOAL GRADIENT ATMOSPHERE (LOCAL ONLY)
+   Visual Reference: Calm Charcoal Package Cards (#16181A -> #121416 -> #0D0F11)
+   -----------------------------------------------------------------------------
+   HIERARCHY & ISOLATION CONTRACT:
+   - Layer 1 (Background): #0D1012 upper atmosphere -> #090B0D main -> #060708 base.
+     Visibly darker than Layer 2/3/4 surfaces (#121417, #16181A, #1A1C1F).
+   - Scoped strictly to public pages; excludes /admin (.admin-page) and pure-black
+     transition/FOUC guards (.is-quiet-mark-inbound, .is-project-pilot-guard,
+     .is-project-css-pending).
+   - Preserves global --color-* design tokens, pricing cards, sculpted totem,
+     Clean Morph film geometry/z-index, and Frost Fragments cursor untouched.
+   ============================================================================= */
+
+:root {
+  --mondo-bg-deepest: #060708;
+  --mondo-bg-main: #090B0D;
+  --mondo-bg-upper: #0B0D0F;
+}
+
+html:not(.admin-page):not(.is-quiet-mark-inbound):not(.is-project-pilot-guard):not(.is-project-css-pending) {
+  background-color: var(--mondo-bg-deepest);
+}
+
+/* Public pages (/work, /work/:slug, /privacy) + reduced-motion fallback */
+html:not(.admin-page):not(.is-quiet-mark-inbound):not(.is-project-pilot-guard):not(.is-project-css-pending) body:not(.admin-page) {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--mondo-bg-deepest);
+  background-image:
+    radial-gradient(130% 88% at 50% 24%,
+      rgba(6, 7, 8, 0) 48%,
+      rgba(6, 7, 8, 0.34) 76%,
+      rgba(6, 7, 8, 0.68) 100%),
+    radial-gradient(110% 42% at 50% 0%,
+      rgba(235, 239, 243, 0.013) 0%,
+      rgba(214, 220, 226, 0.006) 46%,
+      rgba(13, 16, 18, 0) 100%),
+    linear-gradient(180deg,
+      #0B0D0F 0%,
+      #0A0C0E 26%,
+      #090B0D 54%,
+      #07080A 80%,
+      #060708 100%);
+  background-repeat: no-repeat;
+}
+
+/* Homepage Clean Morph scroll scene: anchor upper atmospheric wash into the
+   docked Hero zone (below the 150vh scroll morph travel) so the Hero and
+   downstream sections flow seamlessly over one continuous charcoal canvas. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.admin-page):not(.is-reduced-motion):not(.is-quiet-mark-inbound):not(.is-project-pilot-guard):not(.is-project-css-pending) body.mondo-home-film:not(.admin-page) {
+    background-image:
+      radial-gradient(132% 84% at 50% 28%,
+        rgba(6, 7, 8, 0) 46%,
+        rgba(6, 7, 8, 0.34) 76%,
+        rgba(6, 7, 8, 0.68) 100%),
+      radial-gradient(115% 32% at 50% 18%,
+        rgba(235, 239, 243, 0.013) 0%,
+        rgba(214, 220, 226, 0.006) 46%,
+        rgba(13, 16, 18, 0) 100%),
+      linear-gradient(180deg,
+        #0B0D0F 0%,
+        #0B0D0F 22%,
+        #0A0C0E 38%,
+        #090B0D 58%,
+        #07080A 82%,
+        #060708 100%);
+  }
+}
+
+/* Allow Homepage docked Hero stage and Privacy footer to sit transparently
+   over the unified site-wide background without introducing section seams. */
+body.mondo-home-film .lcm-hero-stage {
+  background: transparent;
+}
+
+.privacy-page ~ .site-footer {
+  background: transparent;
+}

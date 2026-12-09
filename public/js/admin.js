@@ -17,9 +17,8 @@ import {
   adminLogin,
   adminLogout,
   saveProject,
+  reorderProjects,
   saveSettings,
-  updateEnquiryStatus,
-  deleteEnquiry,
   uploadMedia
 } from './shared/api.js';
 import { escapeHtml } from './shared/dom.js';
@@ -33,9 +32,8 @@ export {
   adminLogin,
   adminLogout,
   saveProject,
+  reorderProjects,
   saveSettings,
-  updateEnquiryStatus,
-  deleteEnquiry,
   uploadMedia,
   escapeHtml,
   renderServerError,

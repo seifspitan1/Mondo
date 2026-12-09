@@ -88,8 +88,8 @@ export const defaultProjects = [
 
 export const defaultSettings = {
   email: '',
-  discordUrl: '',
-  xUrl: '',
+  discordUrl: 'https://discord.com/users/1156746551968923648',
+  xUrl: 'https://x.com/gfx_ozai',
   tagline: 'Thumbnails and trailers built around what makes your game worth playing.',
   packages: [
     {

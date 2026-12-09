@@ -1,0 +1,589 @@
+/* =============================================================================
+   MONDO — CLEAN MORPH FILM EXPERIENCE (PRODUCTION)
+   -----------------------------------------------------------------------------
+   Visual source: Clean Morph — Final Reliability R1
+   Scoped strictly to body.mondo-home-film (homepage) without Lab chrome/dock.
+   ============================================================================= */
+
+:root {
+  --hdr: 87px;
+}
+
+@media (max-width: 820px) {
+  :root {
+    --hdr: 73px;
+  }
+}
+
+body.mondo-home-film {
+  container-type: normal;
+  background: var(--color-bg);
+}
+
+/* Pin canonical MONDO header cleanly at top of viewport so the fullscreen
+   scene starts at y=0 and uncovers the navbar cleanly during shrink */
+body.mondo-home-film .site-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  width: 100%;
+}
+
+body.mondo-home-film .skip-link:focus {
+  z-index: 200;
+}
+
+/* Scroll scene: 100dvh sticky stage + 150vh scroll travel (120vh mobile) */
+.mondo-home-film .lcm-scene {
+  position: relative;
+  z-index: 1;
+  height: calc(100dvh + 150vh);
+  background: transparent;
+}
+
+/* While the film overlaps the navbar region (C.y < hdrH), elevate the scene
+   above .site-header (z=100). Once C.y >= hdrH, drop back to z=1 so the
+   fixed navbar stays cleanly above the scrolling Hero and downstream sections. */
+.mondo-home-film .lcm-scene.is-covering-header {
+  z-index: 150;
+}
+
+.mondo-home-film .lcm-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  min-height: calc(540px + var(--hdr, 87px));
+  overflow: hidden;
+  isolation: isolate;
+  background: transparent;
+}
+
+/* Hero composition stage occupies the exact region below the navbar */
+.lcm-hero-stage {
+  position: absolute;
+  top: var(--hdr, 87px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.lcm-bg-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+}
+
+.lcm-bg-mark img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 633 / 861;
+  max-width: none;
+}
+
+.lcm-hero-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: var(--lcm-disc-h, 76px);
+  margin-inline: auto;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(32px, 4.6vw, 76px);
+  pointer-events: none;
+}
+
+.lcm-hero-copy {
+  position: relative;
+  z-index: 2;
+  max-width: 580px;
+  pointer-events: none;
+}
+
+.lcm-hero-copy.is-interactive {
+  pointer-events: auto;
+}
+
+.lcm-hero-copy .eyebrow {
+  margin-bottom: 16px;
+}
+
+.lcm-h1 {
+  font-family: var(--font-display);
+  font-weight: 900;
+  text-transform: uppercase;
+  font-size: clamp(34px, 3.8vw, 54px);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: var(--color-text);
+}
+
+.lcm-line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.04em;
+  margin-bottom: -0.04em;
+}
+
+.lcm-line > span {
+  display: block;
+  transform: translate3d(0, 108%, 0);
+  will-change: transform;
+}
+
+.lcm-rev {
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.lcm-film-slot {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.lcm-disc-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin-inline: auto;
+  z-index: 2;
+}
+
+.lcm-disc-wrap .discipline-bar {
+  border-bottom-color: transparent;
+}
+
+/* Film surface: zero borders, zero outlines, zero bevels, zero shadows, zero glow */
+.lcm-film-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.lcm-film-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  transform-origin: 0 0;
+  background: #050608;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  border-radius: 0;
+  will-change: transform, clip-path;
+  overflow: hidden;
+}
+
+.lcm-poster-underlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: block;
+  object-fit: cover;
+  background: #050608;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lcm-film-clip .mondo-film-el {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: block;
+  object-fit: cover;
+  background: transparent;
+}
+
+/* Non-layout-affecting docked frame overlay matching pricing card border language */
+.lcm-film-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  background: transparent;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  border: 1px solid rgba(214, 218, 223, 0.17);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.24),
+    inset 1px 0 0 rgba(216, 220, 225, 0.08),
+    inset -1px 0 0 rgba(216, 220, 225, 0.08),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.88),
+    inset 0 -1px 0 rgba(210, 214, 219, 0.07),
+    0 2px 0 #07080A,
+    0 3px 0 rgba(210, 214, 219, 0.055),
+    0 14px 28px -6px rgba(0, 0, 0, 0.92),
+    0 28px 52px -12px rgba(0, 0, 0, 0.84),
+    0 44px 76px -18px rgba(0, 0, 0, 0.72);
+  will-change: transform, opacity;
+}
+
+.lcm-switch-bridge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lcm-switch-bridge[hidden] {
+  display: none !important;
+}
+
+.lcm-scene.is-poster-fallback .mondo-film-el {
+  opacity: 0;
+}
+
+/* Controls host: ONLY the approved Floating Glyph sound icon is visible */
+.lcm-controls-host {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+
+/* Approved Sound Control — Floating Glyph */
+.lcm-sound-btn {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate3d(calc(100vw - 72px), 20px, 0);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  color: rgba(245, 247, 250, 0.88);
+  will-change: transform;
+  transition: color 0.16s ease-out;
+}
+
+.lcm-sound-btn::before,
+.lcm-sound-btn::after {
+  content: none;
+  display: none;
+}
+
+.lcm-sound-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+  transition: transform 0.16s ease-out, opacity 0.16s ease-out;
+}
+
+.lcm-sound-btn:hover {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #FFFFFF;
+}
+
+.lcm-sound-btn:hover svg {
+  transform: scale(1.07);
+}
+
+.lcm-sound-btn:active svg {
+  transform: scale(0.96);
+}
+
+.lcm-sound-btn:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.lcm-sound-btn.is-sound-active {
+  color: var(--color-ice);
+}
+
+.lcm-sound-btn.is-hidden {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Emergency autoplay/poster fallback controls (hidden during normal playback) */
+.film-autoplay-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 50%, rgba(8, 9, 11, 0.45) 0%, rgba(8, 9, 11, 0.78) 100%);
+  pointer-events: auto;
+}
+
+.film-autoplay-fallback[hidden] {
+  display: none !important;
+}
+
+.film-autoplay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  background: linear-gradient(180deg, #1A1D21 0%, #101215 100%);
+  border: 1px solid rgba(236, 240, 244, 0.38);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.78);
+}
+
+.film-autoplay-btn:hover {
+  border-color: var(--color-ice);
+  color: #FFFFFF;
+}
+
+.lcm-controls-host .film-autoplay-fallback {
+  z-index: 12;
+  pointer-events: none;
+  background: transparent;
+}
+
+.lcm-controls-host .film-autoplay-btn {
+  pointer-events: auto;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 8px;
+  border: 1px solid rgba(237, 248, 255, 0.55);
+}
+
+.lcm-resilience-pill-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.lcm-resilience-pill-wrap[hidden] {
+  display: none !important;
+}
+
+.lcm-resilience-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(11, 13, 17, 0.84);
+  border: 1px solid rgba(237, 248, 255, 0.28);
+  color: rgba(245, 247, 250, 0.92);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transform: translate(-50%, -100%);
+}
+
+.lcm-resilience-btn:hover {
+  border-color: var(--color-ice);
+  background: rgba(18, 22, 28, 0.94);
+  color: #FFFFFF;
+}
+
+/* Downstream MONDO sections */
+.mondo-home-film .lcm-main {
+  position: relative;
+  z-index: 1;
+}
+
+/* -----------------------------------------------------------------------------
+   MOBILE / TABLET (<= 820px): exact Clean Morph stacked Hero layout
+   ----------------------------------------------------------------------------- */
+@media (max-width: 820px) {
+  .mondo-home-film .lcm-scene {
+    height: calc(100dvh + 120vh);
+  }
+
+  .mondo-home-film .lcm-sticky {
+    min-height: calc(500px + var(--hdr, 73px));
+  }
+
+  .lcm-hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 22px;
+  }
+
+  .lcm-film-slot {
+    order: -1;
+  }
+
+  .lcm-h1 {
+    font-size: clamp(28px, 8vw, 42px);
+    line-height: 1.15;
+  }
+
+  .lcm-hero-copy .hero-actions {
+    margin-top: 20px;
+  }
+
+  .lcm-hero-copy .hero-footnote {
+    margin-top: 18px;
+  }
+}
+
+@media (max-width: 639px) {
+  .lcm-hero-copy .hero-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .lcm-hero-copy .hero-actions .button {
+    width: 100%;
+  }
+
+  .lcm-sound-btn {
+    transform: translate3d(calc(100vw - 60px), 14px, 0);
+    width: 46px;
+    height: 46px;
+  }
+
+  .lcm-sound-btn svg {
+    width: 21px;
+    height: 21px;
+  }
+}
+
+@media (max-width: 380px) {
+  .lcm-h1 {
+    font-size: 30px;
+  }
+
+  .lcm-hero-copy .hero-footnote {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) and (max-height: 700px) {
+  .lcm-hero-copy .hero-footnote {
+    display: none;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   REDUCED MOTION: no pinning, scene resolves directly to final Hero state
+   ----------------------------------------------------------------------------- */
+html.is-reduced-motion .mondo-home-film .lcm-scene {
+  height: auto;
+  padding-top: var(--hdr, 87px);
+  z-index: 1;
+}
+
+html.is-reduced-motion .mondo-home-film .lcm-sticky {
+  position: relative;
+  top: 0;
+  height: calc(100vh - var(--hdr, 87px));
+  height: calc(100dvh - var(--hdr, 87px));
+  min-height: 540px;
+}
+
+html.is-reduced-motion .lcm-hero-stage {
+  top: 0;
+}
+
+html.is-reduced-motion .lcm-rev {
+  opacity: 1;
+}
+
+html.is-reduced-motion .lcm-line > span {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mondo-home-film .lcm-scene {
+    height: auto;
+    padding-top: var(--hdr, 87px);
+    z-index: 1;
+  }
+
+  .mondo-home-film .lcm-sticky {
+    position: relative;
+    top: 0;
+    height: calc(100vh - var(--hdr, 87px));
+    height: calc(100dvh - var(--hdr, 87px));
+    min-height: 540px;
+  }
+
+  .lcm-hero-stage {
+    top: 0;
+  }
+
+  .lcm-rev {
+    opacity: 1;
+  }
+
+  .lcm-line > span {
+    transform: none;
+  }
+
+  .lcm-sound-btn {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (max-width: 820px) {
+  html.is-reduced-motion .mondo-home-film .lcm-sticky {
+    min-height: 500px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mondo-home-film .lcm-sticky {
+      min-height: 500px;
+    }
+  }
+}

@@ -15,21 +15,8 @@ export function track(type, slug = '') {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type, slug }),
       keepalive: true
-    }).catch(() => {});
-  } catch {}
-}
-
-export async function submitEnquiry(payload) {
-  const res = await fetch('/api/v1/enquiries', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'We couldn’t save your brief. Please try again.');
-  }
-  return data;
+    }).catch(() => { });
+  } catch { }
 }
 
 export async function adminLogin(username, password) {
@@ -72,7 +59,7 @@ export async function checkSession() {
           message = data.error;
         }
       }
-    } catch {}
+    } catch { }
 
     const serverErr = new Error(message);
     serverErr.status = res.status;
@@ -110,6 +97,19 @@ export async function saveProject(project) {
   return data;
 }
 
+export async function reorderProjects(orderedIds) {
+  const res = await fetch('/api/v1/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'reorder', data: { orderedIds } })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || 'Could not save project order.');
+  }
+  return data;
+}
+
 export async function saveSettings(settings) {
   const res = await fetch('/api/v1/save', {
     method: 'POST',
@@ -123,42 +123,142 @@ export async function saveSettings(settings) {
   return data;
 }
 
-export async function updateEnquiryStatus(id, status) {
-  const res = await fetch('/api/v1/enquiries', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, status })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Could not update enquiry status.');
-  }
-  return data;
-}
-
-export async function deleteEnquiry(id) {
-  const res = await fetch('/api/v1/enquiries', {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Could not delete enquiry.');
-  }
-  return data;
-}
-
-export async function uploadMedia(file) {
+export function uploadMedia(file, { onProgress, onProcessing, signal } = {}) {
   const formData = new FormData();
   formData.set('file', file);
-  const res = await fetch('/api/v1/upload', {
-    method: 'POST',
-    body: formData
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Upload failed.');
+
+  if (typeof XMLHttpRequest === 'undefined') {
+    return (async () => {
+      if (typeof onProgress === 'function') {
+        onProgress({
+          measurable: false,
+          loaded: 0,
+          total: file?.size || 0,
+          percent: null
+        });
+      }
+      const res = await fetch('/api/v1/upload', {
+        method: 'POST',
+        body: formData,
+        signal
+      });
+      if (typeof onProcessing === 'function') {
+        onProcessing();
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Upload failed.');
+      }
+      return data;
+    })();
   }
-  return data;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let processingNotified = false;
+
+    const cleanup = () => {
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbortSignal);
+      }
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const succeed = (data) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(data);
+    };
+
+    const onAbortSignal = () => {
+      try {
+        xhr.abort();
+      } catch {
+        /* ignore */
+      }
+      fail(new Error('Upload was cancelled.'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        fail(new Error('Upload was cancelled.'));
+        return;
+      }
+      if (typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbortSignal, { once: true });
+      }
+    }
+
+    xhr.open('POST', '/api/v1/upload', true);
+
+    if (xhr.upload && typeof xhr.upload.addEventListener === 'function') {
+      xhr.upload.addEventListener('progress', (event) => {
+        if (settled || typeof onProgress !== 'function') return;
+        if (event && event.lengthComputable && event.total > 0) {
+          const percent = Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+          onProgress({
+            measurable: true,
+            loaded: event.loaded,
+            total: event.total,
+            percent
+          });
+        } else {
+          onProgress({
+            measurable: false,
+            loaded: event?.loaded || 0,
+            total: event?.total || 0,
+            percent: null
+          });
+        }
+      });
+
+      xhr.upload.addEventListener('load', () => {
+        if (settled || processingNotified) return;
+        processingNotified = true;
+        if (typeof onProcessing === 'function') {
+          onProcessing();
+        }
+      });
+    }
+
+    xhr.addEventListener('load', () => {
+      let data = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+      } catch {
+        data = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (!data || typeof data !== 'object') {
+          fail(new Error('Invalid response received from upload service.'));
+          return;
+        }
+        succeed(data);
+      } else {
+        const message = (data && typeof data.error === 'string' && data.error.trim())
+          ? data.error
+          : 'Upload failed.';
+        fail(new Error(message));
+      }
+    });
+
+    xhr.addEventListener('error', () => {
+      fail(new Error('Network error while uploading file.'));
+    });
+
+    xhr.addEventListener('abort', () => {
+      fail(new Error('Upload was cancelled.'));
+    });
+
+    xhr.send(formData);
+  });
 }

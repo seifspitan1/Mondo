@@ -34,25 +34,9 @@
   gap: 14px;
 }
 
-.outline-tag {
-  font-size: 11px !important;
-  line-height: 1;
-  padding: 5px 8px;
-  border: 1px solid var(--color-border);
-  color: var(--color-muted) !important;
-  letter-spacing: 0.12em !important;
-}
-
 .project-title-row h1 {
   font-size: clamp(38px, 5vw, 72px);
   letter-spacing: -0.04em;
-}
-
-.project-title-row .button {
-  font-size: 13px;
-  min-height: 48px;
-  padding: 12px 28px;
-  flex-shrink: 0;
 }
 
 .project-large-media {
@@ -70,9 +54,7 @@
 }
 
 .project-story {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 96px;
+  max-width: 760px;
   padding: 56px 0 0;
 }
 
@@ -88,28 +70,69 @@
   letter-spacing: -0.03em;
 }
 
-.concept-note {
-  font-size: 13px;
-  color: var(--color-muted);
-  margin-top: 24px;
-  line-height: 1.8;
-  max-width: 440px;
+/* Thumbnail project detail layout: balanced media beside Idea on desktop, stacked on mobile */
+.project-showcase {
+  display: block;
 }
 
-.project-facts>div {
-  padding-bottom: 22px;
-  margin-bottom: 22px;
-  border-bottom: 1px solid var(--color-border);
+.project-showcase.project-showcase--thumbnail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
 }
 
-.project-facts h3 {
-  font-size: 13px;
-  letter-spacing: 0;
-  margin-bottom: 10px;
+.project-showcase--thumbnail .project-large-media {
+  width: 100%;
+  max-width: 100%;
 }
 
-.project-facts p {
-  font-size: 13px;
-  line-height: 1.85;
-  color: var(--color-muted);
+.project-showcase--thumbnail .project-large-media>img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: none;
+  object-fit: contain;
+}
+
+.project-showcase--thumbnail .project-story {
+  max-width: none;
+  padding: 4px 0 0;
+}
+
+.project-showcase--thumbnail .project-story h2 {
+  font-size: clamp(22px, 5.6vw, 30px);
+  line-height: 1.26;
+  overflow-wrap: break-word;
+}
+
+@media (min-width: 900px) {
+  .project-showcase.project-showcase--thumbnail {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    align-items: center;
+    gap: clamp(32px, 4vw, 56px);
+  }
+
+  .project-showcase--thumbnail .project-large-media {
+    width: fit-content;
+    max-width: 100%;
+    justify-self: start;
+  }
+
+  .project-showcase--thumbnail .project-large-media>img {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 520px;
+    object-fit: contain;
+  }
+
+  .project-showcase--thumbnail .project-story {
+    padding: 0;
+  }
+
+  .project-showcase--thumbnail .project-story h2 {
+    font-size: clamp(24px, 2.2vw, 31px);
+    line-height: 1.24;
+  }
 }

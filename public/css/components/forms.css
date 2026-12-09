@@ -9,30 +9,6 @@
   line-height: 1.5;
 }
 
-.form-grid label>span {
-  color: var(--color-ice);
-  margin-left: 3px;
-  font-weight: 600;
-}
-
-.form-grid label>em {
-  font-size: 11px;
-  color: var(--color-muted);
-  font-style: normal;
-  font-weight: 400;
-  margin-left: 6px;
-  letter-spacing: 0.02em;
-}
-
-.form-grid label small {
-  display: block;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.5;
-  margin-top: 8px;
-}
-
 .full-width {
   grid-column: 1 / -1;
 }
@@ -59,7 +35,6 @@ select {
 }
 
 /* Primary public inputs standardize on the signature right-side geometric ornament */
-.enquiry-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=date]),
 #login-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),
 input.input-field,
 input.mondo-input,
@@ -78,8 +53,6 @@ input.mondo-input,
   background-size: 15px 100%;
 }
 
-.enquiry-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=date]):hover,
-.enquiry-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=date]):focus,
 #login-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):hover,
 #login-form input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):focus,
 input.input-field:hover,
@@ -125,31 +98,8 @@ textarea {
   min-height: 150px;
 }
 
-.enquiry-form textarea {
-  min-height: 150px;
-  height: 150px;
-  padding: 14px 16px;
-  font-size: 15px;
-  line-height: 1.6;
-}
-
 select {
   padding-right: 32px;
-}
-
-.enquiry-form select {
-  height: 52px;
-  min-height: 52px;
-  padding-right: 36px;
-  cursor: pointer;
-}
-
-.enquiry-form input[type=date] {
-  height: 52px;
-  min-height: 52px;
-  padding: 12px 16px;
-  font-size: 15px;
-  color-scheme: dark;
 }
 
 input:hover,
@@ -215,41 +165,6 @@ select:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
-.submit-button {
-  width: 100%;
-  justify-content: center;
-  gap: 12px;
-  margin-top: 24px;
-}
-
-.form-footnote {
-  font-size: 12px;
-  text-align: center;
-  color: var(--color-muted);
-  line-height: 1.6;
-  margin-top: 16px;
-}
-
-.honeypot {
-  position: absolute !important;
-  left: -10000px !important;
-  top: auto;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-}
-
-.form-error {
-  font-size: 13px;
-  line-height: 1.6;
-  border: 1px solid rgba(246, 129, 129, 0.4);
-  background: rgba(246, 129, 129, 0.08);
-  color: #ffb2b2;
-  padding: 14px 16px;
-  margin-top: 20px;
-}
-
 
 .spin {
   animation: spin 1s linear infinite;

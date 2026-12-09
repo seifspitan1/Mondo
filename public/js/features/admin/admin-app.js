@@ -26,9 +26,8 @@ export function createAdminApp(options = {}) {
     adminLogin: apiClient.adminLogin,
     adminLogout: apiClient.adminLogout,
     saveProject: apiClient.saveProject,
+    reorderProjects: apiClient.reorderProjects,
     saveSettings: apiClient.saveSettings,
-    updateEnquiryStatus: apiClient.updateEnquiryStatus,
-    deleteEnquiry: apiClient.deleteEnquiry,
     uploadMedia: apiClient.uploadMedia,
     refreshSession: () => refreshSession(),
     renderDashboard: () => {
@@ -61,19 +60,18 @@ export function createAdminApp(options = {}) {
       }
 
       if (session && session.authenticated) {
+        const currentState = store.getState();
         store.setUser(session.user);
         store.setProjects(session.projects || []);
-        store.setSettings(session.settings || null);
-        store.setEnquiries(session.enquiries);
-        store.setActivity(session.activity);
+        if (!currentState.dirty || !currentState.settings) {
+          store.setSettings(session.settings || null);
+        }
         if (session.availability) {
           store.setAvailability(session.availability);
         } else {
           store.setAvailability({
             projects: 'available',
-            settings: 'available',
-            enquiries: Array.isArray(session.enquiries) ? 'available' : 'unavailable',
-            activity: session.activity && typeof session.activity === 'object' ? 'available' : 'unavailable'
+            settings: 'available'
           });
         }
 

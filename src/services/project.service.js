@@ -1,7 +1,7 @@
 import { isSupabaseConfigured } from '../config/supabase.js';
 import { defaultProjects } from '../config/defaults.js';
 import { projectSchema, firstError } from '../schemas/project.schema.js';
-import { findAllProjects, upsertProject } from '../repositories/project.repository.js';
+import { findAllProjects, upsertProject, upsertProjects } from '../repositories/project.repository.js';
 
 /**
  * Returns list of projects, merging database overrides onto defaults.
@@ -91,4 +91,64 @@ export async function saveProject(projectInput) {
   }
 
   return { ok: true, project };
+}
+
+/**
+ * Validates a complete ordered project ID list and atomically persists recalculated
+ * numeric order values (0..n-1) across all projects in a single multi-row upsert.
+ * @param {Array<string>} orderedIds
+ * @param {object} [deps]
+ * @returns {Promise<{ ok: boolean, projects: Array<object> }>}
+ */
+export async function reorderProjects(orderedIds, {
+  isConfigured = isSupabaseConfigured,
+  loadAdminProjects = getAdminProjects,
+  bulkUpsert = upsertProjects
+} = {}) {
+  if (!isConfigured()) {
+    const error = new Error('Database service is not configured. Please set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+    error.status = 503;
+    throw error;
+  }
+
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0 || !orderedIds.every((id) => typeof id === 'string' && id.trim().length > 0)) {
+    const error = new Error('Provide a valid ordered list of project IDs.');
+    error.status = 400;
+    throw error;
+  }
+
+  const normalizedIds = orderedIds.map((id) => id.trim());
+  const uniqueIds = new Set(normalizedIds);
+  if (uniqueIds.size !== normalizedIds.length) {
+    const error = new Error('Duplicate project IDs are not allowed in reorder.');
+    error.status = 400;
+    throw error;
+  }
+
+  const existing = await loadAdminProjects();
+  const existingById = new Map(existing.map((p) => [p.id, p]));
+
+  if (normalizedIds.length !== existing.length || !normalizedIds.every((id) => existingById.has(id))) {
+    const error = new Error('Project order list must include every existing project.');
+    error.status = 400;
+    throw error;
+  }
+
+  const reorderedProjects = normalizedIds.map((id, index) => {
+    const record = existingById.get(id);
+    return projectSchema.parse({
+      ...record,
+      order: index
+    });
+  });
+
+  const { error } = await bulkUpsert(reorderedProjects);
+  if (error) {
+    console.error('Failed to reorder projects:', error);
+    const err = new Error('Could not save project order. Please try again.');
+    err.status = 500;
+    throw err;
+  }
+
+  return { ok: true, projects: reorderedProjects };
 }

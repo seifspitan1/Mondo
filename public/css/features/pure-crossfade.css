@@ -1,0 +1,75 @@
+/* =============================================================================
+   MONDO — Pure Crossfade Page Transition (340ms, ease-in-out, opacity-only)
+   Replaces the legacy Quiet Mark and Loading Shell blackout screens on public
+   pages (/ , /work/ , /work/:slug , /privacy/).
+   ============================================================================= */
+
+@view-transition {
+  navigation: auto;
+}
+
+/* Never apply root crossfade capture to Admin workspace */
+html.admin-page {
+  view-transition-name: none;
+}
+
+@keyframes mondo-pure-crossfade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mondo-pure-crossfade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(root) {
+  animation: none;
+}
+
+::view-transition-image-pair(root) {
+  isolation: isolate;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 340ms;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: both;
+  mix-blend-mode: plus-lighter;
+  transform: none;
+  filter: none;
+}
+
+::view-transition-old(root) {
+  animation-name: mondo-pure-crossfade-out;
+}
+
+::view-transition-new(root) {
+  animation-name: mondo-pure-crossfade-in;
+}
+
+/* Reduced motion: immediate transition without animation */
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

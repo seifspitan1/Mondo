@@ -194,21 +194,84 @@
   background-color: rgba(237, 248, 255, 0.08);
 }
 
-.package-note {
-  margin-top: 28px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--color-muted);
+.package-contact-cta {
   display: flex;
   justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  margin-top: 40px;
+  scroll-margin-top: 115px;
 }
 
-.package-note a {
+.contact-discord-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 400px;
+  min-height: 112px;
+  padding: 22px 28px;
+  border-radius: 12px;
+  border: 1px solid #353A42;
+  background-color: #050608;
+  color: #FFFFFF;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+  transition: background-color 0.18s ease-out, border-color 0.18s ease-out;
+}
+
+.contact-discord-btn[aria-disabled="true"] {
+  opacity: 1;
+  cursor: default;
+}
+
+#contact-mondo.is-contact-highlighted .contact-discord-btn,
+.contact-discord-btn:hover {
+  background-color: #3F5FFF;
+  border-color: #3F5FFF;
+  color: #FFFFFF;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.contact-discord-btn:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: 4px;
+}
+
+.contact-discord-btn__primary {
+  font-family: var(--font-body);
+  font-size: clamp(22px, 2.2vw, 25px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+}
+
+.contact-discord-btn__secondary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--color-text);
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+}
+
+.contact-discord-btn__icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: block;
+  color: currentColor;
 }
 

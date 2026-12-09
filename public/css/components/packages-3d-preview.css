@@ -1,0 +1,632 @@
+/* =============================================================================
+   MONDO — PHASE 05-R8-R3 ORBITAL PERSPECTIVE & CENTRAL MASK REFINEMENT (LOCAL ONLY)
+   Refined Elevated Camera Viewpoint, Front-Arc Elliptical Orbit, & Sculpted Mask
+   Opt-In Scope (.packages-3d-preview)
+   -----------------------------------------------------------------------------
+   ISOLATION & ROLLBACK CONTRACT:
+   - Every rule in this file is strictly scoped under `.packages-3d-preview`.
+   - Baseline flat card styles in `public/css/components/packages.css` and
+     `public/css/responsive/overrides.css` remain completely intact.
+   - Removing `.packages-3d-preview` from `#packages-grid` in `public/index.html`
+     immediately restores the original flat design.
+   - Pure CSS only: reuses existing canonical MONDO mask assets, zero JS changes,
+     zero WebGL/Three.js/Canvas dependencies.
+   ============================================================================= */
+
+/* -----------------------------------------------------------------------------
+   1. SHARED ELEVATED ORBITAL PERSPECTIVE STAGE (.packages-3d-preview.packages-grid)
+      Slightly elevated camera viewpoint looking gently downward (~10-15 deg visual
+      impression) via shared perspective + coordinated negative rotateX pitch and
+      front-arc Z-depth staging.
+   ----------------------------------------------------------------------------- */
+.packages-3d-preview.packages-grid,
+.packages-3d-preview .packages-grid {
+  position: relative;
+  isolation: isolate;
+  perspective: 1120px;
+  perspective-origin: 50% 22%;
+  transform-style: preserve-3d;
+  column-gap: 32px;
+  row-gap: 36px;
+  padding-top: 52px;
+  padding-bottom: 46px;
+  align-items: stretch;
+}
+
+/* -----------------------------------------------------------------------------
+   2. MINIMAL ELLIPTICAL ORBITAL GROUNDING (::before on .packages-grid)
+      One shared, dark, understated elliptical ground shadow & subtle stage falloff
+      positioned near the bottom of the 3-card arrangement.
+   ----------------------------------------------------------------------------- */
+.packages-3d-preview.packages-grid::before,
+.packages-3d-preview .packages-grid::before {
+  content: "";
+  position: absolute;
+  left: 1%;
+  right: 1%;
+  bottom: -22px;
+  height: 152px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background:
+    /* Central dark contact shadow directly beneath the lead card */
+    radial-gradient(25% 36% at 50% 38%,
+      rgba(0, 0, 0, 0.94) 0%,
+      rgba(0, 0, 0, 0.56) 58%,
+      rgba(0, 0, 0, 0) 100%),
+    /* Understated neutral obsidian floor horizon connecting the 3-card front arc */
+    radial-gradient(54% 52% at 50% 56%,
+      rgba(216, 220, 225, 0.036) 0%,
+      rgba(168, 172, 178, 0.016) 50%,
+      rgba(116, 120, 126, 0.006) 74%,
+      rgba(8, 9, 11, 0) 100%);
+  box-shadow:
+    inset 0 -1px 0 rgba(218, 222, 227, 0.048);
+  -webkit-mask-image: radial-gradient(54% 62% at 50% 50%, #000 50%, transparent 100%);
+  mask-image: radial-gradient(54% 62% at 50% 50%, #000 50%, transparent 100%);
+}
+
+/* -----------------------------------------------------------------------------
+   3. CENTRAL MONDO BRAND MARK (::after on .packages-grid) — PHASE 05-R8-R4
+      Uses the single authoritative public brand asset (/assets/mondo-mark.webp)
+      matching the site header in geometry, internal proportions, and icy-white
+      coloration. Horizontally centered behind the middle package card (142 x 193px
+      on desktop, preserving natural 633/861 aspect ratio); lower chin naturally
+      occluded by the center card (z-index: 3).
+   ----------------------------------------------------------------------------- */
+.packages-3d-preview.packages-grid::after,
+.packages-3d-preview .packages-grid::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -124px;
+  width: 142px;
+  height: 193px;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  transform: translate3d(-50%, 0, -24px);
+  background-image: url('/assets/mondo-mark.webp');
+  background-position: center top;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-color: transparent;
+  opacity: 0.92;
+  filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.88));
+}
+
+/* -----------------------------------------------------------------------------
+   4. BASE COHESIVE 3D PACKAGE CARD (.package-card)
+      Applies to all package counts (1, 2, 3, 4+ cards).
+      No per-card circles, no duplicate rear rectangles.
+   ----------------------------------------------------------------------------- */
+.packages-3d-preview .package-card {
+  --pkg3d-radius: 26px;
+  position: relative;
+  isolation: isolate;
+  z-index: 2;
+  border-radius: var(--pkg3d-radius);
+  padding: 34px 28px 30px;
+  border: 1px solid rgba(214, 218, 223, 0.15);
+  background:
+    radial-gradient(78% 18% at 50% 0%,
+      rgba(235, 239, 243, 0.032) 0%,
+      rgba(19, 21, 23, 0) 100%),
+    linear-gradient(180deg,
+      #16181A 0%,
+      #121416 48%,
+      #0D0F11 100%);
+  /* Restrained neutral top-edge bevel reflection (preserving elevated camera depth)
+     + subtle silver-gray contour + obsidian bottom thickness + grounded black shadow */
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.24),
+    inset 1px 0 0 rgba(216, 220, 225, 0.075),
+    inset -1px 0 0 rgba(216, 220, 225, 0.075),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+    inset 0 -1px 0 rgba(210, 214, 219, 0.07),
+    0 2px 0 #07080A,
+    0 3px 0 rgba(210, 214, 219, 0.055),
+    0 14px 28px -6px rgba(0, 0, 0, 0.92),
+    0 28px 52px -12px rgba(0, 0, 0, 0.84),
+    0 44px 76px -18px rgba(0, 0, 0, 0.72);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms ease-out,
+    box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Explicitly disable per-card pseudo-elements so no circles or secondary slabs ever render */
+.packages-3d-preview .package-card::before,
+.packages-3d-preview .package-card::after {
+  content: none !important;
+  display: none !important;
+}
+
+.packages-3d-preview .package-card>* {
+  position: relative;
+  z-index: 2;
+}
+
+/* Featured / Highlighted Visual Emphasis (strictly independent of card position) */
+.packages-3d-preview .package-card.highlighted {
+  border-color: rgba(226, 230, 236, 0.30);
+  background:
+    radial-gradient(80% 20% at 50% 0%,
+      rgba(238, 243, 247, 0.052) 0%,
+      rgba(25, 27, 30, 0) 100%),
+    linear-gradient(180deg,
+      #1A1C1F 0%,
+      #15171A 48%,
+      #0F1113 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(237, 244, 250, 0.42),
+    inset 1px 0 0 rgba(226, 230, 236, 0.13),
+    inset -1px 0 0 rgba(226, 230, 236, 0.13),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+    inset 0 -1px 0 rgba(220, 224, 230, 0.11),
+    0 2.5px 0 #07080A,
+    0 3.5px 0 rgba(220, 224, 230, 0.095),
+    0 18px 34px -6px rgba(0, 0, 0, 0.95),
+    0 34px 62px -10px rgba(0, 0, 0, 0.88),
+    0 54px 88px -16px rgba(0, 0, 0, 0.78);
+}
+
+/* -----------------------------------------------------------------------------
+   5. FRONT-ARC ELLIPTICAL ORBITAL ARRANGEMENT (EXACTLY 3 PACKAGES ONLY)
+      Negative rotateX pitches the top edges slightly toward the elevated camera
+      (creating a genuine ~10-15 deg downward-looking camera impression where the
+      vertical edges taper subtly toward the floor), while opposing rotateY angles
+      and +/- Z-depth arrange the three cards along a cohesive front elliptical arc.
+      Non-3 package counts automatically fall back to upright cards.
+   ----------------------------------------------------------------------------- */
+
+/* LEFT ORBITAL CARD (Card 1 of 3) — front-left arc, recessed in Z, oriented inward toward orbital center */
+.packages-3d-preview .package-card:first-child:nth-last-child(3) {
+  z-index: 2;
+  transform-origin: 100% 50%;
+  transform: translate3d(0, 12px, -40px) rotateY(9deg) rotateX(-4.8deg);
+}
+
+.packages-3d-preview .package-card:first-child:nth-last-child(3):not(.highlighted) {
+  background:
+    radial-gradient(78% 18% at 32% 0%,
+      rgba(235, 239, 243, 0.030) 0%,
+      rgba(19, 21, 23, 0) 100%),
+    linear-gradient(176deg,
+      #16181A 0%,
+      #121416 48%,
+      #0D0F11 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.25),
+    inset 1px 0 0 rgba(224, 228, 233, 0.115),
+    inset -1px 0 0 rgba(216, 220, 225, 0.055),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+    inset 0 -1px 0 rgba(210, 214, 219, 0.065),
+    0 2px 0 #07080A,
+    0 3px 0 rgba(210, 214, 219, 0.055),
+    -8px 16px 30px -6px rgba(0, 0, 0, 0.92),
+    -14px 30px 54px -12px rgba(0, 0, 0, 0.84),
+    -18px 46px 76px -18px rgba(0, 0, 0, 0.72);
+}
+
+.packages-3d-preview .package-card:first-child:nth-last-child(3).highlighted {
+  box-shadow:
+    inset 0 1.5px 0 rgba(237, 244, 250, 0.42),
+    inset 1px 0 0 rgba(228, 232, 238, 0.16),
+    inset -1px 0 0 rgba(220, 224, 230, 0.09),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+    inset 0 -1px 0 rgba(220, 224, 230, 0.11),
+    0 2.5px 0 #07080A,
+    0 3.5px 0 rgba(220, 224, 230, 0.095),
+    -8px 18px 34px -6px rgba(0, 0, 0, 0.95),
+    -14px 34px 62px -10px rgba(0, 0, 0, 0.88),
+    -18px 54px 88px -16px rgba(0, 0, 0, 0.78);
+}
+
+/* CENTER ORBITAL CARD (Card 2 of 3) — front apex of orbit, closest to camera, naturally occludes lower mask */
+.packages-3d-preview .package-card:nth-child(2):nth-last-child(2) {
+  z-index: 3;
+  transform-origin: 50% 50%;
+  transform: translate3d(0, -8px, 34px) rotateX(-4deg);
+}
+
+/* RIGHT ORBITAL CARD (Card 3 of 3) — front-right arc, symmetrical mirror of left card */
+.packages-3d-preview .package-card:nth-child(3):last-child {
+  z-index: 2;
+  transform-origin: 0% 50%;
+  transform: translate3d(0, 12px, -40px) rotateY(-9deg) rotateX(-4.8deg);
+}
+
+.packages-3d-preview .package-card:nth-child(3):last-child:not(.highlighted) {
+  background:
+    radial-gradient(78% 18% at 68% 0%,
+      rgba(235, 239, 243, 0.030) 0%,
+      rgba(19, 21, 23, 0) 100%),
+    linear-gradient(184deg,
+      #16181A 0%,
+      #121416 48%,
+      #0D0F11 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.25),
+    inset -1px 0 0 rgba(224, 228, 233, 0.115),
+    inset 1px 0 0 rgba(216, 220, 225, 0.055),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+    inset 0 -1px 0 rgba(210, 214, 219, 0.065),
+    0 2px 0 #07080A,
+    0 3px 0 rgba(210, 214, 219, 0.055),
+    8px 16px 30px -6px rgba(0, 0, 0, 0.92),
+    14px 30px 54px -12px rgba(0, 0, 0, 0.84),
+    18px 46px 76px -18px rgba(0, 0, 0, 0.72);
+}
+
+.packages-3d-preview .package-card:nth-child(3):last-child.highlighted {
+  box-shadow:
+    inset 0 1.5px 0 rgba(237, 244, 250, 0.42),
+    inset -1px 0 0 rgba(228, 232, 238, 0.16),
+    inset 1px 0 0 rgba(220, 224, 230, 0.09),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+    inset 0 -1px 0 rgba(220, 224, 230, 0.11),
+    0 2.5px 0 #07080A,
+    0 3.5px 0 rgba(220, 224, 230, 0.095),
+    8px 18px 34px -6px rgba(0, 0, 0, 0.95),
+    14px 34px 62px -10px rgba(0, 0, 0, 0.88),
+    18px 54px 88px -16px rgba(0, 0, 0, 0.78);
+}
+
+/* -----------------------------------------------------------------------------
+   6. INTERNAL CARD DETAILS (PRICE DIVIDERS, BADGE, MONDO ROUNDED CTA)
+      Calm neutral charcoal lighting; exact dimensions and geometry preserved.
+   ----------------------------------------------------------------------------- */
+.packages-3d-preview .package-price {
+  border-top: 1px solid rgba(245, 247, 250, 0.11);
+  border-bottom: 1px solid rgba(245, 247, 250, 0.11);
+}
+
+.packages-3d-preview .package-card.highlighted .package-price {
+  border-top-color: rgba(232, 236, 242, 0.16);
+  border-bottom-color: rgba(232, 236, 242, 0.16);
+}
+
+.packages-3d-preview .package-badge {
+  border-radius: 8px;
+  background: rgba(232, 236, 242, 0.08);
+  border: 1px solid rgba(232, 236, 242, 0.28);
+}
+
+.packages-3d-preview .package-card>.button {
+  clip-path: none;
+  border-radius: 13px;
+  border: 1px solid rgba(224, 228, 234, 0.20);
+  background: linear-gradient(180deg, #141618 0%, #0C0E10 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 243, 247, 0.08),
+    0 2px 0 #060708,
+    0 8px 16px -4px rgba(0, 0, 0, 0.58);
+  transition:
+    background 180ms ease-out,
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out,
+    color 180ms ease-out,
+    transform 160ms ease-out;
+}
+
+.packages-3d-preview .package-card>.button::after {
+  display: none;
+}
+
+.packages-3d-preview .package-card>.button:hover {
+  filter: none;
+  color: #EDF8FF;
+  border-color: rgba(232, 236, 242, 0.44);
+  background: linear-gradient(180deg, #1A1C1F 0%, #101214 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 243, 247, 0.14),
+    0 2px 0 #060708,
+    0 10px 20px -4px rgba(0, 0, 0, 0.66);
+}
+
+.packages-3d-preview .package-card>.button:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 243, 247, 0.07),
+    0 1px 0 #060708,
+    0 4px 10px -4px rgba(0, 0, 0, 0.56);
+}
+
+.packages-3d-preview .package-card>.button:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: 3px;
+}
+
+.packages-3d-preview .package-card.highlighted>.button {
+  border-color: rgba(232, 236, 242, 0.42);
+  background: linear-gradient(180deg, #191B1E 0%, #0F1113 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 243, 247, 0.16),
+    0 2px 0 #060708,
+    0 10px 18px -4px rgba(0, 0, 0, 0.66);
+}
+
+.packages-3d-preview .package-card.highlighted>.button:hover {
+  filter: none;
+  color: #FFFFFF;
+  border-color: rgba(237, 244, 250, 0.72);
+  background: linear-gradient(180deg, #202327 0%, #141619 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(240, 243, 247, 0.24),
+    0 2px 0 #060708,
+    0 12px 22px -4px rgba(0, 0, 0, 0.74);
+}
+
+.packages-3d-preview .package-card:focus-within {
+  border-color: rgba(232, 236, 242, 0.40);
+}
+
+/* -----------------------------------------------------------------------------
+   7. SUBTLE DESKTOP HOVER INTERACTION (HOVER-CAPABLE + MOTION-ENABLED ONLY)
+      Strictly retains each card's resting orbital orientation (rotateY/rotateX)
+      while adding a minimal lift, neutral border contrast, and deeper shadow.
+   ----------------------------------------------------------------------------- */
+@media (hover: hover) {
+  .packages-3d-preview .package-card:hover {
+    border-color: rgba(224, 228, 234, 0.25);
+    box-shadow:
+      inset 0 1px 0 rgba(236, 240, 244, 0.30),
+      inset 1px 0 0 rgba(220, 224, 230, 0.10),
+      inset -1px 0 0 rgba(220, 224, 230, 0.10),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+      inset 0 -1px 0 rgba(210, 214, 219, 0.08),
+      0 2px 0 #07080A,
+      0 3px 0 rgba(210, 214, 219, 0.065),
+      0 18px 34px -6px rgba(0, 0, 0, 0.95),
+      0 34px 60px -12px rgba(0, 0, 0, 0.88),
+      0 50px 84px -18px rgba(0, 0, 0, 0.76);
+  }
+
+  .packages-3d-preview .package-card:first-child:nth-last-child(3):not(.highlighted):hover {
+    border-color: rgba(224, 228, 234, 0.25);
+    box-shadow:
+      inset 0 1px 0 rgba(236, 240, 244, 0.31),
+      inset 1px 0 0 rgba(228, 232, 237, 0.15),
+      inset -1px 0 0 rgba(216, 220, 225, 0.065),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+      inset 0 -1px 0 rgba(210, 214, 219, 0.075),
+      0 2px 0 #07080A,
+      0 3px 0 rgba(210, 214, 219, 0.065),
+      -10px 20px 36px -6px rgba(0, 0, 0, 0.95),
+      -16px 36px 62px -12px rgba(0, 0, 0, 0.88),
+      -20px 52px 84px -18px rgba(0, 0, 0, 0.76);
+  }
+
+  .packages-3d-preview .package-card:nth-child(3):last-child:not(.highlighted):hover {
+    border-color: rgba(224, 228, 234, 0.25);
+    box-shadow:
+      inset 0 1px 0 rgba(236, 240, 244, 0.31),
+      inset -1px 0 0 rgba(228, 232, 237, 0.15),
+      inset 1px 0 0 rgba(216, 220, 225, 0.065),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+      inset 0 -1px 0 rgba(210, 214, 219, 0.075),
+      0 2px 0 #07080A,
+      0 3px 0 rgba(210, 214, 219, 0.065),
+      10px 20px 36px -6px rgba(0, 0, 0, 0.95),
+      16px 36px 62px -12px rgba(0, 0, 0, 0.88),
+      20px 52px 84px -18px rgba(0, 0, 0, 0.76);
+  }
+
+  .packages-3d-preview .package-card.highlighted:hover {
+    border-color: rgba(234, 238, 244, 0.44);
+    box-shadow:
+      inset 0 1.5px 0 rgba(237, 244, 250, 0.50),
+      inset 1px 0 0 rgba(228, 232, 238, 0.17),
+      inset -1px 0 0 rgba(228, 232, 238, 0.17),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+      inset 0 -1px 0 rgba(220, 224, 230, 0.12),
+      0 2.5px 0 #07080A,
+      0 3.5px 0 rgba(220, 224, 230, 0.11),
+      0 22px 40px -6px rgba(0, 0, 0, 0.97),
+      0 40px 70px -10px rgba(0, 0, 0, 0.91),
+      0 60px 96px -16px rgba(0, 0, 0, 0.82);
+  }
+
+  .packages-3d-preview .package-card:first-child:nth-last-child(3).highlighted:hover {
+    box-shadow:
+      inset 0 1.5px 0 rgba(237, 244, 250, 0.50),
+      inset 1px 0 0 rgba(230, 234, 240, 0.20),
+      inset -1px 0 0 rgba(220, 224, 230, 0.10),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+      inset 0 -1px 0 rgba(220, 224, 230, 0.12),
+      0 2.5px 0 #07080A,
+      0 3.5px 0 rgba(220, 224, 230, 0.11),
+      -10px 22px 40px -6px rgba(0, 0, 0, 0.97),
+      -16px 40px 70px -10px rgba(0, 0, 0, 0.91),
+      -20px 60px 96px -16px rgba(0, 0, 0, 0.82);
+  }
+
+  .packages-3d-preview .package-card:nth-child(3):last-child.highlighted:hover {
+    box-shadow:
+      inset 0 1.5px 0 rgba(237, 244, 250, 0.50),
+      inset -1px 0 0 rgba(230, 234, 240, 0.20),
+      inset 1px 0 0 rgba(220, 224, 230, 0.10),
+      inset 0 -2px 0 rgba(5, 6, 7, 0.92),
+      inset 0 -1px 0 rgba(220, 224, 230, 0.12),
+      0 2.5px 0 #07080A,
+      0 3.5px 0 rgba(220, 224, 230, 0.11),
+      10px 22px 40px -6px rgba(0, 0, 0, 0.97),
+      16px 40px 70px -10px rgba(0, 0, 0, 0.91),
+      20px 60px 96px -16px rgba(0, 0, 0, 0.82);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+
+  /* Fallback hover when package count != 3 */
+  .packages-3d-preview .package-card:hover {
+    transform: translate3d(0, -4px, 0);
+  }
+
+  /* 3-card orbital hover: preserves exact resting angles, minimal spatial lift */
+  .packages-3d-preview .package-card:first-child:nth-last-child(3):hover {
+    transform: translate3d(0, 8px, -32px) rotateY(9deg) rotateX(-4.8deg);
+  }
+
+  .packages-3d-preview .package-card:nth-child(2):nth-last-child(2):hover {
+    transform: translate3d(0, -12px, 40px) rotateX(-4deg);
+  }
+
+  .packages-3d-preview .package-card:nth-child(3):last-child:hover {
+    transform: translate3d(0, 8px, -32px) rotateY(-9deg) rotateX(-4.8deg);
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   8. RESPONSIVE ADAPTATION (1440px, 1280px, 1024px, 768px, 390px, 320px)
+   ----------------------------------------------------------------------------- */
+/* Compact Desktop / Landscape Tablet (1024px - 1180px):
+   Proportionally gentler perspective and mask scale to prevent crowding */
+@media (max-width: 1180px) and (min-width: 1024px) {
+
+  .packages-3d-preview.packages-grid,
+  .packages-3d-preview .packages-grid {
+    perspective: 1200px;
+    perspective-origin: 50% 22%;
+    column-gap: 24px;
+    padding-top: 44px;
+    padding-bottom: 36px;
+  }
+
+  .packages-3d-preview.packages-grid::after,
+  .packages-3d-preview .packages-grid::after {
+    top: -106px;
+    width: 116px;
+    height: 158px;
+  }
+
+  .packages-3d-preview .package-card {
+    --pkg3d-radius: 24px;
+    padding: 30px 22px 26px;
+  }
+
+  .packages-3d-preview .package-card:first-child:nth-last-child(3) {
+    transform: translate3d(0, 8px, -30px) rotateY(7deg) rotateX(-3.4deg);
+  }
+
+  .packages-3d-preview .package-card:nth-child(2):nth-last-child(2) {
+    transform: translate3d(0, -8px, 24px) rotateX(-2.6deg);
+  }
+
+  .packages-3d-preview .package-card:nth-child(3):last-child {
+    transform: translate3d(0, 8px, -30px) rotateY(-7deg) rotateX(-3.4deg);
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .packages-3d-preview .package-card:first-child:nth-last-child(3):hover {
+      transform: translate3d(0, 5px, -24px) rotateY(7deg) rotateX(-3.4deg);
+    }
+
+    .packages-3d-preview .package-card:nth-child(2):nth-last-child(2):hover {
+      transform: translate3d(0, -12px, 29px) rotateX(-2.6deg);
+    }
+
+    .packages-3d-preview .package-card:nth-child(3):last-child:hover {
+      transform: translate3d(0, 5px, -24px) rotateY(-7deg) rotateX(-3.4deg);
+    }
+  }
+}
+
+/* Tablet & Mobile single-column stack (<= 1023px):
+   Preserve clean upright vertical stack; hide desktop mask & orbital floor */
+@media (max-width: 1023px) {
+
+  .packages-3d-preview.packages-grid,
+  .packages-3d-preview .packages-grid {
+    grid-template-columns: 1fr;
+    perspective: none;
+    transform-style: flat;
+    row-gap: 28px;
+    column-gap: 0;
+    padding-top: 6px;
+    padding-bottom: 20px;
+  }
+
+  .packages-3d-preview.packages-grid::before,
+  .packages-3d-preview .packages-grid::before,
+  .packages-3d-preview.packages-grid::after,
+  .packages-3d-preview .packages-grid::after {
+    display: none;
+  }
+
+  .packages-3d-preview .package-card,
+  .packages-3d-preview .package-card:first-child:nth-last-child(3),
+  .packages-3d-preview .package-card:nth-child(2):nth-last-child(2),
+  .packages-3d-preview .package-card:nth-child(3):last-child,
+  .packages-3d-preview .package-card.highlighted {
+    transform: translate3d(0, 0, 0);
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+
+    .packages-3d-preview .package-card:hover,
+    .packages-3d-preview .package-card:first-child:nth-last-child(3):hover,
+    .packages-3d-preview .package-card:nth-child(2):nth-last-child(2):hover,
+    .packages-3d-preview .package-card:nth-child(3):last-child:hover {
+      transform: translate3d(0, -4px, 0);
+    }
+  }
+}
+
+@media (max-width: 639px) {
+
+  .packages-3d-preview.packages-grid,
+  .packages-3d-preview .packages-grid {
+    row-gap: 24px;
+    padding-bottom: 16px;
+  }
+
+  .packages-3d-preview .package-card {
+    --pkg3d-radius: 24px;
+    padding: 28px 22px 24px;
+  }
+}
+
+@media (max-width: 380px) {
+
+  .packages-3d-preview.packages-grid,
+  .packages-3d-preview .packages-grid {
+    row-gap: 22px;
+    padding-bottom: 14px;
+  }
+
+  .packages-3d-preview .package-card {
+    --pkg3d-radius: 22px;
+    padding: 24px 18px 22px;
+  }
+
+  .packages-3d-preview .package-topline {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .packages-3d-preview .package-card>.button {
+    padding: 12px 16px;
+    font-size: 12.5px;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   9. REDUCED MOTION — DISABLE MOTION TRANSITIONS WHILE PRESERVING RESTING ORBIT
+   ----------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+
+  .packages-3d-preview .package-card,
+  .packages-3d-preview .package-card>.button {
+    transition: none !important;
+  }
+
+  .packages-3d-preview .package-card>.button:active {
+    transform: none;
+  }
+}

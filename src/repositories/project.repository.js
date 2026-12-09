@@ -75,3 +75,27 @@ export async function upsertProject(project) {
     .from('mondo_projects')
     .upsert(row, { onConflict: 'id' });
 }
+
+/**
+ * Atomically upserts multiple project rows in a single statement in the mondo_projects table.
+ * @param {Array<object>} projects
+ * @returns {Promise<{ error: any }>}
+ */
+export async function upsertProjects(projects) {
+  const supabase = getSupabase();
+  if (!supabase) {
+    throw new Error('Supabase client is not available');
+  }
+
+  const now = new Date().toISOString();
+  const rows = projects.map((project) => ({
+    id: project.id,
+    slug: project.slug,
+    data: project,
+    updated_at: now
+  }));
+
+  return await supabase
+    .from('mondo_projects')
+    .upsert(rows, { onConflict: 'id' });
+}

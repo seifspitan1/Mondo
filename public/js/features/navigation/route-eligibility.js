@@ -6,7 +6,7 @@
  * GOVERNANCE RULES:
  * - Approved pilot pairs strictly: /work <-> /work/:slug
  * - Project-to-project (/work/:slugA -> /work/:slugB) is INELIGIBLE (deferred per G3-D02).
- * - Landing (/), Start (/start), Privacy (/privacy), and Admin (/admin) are INELIGIBLE.
+ * - Landing (/), Privacy (/privacy), Admin (/admin), and unrouted paths like /start are INELIGIBLE.
  * - Pure syntactic route validation decoupled from project catalog existence.
  * - Zero live event listeners, zero DOM access, zero side effects on import.
  */
