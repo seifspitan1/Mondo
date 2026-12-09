@@ -1,0 +1,185 @@
+/* =============================================================================
+   MONDO — PHASE 05-R8-R5 SCULPTED METALLIC TOTEM CENTRAL MASK (LOCAL ONLY)
+   Owner-Selected Visual Direction: Concept A — Top 10° Raised
+     Y = 0° | X = -10° | Extrusion Depth = 40px | Lighting = balanced
+     Perspective = 980px | Canonical Asset = /assets/mondo-mark.webp
+   -----------------------------------------------------------------------------
+   ISOLATION & SAFE ROLLBACK CONTRACT:
+   - Strictly scoped under `.packages-sculpted-totem` on `#packages-stage`.
+   - Leaves `public/css/components/packages-3d-preview.css` (Phase 05-R8-R4)
+     completely untouched so removing `.packages-sculpted-totem` from
+     `#packages-stage` in `public/index.html` immediately restores the previous
+     Phase 05-R8-R4 flat central mask with zero card or layout drift.
+   - Disables ONLY `.packages-3d-preview.packages-grid::after` when the 3D mesh
+     is mounted (`.has-sculpted-totem`) or on non-3-card fallback counts
+     (`.is-non-orbital-count`), preserving `::before` orbital grounding and all
+     orbital package card geometry untouched.
+   ============================================================================= */
+
+.packages-sculpted-totem {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Keep the 3-card orbital grid strictly in front of the sculpted totem rig
+   (z-index: 2 vs. totem z-index: 1) so MONDO LAUNCH naturally occludes only
+   the approved bottom ~12.9px chin tips. */
+.packages-sculpted-totem > .packages-3d-preview.packages-grid {
+  position: relative;
+  z-index: 2;
+}
+
+/* Safely disable ONLY the previous R8-R4 flat ::after mask when the genuine
+   3D sculpted totem is mounted, or when card count != 3 (safe fallback).
+   Preserves .packages-3d-preview.packages-grid::before orbital grounding intact. */
+.packages-sculpted-totem.has-sculpted-totem > .packages-3d-preview.packages-grid::after,
+.packages-sculpted-totem.is-non-orbital-count > .packages-3d-preview.packages-grid::after {
+  content: none;
+  display: none;
+}
+
+/* -----------------------------------------------------------------------------
+   1. DESKTOP SCULPTED TOTEM RIG (>= 1181px) — TOP 10° RAISED
+      Exact 0.25x canonical rig (158.25px x 215.25px) matching sculpted-totem.js
+      perspectiveSvg=3920 (980px * 4) and halfDepthSvg=80 (20px * 4, 40px depth).
+      Raised placement (top: -164px) exposes ~94% of the sculpted mask while
+      tucking only ~12.9px of the lower chin tips naturally behind MONDO LAUNCH.
+   ----------------------------------------------------------------------------- */
+.packages-sculpted-totem .packages-totem-rig {
+  position: absolute;
+  left: 50%;
+  top: -164px;
+  z-index: 1;
+  width: 158.25px;
+  height: 215.25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.packages-sculpted-totem .totem3d-scale {
+  width: 158.25px;
+  height: 215.25px;
+  transform-origin: 50% 50%;
+}
+
+.packages-sculpted-totem .totem3d-rig {
+  position: relative;
+  width: 158.25px;
+  height: 215.25px;
+  isolation: isolate;
+}
+
+.packages-sculpted-totem .totem3d-mesh-svg {
+  position: absolute;
+  inset: 0;
+  width: 158.25px;
+  height: 215.25px;
+  display: block;
+  overflow: visible;
+  z-index: 1;
+}
+
+/* Exact CSS 3D front-plane transform matching createCameraProjector() in sculpted-totem.js */
+.packages-sculpted-totem .totem3d-front-plane {
+  position: absolute;
+  inset: 0;
+  width: 158.25px;
+  height: 215.25px;
+  z-index: 2;
+  transform-origin: 50% 50%;
+  transform: perspective(980px) rotateX(-10deg) rotateY(0deg) translateZ(20px);
+  backface-visibility: hidden;
+}
+
+.packages-sculpted-totem .totem3d-front-backing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+}
+
+/* Canonical icy silver-white /assets/mondo-mark.webp front texture */
+.packages-sculpted-totem .totem3d-front-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: fill;
+  display: block;
+  z-index: 2;
+  opacity: 0.96;
+}
+
+/* Balanced studio lighting modulation clipped strictly to canonical mask alpha */
+.packages-sculpted-totem .totem3d-front-light {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(165deg,
+      rgba(244, 250, 255, 0.11) 0%,
+      rgba(236, 245, 255, 0.02) 44%,
+      rgba(16, 20, 28, 0.07) 74%,
+      rgba(10, 13, 19, 0.17) 100%);
+  -webkit-mask-image: url('/assets/mondo-mark.webp');
+  mask-image: url('/assets/mondo-mark.webp');
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* -----------------------------------------------------------------------------
+   2. COMPACT DESKTOP (1024px - 1180px) — PROPORTIONALLY RAISED (0.84x)
+      Matches approved Design Lab Top 10° Raised compact desktop placement.
+   ----------------------------------------------------------------------------- */
+@media (max-width: 1180px) and (min-width: 1024px) {
+  .packages-sculpted-totem .packages-totem-rig {
+    top: -140px;
+    width: 133px;
+    height: 181px;
+  }
+
+  .packages-sculpted-totem .totem3d-scale {
+    transform: scale(0.84);
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   3. TABLET & MOBILE (<= 1023px) — COMPACT FREESTANDING CENTERPIECE ABOVE STACK
+      Respects the existing single-column card stack with balanced vertical rhythm.
+   ----------------------------------------------------------------------------- */
+@media (max-width: 1023px) {
+  .packages-sculpted-totem .packages-totem-rig {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    width: 126px;
+    height: 172px;
+    margin: 0 auto 20px;
+  }
+
+  .packages-sculpted-totem .totem3d-scale {
+    transform: scale(0.80);
+  }
+}
+
+@media (max-width: 380px) {
+  .packages-sculpted-totem .packages-totem-rig {
+    width: 114px;
+    height: 155px;
+    margin: 0 auto 16px;
+  }
+
+  .packages-sculpted-totem .totem3d-scale {
+    transform: scale(0.72);
+  }
+}

@@ -58,7 +58,7 @@ async function build() {
 
   // 2. JavaScript Entry-Point Bundles
   console.log('-> Bundling JavaScript ES Modules...');
-  const jsEntries = ['home', 'site', 'intro', 'work', 'project', 'start', 'admin'];
+  const jsEntries = ['home', 'site', 'intro', 'work', 'project', 'admin'];
 
   for (const entry of jsEntries) {
     const entryPath = path.join(publicDir, 'js', `${entry}.js`);
@@ -116,7 +116,7 @@ async function build() {
 
   if (fs.existsSync(distJsDir)) {
     for (const file of fs.readdirSync(distJsDir)) {
-      if (/^[a-z]+\.bundle\.[0-9a-f]{8}\.js$/.test(file) && !activeFilenames.has(file)) {
+      if (/^[a-z]+\.bundle(?:\.[0-9a-f]{8})?\.js$/.test(file) && !activeFilenames.has(file)) {
         fs.unlinkSync(path.join(distJsDir, file));
         prunedCount++;
       }

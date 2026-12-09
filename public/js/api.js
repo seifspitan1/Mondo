@@ -6,13 +6,10 @@
 export {
   loadPublicContent,
   track,
-  submitEnquiry,
   adminLogin,
   checkSession,
   adminLogout,
   saveProject,
   saveSettings,
-  updateEnquiryStatus,
-  deleteEnquiry,
   uploadMedia
 } from './shared/api.js';

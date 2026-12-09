@@ -14,230 +14,16 @@
   <link rel="preload" as="font" type="font/woff2" href="/fonts/orbitron-latin.woff2" crossorigin />
   <meta name="theme-color" content="#08090b" />
   <meta name="color-scheme" content="dark" />
-  <link rel="preload" as="image" href="/assets/intro/mondo-white.png" fetchpriority="high" />
   <style id="mondo-pilot-critical-css">
-    /* G1-MINIMAL: Prevent pre-stylesheet image overflow */
+    /* Prevent pre-stylesheet image overflow and preserve non-destructive error UI */
     img {
       max-width: 100%;
-    }
-
-    html.is-quiet-mark-inbound,
-    html.is-quiet-mark-inbound body,
-    html.is-project-pilot-guard,
-    html.is-project-pilot-guard body,
-    html.is-project-css-pending,
-    html.is-project-css-pending body {
-      background-color: #000000 !important;
-      color: #ffffff;
-      margin: 0;
-    }
-
-    html.is-project-css-pending body>*:not(#mondo-quiet-mark):not(#mondo-loading-shell):not(#mondo-intro),
-    html.is-quiet-mark-inbound body>*:not(#mondo-quiet-mark):not(#mondo-intro),
-    html.is-project-pilot-guard body>*:not(#mondo-loading-shell):not(#mondo-quiet-mark) {
-      visibility: hidden !important;
-    }
-
-    html.is-project-pilot-error:not(.is-quiet-mark-inbound):not(.is-project-pilot-guard) body>#main,
-    html.is-project-pilot-error:not(.is-quiet-mark-inbound):not(.is-project-pilot-guard) #project-main,
-    html.is-project-pilot-error:not(.is-quiet-mark-inbound):not(.is-project-pilot-guard) #project-error-host {
-      visibility: visible !important;
     }
 
     #project-main.has-project-error>*:not(#project-error-host):not(noscript),
     #project-main.has-project-not-found>*:not(#project-error-host):not(noscript),
     #project-error-host[hidden] {
       display: none !important;
-    }
-
-    .mondo-quiet-mark,
-    .mondo-loading-shell {
-      position: fixed;
-      inset: 0;
-      background-color: #000000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
-    }
-
-    .mondo-quiet-mark {
-      z-index: 9990;
-      opacity: 0;
-      pointer-events: none;
-      visibility: visible;
-    }
-
-    .mondo-loading-shell {
-      z-index: 9985;
-      opacity: 0;
-      pointer-events: none;
-      visibility: hidden;
-      transition: opacity 200ms ease-out, visibility 200ms ease-out;
-    }
-
-    .mondo-loading-shell.is-active,
-    html.is-project-pilot-active .mondo-loading-shell {
-      opacity: 1;
-      pointer-events: auto;
-      visibility: visible;
-    }
-
-    .mondo-quiet-mark__inner,
-    .mondo-loading-shell__inner {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-    }
-
-    .mondo-quiet-mark__breath,
-    .mondo-loading-shell__logo-stage {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transform-origin: center center;
-      will-change: transform, opacity;
-    }
-
-    .mondo-quiet-mark__logo,
-    .mondo-loading-shell__logo {
-      height: clamp(290px, 48.6vh, 438px);
-      width: auto;
-      aspect-ratio: 610 / 870;
-      max-width: 55vw;
-      max-height: 48.6vh;
-      display: block;
-      pointer-events: none;
-      user-select: none;
-      -webkit-user-select: none;
-      transform-origin: center center;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 200ms ease-out;
-    }
-
-    @media (max-width: 699px) {
-
-      .mondo-quiet-mark__logo,
-      .mondo-loading-shell__logo {
-        height: clamp(242px, 37.8vh, 298px);
-        max-width: 55vw;
-        max-height: 37.8vh;
-      }
-    }
-
-    .is-logo-ready .mondo-quiet-mark__logo,
-    .is-logo-ready .mondo-loading-shell__logo,
-    .mondo-quiet-mark__logo.is-decoded,
-    .mondo-loading-shell__logo.is-decoded {
-      opacity: 1;
-      visibility: visible;
-    }
-
-    .is-logo-failed .mondo-quiet-mark__logo,
-    .is-logo-failed .mondo-loading-shell__logo {
-      opacity: 0 !important;
-      visibility: hidden !important;
-    }
-
-    @keyframes mondo-qm-breathing-onset {
-      0% {
-        transform: scale(1);
-        opacity: 1;
-      }
-
-      100% {
-        transform: scale(1.015);
-        opacity: 1;
-      }
-    }
-
-    @keyframes mondo-qm-subtle-breathing {
-      0% {
-        transform: scale(1.015);
-        opacity: 1;
-      }
-
-      50% {
-        transform: scale(0.985);
-        opacity: 0.88;
-      }
-
-      100% {
-        transform: scale(1.015);
-        opacity: 1;
-      }
-    }
-
-    @keyframes mondo-subtle-breathing {
-      0% {
-        transform: scale(0.985);
-        opacity: 0.88;
-      }
-
-      50% {
-        transform: scale(1.015);
-        opacity: 1;
-      }
-
-      100% {
-        transform: scale(0.985);
-        opacity: 0.88;
-      }
-    }
-
-    .mondo-quiet-mark.is-qm-breathing .mondo-quiet-mark__breath,
-    html.is-qm-breathing .mondo-quiet-mark__breath {
-      animation:
-        mondo-qm-breathing-onset 450ms ease-in-out 0s 1 normal forwards,
-        mondo-qm-subtle-breathing 2.6s ease-in-out 450ms infinite normal forwards;
-    }
-
-    .mondo-loading-shell.is-active .mondo-loading-shell__logo,
-    html.is-project-pilot-active .mondo-loading-shell .mondo-loading-shell__logo {
-      animation: mondo-subtle-breathing 2.6s ease-in-out infinite;
-    }
-
-    .mondo-quiet-mark__status,
-    .mondo-loading-shell__status {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: #a6adb6;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 300ms ease, visibility 300ms ease;
-      min-height: 20px;
-      pointer-events: none;
-    }
-
-    .mondo-quiet-mark__status {
-      position: absolute;
-      top: calc(100% + 32px);
-      left: 50%;
-      transform: translateX(-50%);
-      margin: 0;
-      width: max-content;
-      max-width: 88vw;
-    }
-
-    .mondo-loading-shell__status {
-      margin-top: 32px;
-    }
-
-    .mondo-quiet-mark.is-qm-status .mondo-quiet-mark__status,
-    html.is-qm-status .mondo-quiet-mark__status,
-    .mondo-quiet-mark__status.is-visible,
-    html.is-project-pilot-status .mondo-loading-shell__status,
-    .mondo-loading-shell__status.is-visible {
-      opacity: 1;
-      visibility: visible;
     }
 
     .project-error-state {
@@ -251,7 +37,7 @@
       outline: none;
     }
 
-    /* Canonical Dark Ice error button styling: matches buttons.css tokens and faceted geometry (D26) */
+    /* Canonical Dark Ice error button styling: matches buttons.css tokens and faceted geometry */
     .project-error-state .button {
       box-sizing: border-box;
       position: relative;
@@ -352,135 +138,14 @@
       outline: 2px solid rgba(245, 247, 250, 0.9);
       outline-offset: 3px;
     }
-
-    @media (prefers-reduced-motion: reduce) {
-
-      .mondo-quiet-mark__breath,
-      .mondo-quiet-mark.is-qm-breathing .mondo-quiet-mark__breath,
-      html.is-qm-breathing .mondo-quiet-mark__breath,
-      .mondo-loading-shell.is-active .mondo-loading-shell__logo,
-      html.is-project-pilot-active .mondo-loading-shell .mondo-loading-shell__logo {
-        animation: none !important;
-        transform: none !important;
-        opacity: 1 !important;
-      }
-    }
   </style>
   <script>
     (function () {
-      document.documentElement.classList.add('is-project-css-pending');
-      window.__MONDO_MARK_CSS_READY__ = function (linkEl) {
-        if (linkEl && linkEl.media !== 'all') {
-          linkEl.media = 'all';
-        }
-        document.documentElement.classList.remove('is-project-css-pending');
-        document.documentElement.classList.add('is-project-css-ready');
-        window.__MONDO_CSS_READY__ = true;
-        try {
-          window.dispatchEvent(new CustomEvent('mondo:css-ready'));
-        } catch (_) { }
-      };
+      try { sessionStorage.removeItem('mondo_quiet_mark_pending'); } catch (_) { }
 
-      var earlyLogoAttemptSeq = 0;
-      function bindEarlyLogoReadiness(logoEl, containerEl) {
-        if (!logoEl) return;
-        var attemptId = ++earlyLogoAttemptSeq;
-        if (containerEl) {
-          containerEl.classList.add('is-logo-pending');
-        }
-
-        function onDecodeSuccess() {
-          if (attemptId !== earlyLogoAttemptSeq) return;
-          // Decision D27: Rely strictly on lifecycle dismissal; aria-hidden is decorative accessibility state
-          if (containerEl && containerEl.getAttribute('data-qm-state') === 'dismissed') {
-            return;
-          }
-          if (logoEl.naturalWidth > 0) {
-            logoEl.classList.add('is-decoded');
-            logoEl.style.visibility = '';
-            logoEl.style.opacity = '1';
-            if (containerEl) {
-              containerEl.classList.remove('is-logo-pending', 'is-logo-failed');
-              containerEl.classList.add('is-logo-ready');
-            }
-          } else {
-            onDecodeFailure();
-          }
-        }
-
-        function onDecodeFailure() {
-          if (attemptId !== earlyLogoAttemptSeq) return;
-          logoEl.classList.remove('is-decoded');
-          logoEl.style.visibility = 'hidden';
-          logoEl.style.opacity = '0';
-          if (containerEl) {
-            containerEl.classList.remove('is-logo-pending', 'is-logo-ready');
-            containerEl.classList.add('is-logo-failed');
-          }
-        }
-
-        if (typeof logoEl.decode === 'function') {
-          logoEl.decode().then(onDecodeSuccess).catch(function () {
-            // Decision D25: Strict decode rejection — never reveal image on rejected decode()
-            onDecodeFailure();
-          });
-        } else {
-          // Unsupported browser fallback (only when HTMLImageElement.prototype.decode is absent)
-          if (logoEl.complete && logoEl.naturalWidth > 0) {
-            onDecodeSuccess();
-          } else {
-            logoEl.addEventListener('load', function () {
-              if (logoEl.naturalWidth > 0) onDecodeSuccess();
-              else onDecodeFailure();
-            }, { once: true });
-            logoEl.addEventListener('error', onDecodeFailure, { once: true });
-          }
-        }
-      }
-      window.__MONDO_BIND_LOGO_READINESS__ = bindEarlyLogoReadiness;
-
-      // Phase 5C.3.3-AQ1-R5 D29 & D30: Slow-Network Startup Resilience & Pre-Hydration Recovery
       window.__MONDO_BOOTSTRAP_STATE__ = 'bootstrap_pending';
       window.__MONDO_SCRIPT_ERROR__ = false;
       window.__MONDO_RETRY_INTENT__ = false;
-
-      function onScriptError(source) {
-        window.__MONDO_SCRIPT_ERROR__ = true;
-        window.__MONDO_BOOTSTRAP_STATE__ = 'script_error';
-        var host = document.getElementById('project-error-host');
-        if (host && !host.hidden && host.querySelector('.project-error-state')) {
-          mountNonDestructivePilotError('script_error');
-        }
-      }
-      window.__MONDO_ON_SCRIPT_ERROR__ = onScriptError;
-
-      window.addEventListener('error', function (e) {
-        if (e && e.target && (e.target.tagName === 'SCRIPT' || e.target.src)) {
-          onScriptError('script_tag');
-        }
-      }, true);
-
-      function handlePreHydrationRetry() {
-        if (typeof window.__MONDO_RETRY_PROJECT__ === 'function') {
-          try {
-            window.__MONDO_RETRY_PROJECT__();
-            return;
-          } catch (_) {}
-        }
-        if (window.__MONDO_SCRIPT_ERROR__) {
-          window.location.reload();
-          return;
-        }
-        window.__MONDO_RETRY_INTENT__ = true;
-        var btn = document.getElementById('project-retry-btn');
-        if (btn) {
-          btn.textContent = 'Connecting\u2026';
-          btn.setAttribute('disabled', 'disabled');
-          btn.setAttribute('aria-busy', 'true');
-          btn.style.pointerEvents = 'none';
-        }
-      }
-      window.__MONDO_HANDLE_RETRY__ = handlePreHydrationRetry;
 
       function mountNonDestructivePilotError() {
         if (window.__MONDO_PROJECT_READY__) return;
@@ -528,7 +193,7 @@
             '<h1>' + title + '</h1>' +
             '<p class="muted" style="max-width: 480px; margin: 16px auto 32px;">' + body + '</p>' +
             '<div style="display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;">' +
-            '<button class="button" id="project-retry-btn" type="button"' + btnAttrs + ' onclick="if(window.__MONDO_HANDLE_RETRY__){window.__MONDO_HANDLE_RETRY__();}else if(window.__MONDO_RETRY_PROJECT__){window.__MONDO_RETRY_PROJECT__();}else{window.location.reload();}">'+ btnLabel + '</button>' +
+            '<button class="button" id="project-retry-btn" type="button"' + btnAttrs + ' onclick="if(window.__MONDO_HANDLE_RETRY__){window.__MONDO_HANDLE_RETRY__();}else if(window.__MONDO_RETRY_PROJECT__){window.__MONDO_RETRY_PROJECT__();}else{window.location.reload();}">' + btnLabel + '</button>' +
             '<a class="button button-outline" href="/work">Back to our work</a>' +
             '</div>' +
             '</div>';
@@ -547,278 +212,55 @@
       }
       window.__MONDO_MOUNT_PILOT_ERROR__ = mountNonDestructivePilotError;
 
-      try {
-        var raw = sessionStorage.getItem('mondo_quiet_mark_pending');
-        var isQuietMarkInbound = false;
-        if (raw) {
-          var isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          var isAdmin = window.location.pathname.startsWith('/admin');
-          if (isAdmin) {
-            sessionStorage.removeItem('mondo_quiet_mark_pending');
-          } else {
-            var data = JSON.parse(raw);
-            var currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
-            var targetPath = (data && typeof data.to === 'string') ? (data.to.replace(/\/+$/, '') || '/') : '';
-            var isFiniteTs = data && typeof data.ts === 'number' && isFinite(data.ts);
-            var age = isFiniteTs ? Date.now() - data.ts : -1;
-            var isValid = data && typeof data === 'object' && targetPath === currentPath && age >= 0 && age <= 15000;
-
-            if (isValid) {
-              isQuietMarkInbound = true;
-              document.documentElement.style.background = '#000';
-              document.documentElement.classList.add('is-quiet-mark-inbound');
-
-              // Phase 5C.3.3-AQ1-R1 Pilot: Early Adaptive Quiet Mark waiting state hook
-              var qmStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-              var earlyQm = {
-                startTime: qmStart,
-                state: 'quiet',
-                breathingAt: null,
-                statusAt: null,
-                reducedMotion: isReduced,
-                breathTimer: null,
-                statusTimer: null,
-                watchdogTimer: null,
-                mountObserver: null,
-                clearTimers: function () {
-                  if (this.breathTimer) { clearTimeout(this.breathTimer); this.breathTimer = null; }
-                  if (this.statusTimer) { clearTimeout(this.statusTimer); this.statusTimer = null; }
-                  if (this.watchdogTimer) { clearTimeout(this.watchdogTimer); this.watchdogTimer = null; }
-                  if (this.mountObserver) { this.mountObserver.disconnect(); this.mountObserver = null; }
-                }
-              };
-              window.__MONDO_EARLY_QM__ = earlyQm;
-
-              function mountEarlyQuietMark() {
-                if (!document.body) return null;
-                var ov = document.getElementById('mondo-quiet-mark');
-                if (!ov) {
-                  ov = document.createElement('div');
-                  ov.id = 'mondo-quiet-mark';
-                  ov.className = 'mondo-quiet-mark';
-                  ov.setAttribute('aria-hidden', earlyQm.state === 'status' ? 'false' : 'true');
-                  ov.setAttribute('data-qm-state', earlyQm.state);
-                  ov.style.opacity = '1';
-                  ov.style.display = 'flex';
-                  ov.innerHTML = '<div class="mondo-quiet-mark__inner">' +
-                    '<div id="mondo-quiet-mark-breath" class="mondo-quiet-mark__breath">' +
-                    '<img id="mondo-quiet-mark-logo" class="mondo-quiet-mark__logo" src="/assets/intro/mondo-white.png" alt="" width="610" height="870" fetchpriority="high" draggable="false" style="opacity: 0; transform: scale(1.0042);" />' +
-                    '</div>' +
-                    '<p id="mondo-quiet-mark-status" class="mondo-quiet-mark__status" role="status" aria-live="polite"></p>' +
-                    '</div>';
-                  var logoEl = ov.querySelector('#mondo-quiet-mark-logo');
-                  bindEarlyLogoReadiness(logoEl, ov);
-                  if (earlyQm.state === 'breathing' || (earlyQm.state === 'status' && !earlyQm.reducedMotion)) {
-                    ov.classList.add('is-qm-breathing');
-                  }
-                  if (earlyQm.state === 'status') {
-                    ov.classList.add('is-qm-status');
-                    var st = ov.querySelector('#mondo-quiet-mark-status');
-                    if (st) {
-                      if (st.textContent !== 'LOADING PROJECT DETAILS\u2026') {
-                        st.textContent = 'LOADING PROJECT DETAILS\u2026';
-                      }
-                      st.classList.add('is-visible');
-                    }
-                  }
-                  document.body.appendChild(ov);
-                }
-                return ov;
-              }
-
-              if (document.body) {
-                mountEarlyQuietMark();
-              } else if (typeof MutationObserver !== 'undefined') {
-                earlyQm.mountObserver = new MutationObserver(function () {
-                  if (document.body) {
-                    earlyQm.mountObserver.disconnect();
-                    earlyQm.mountObserver = null;
-                    mountEarlyQuietMark();
-                  }
-                });
-                earlyQm.mountObserver.observe(document.documentElement, { childList: true });
-              }
-
-              earlyQm.breathTimer = setTimeout(function () {
-                earlyQm.breathTimer = null;
-                if (window.__MONDO_PROJECT_READY__ || earlyQm.state !== 'quiet') return;
-                if (earlyQm.reducedMotion) return;
-                earlyQm.state = 'breathing';
-                earlyQm.breathingAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-                document.documentElement.classList.add('is-qm-breathing');
-                var ov = mountEarlyQuietMark();
-                if (ov) {
-                  ov.classList.add('is-qm-breathing');
-                  ov.setAttribute('data-qm-state', 'breathing');
-                }
-              }, 250);
-
-              earlyQm.statusTimer = setTimeout(function () {
-                earlyQm.statusTimer = null;
-                if (window.__MONDO_PROJECT_READY__ || (earlyQm.state !== 'quiet' && earlyQm.state !== 'breathing')) return;
-                earlyQm.state = 'status';
-                earlyQm.statusAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-                document.documentElement.classList.add('is-qm-status');
-                var ov = mountEarlyQuietMark();
-                if (ov) {
-                  ov.classList.add('is-qm-status');
-                  ov.setAttribute('aria-hidden', 'false');
-                  ov.setAttribute('data-qm-state', 'status');
-                  var st = document.getElementById('mondo-quiet-mark-status');
-                  if (st) {
-                    if (st.textContent !== 'LOADING PROJECT DETAILS\u2026') {
-                      st.textContent = 'LOADING PROJECT DETAILS\u2026';
-                    }
-                    st.classList.add('is-visible');
-                  }
-                }
-              }, 2500);
-
-              var expectedRaw = raw;
-              earlyQm.watchdogTimer = setTimeout(function() {
-                earlyQm.watchdogTimer = null;
-                if (window.__MONDO_PROJECT_READY__) return;
-                earlyQm.clearTimers();
-                earlyQm.state = 'dismissed';
-                if (window.__MONDO_ADAPTIVE_QM__ && typeof window.__MONDO_ADAPTIVE_QM__.dismiss === 'function') {
-                  window.__MONDO_ADAPTIVE_QM__.dismiss('head_watchdog_4000ms');
-                }
-                document.documentElement.classList.remove('is-quiet-mark-inbound');
-                document.documentElement.classList.remove('is-qm-breathing', 'is-qm-status');
-                document.documentElement.style.background = '';
-                var ov = document.getElementById('mondo-quiet-mark');
-                if (ov) {
-                  ov.style.opacity = '0';
-                  ov.style.display = 'none';
-                  ov.classList.remove('is-qm-breathing', 'is-qm-status');
-                  ov.setAttribute('aria-hidden', 'true');
-                  ov.setAttribute('data-qm-state', 'dismissed');
-                }
-                mountNonDestructivePilotError();
-                try {
-                  var currentRaw = sessionStorage.getItem('mondo_quiet_mark_pending');
-                  if (currentRaw === expectedRaw) {
-                    sessionStorage.removeItem('mondo_quiet_mark_pending');
-                  }
-                } catch (_) { }
-              }, 4000);
-            } else {
-              sessionStorage.removeItem('mondo_quiet_mark_pending');
-            }
-          }
+      function onScriptError() {
+        window.__MONDO_SCRIPT_ERROR__ = true;
+        window.__MONDO_BOOTSTRAP_STATE__ = 'script_error';
+        if (document.getElementById('project-main')) {
+          mountNonDestructivePilotError('script_error');
+        } else if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', function () {
+            mountNonDestructivePilotError('script_error');
+          }, { once: true });
         }
-
-        // Phase 5C.3.3-R2 / AQ1-R1 Direct Visit & Refresh First-Paint Guard
-        if (!isQuietMarkInbound) {
-          var pilotStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-          document.documentElement.style.background = '#000';
-          document.documentElement.classList.add('is-project-pilot-guard');
-
-          function bindShellLogoIfPresent() {
-            var shell = document.getElementById('mondo-loading-shell');
-            if (!shell) return false;
-            var logo = shell.querySelector('.mondo-loading-shell__logo');
-            bindEarlyLogoReadiness(logo, shell);
-            return true;
-          }
-          if (!bindShellLogoIfPresent()) {
-            document.addEventListener('DOMContentLoaded', bindShellLogoIfPresent, { once: true });
-          }
-
-          // Arm 250ms threshold timer to display branded loading shell if JS is delayed
-          var thresholdTimer = setTimeout(function () {
-            thresholdTimer = null;
-            if (window.__MONDO_PROJECT_READY__) return;
-            if (document.documentElement.classList.contains('is-project-pilot-guard')) {
-              if (window.__MONDO_PILOT_GUARD__) window.__MONDO_PILOT_GUARD__.thresholdShown = true;
-              document.documentElement.classList.add('is-project-pilot-active');
-              var shell = document.getElementById('mondo-loading-shell');
-              if (shell) {
-                bindShellLogoIfPresent();
-                shell.classList.add('is-active');
-                shell.setAttribute('aria-hidden', 'false');
-              }
-            }
-          }, 250);
-
-          // Arm 2500ms long-wait status timer for direct visits and refreshes (AQ1-R1-02)
-          var statusTimer = setTimeout(function () {
-            statusTimer = null;
-            if (window.__MONDO_PROJECT_READY__) return;
-            if (document.documentElement.classList.contains('is-project-pilot-guard')) {
-              if (window.__MONDO_PILOT_GUARD__) window.__MONDO_PILOT_GUARD__.statusShown = true;
-              document.documentElement.classList.add('is-project-pilot-active', 'is-project-pilot-status');
-              var shell = document.getElementById('mondo-loading-shell');
-              if (shell) {
-                bindShellLogoIfPresent();
-                shell.classList.add('is-active');
-                shell.setAttribute('aria-hidden', 'false');
-              }
-              var st = document.getElementById('mondo-loading-shell-status');
-              if (st) {
-                if (st.textContent !== 'LOADING PROJECT DETAILS\u2026') {
-                  st.textContent = 'LOADING PROJECT DETAILS\u2026';
-                }
-                st.classList.add('is-visible');
-              }
-            }
-          }, 2500);
-
-          // Independent recovery watchdog (4000ms ceiling)
-          var watchdogTimer = setTimeout(function () {
-            watchdogTimer = null;
-            if (thresholdTimer) { clearTimeout(thresholdTimer); thresholdTimer = null; }
-            if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
-            if (document.documentElement.classList.contains('is-project-pilot-guard')) {
-              document.documentElement.classList.remove('is-project-pilot-guard', 'is-project-pilot-active', 'is-project-pilot-status');
-              document.documentElement.style.background = '';
-              var shell = document.getElementById('mondo-loading-shell');
-              if (shell) {
-                shell.classList.remove('is-active', 'is-exiting');
-                shell.setAttribute('aria-hidden', 'true');
-              }
-              var st = document.getElementById('mondo-loading-shell-status');
-              if (st) {
-                st.classList.remove('is-visible');
-                st.textContent = '';
-              }
-              mountNonDestructivePilotError();
-            }
-          }, 4000);
-
-          window.__MONDO_PILOT_GUARD__ = {
-            startTime: pilotStart,
-            thresholdShown: false,
-            statusShown: false,
-            thresholdTimer: thresholdTimer,
-            statusTimer: statusTimer,
-            watchdogTimer: watchdogTimer,
-            clearEarlyTimers: function() {
-              if (thresholdTimer) { clearTimeout(thresholdTimer); thresholdTimer = null; }
-              if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
-            },
-            dismiss: function () {
-              if (thresholdTimer) { clearTimeout(thresholdTimer); thresholdTimer = null; }
-              if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
-              if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
-              document.documentElement.classList.remove('is-project-pilot-guard', 'is-project-pilot-active', 'is-project-pilot-status');
-              document.documentElement.style.background = '';
-              var st = document.getElementById('mondo-loading-shell-status');
-              if (st) {
-                st.classList.remove('is-visible');
-                st.textContent = '';
-              }
-            }
-          };
-        }
-      } catch (_) {
-        try { sessionStorage.removeItem('mondo_quiet_mark_pending'); } catch (_) { }
       }
+      window.__MONDO_ON_SCRIPT_ERROR__ = onScriptError;
+
+
+      window.addEventListener('error', function (e) {
+        if (e && e.target && e.target.tagName === 'SCRIPT') {
+          onScriptError();
+        }
+      }, true);
+
+
+      function handlePreHydrationRetry() {
+        if (typeof window.__MONDO_RETRY_PROJECT__ === 'function') {
+          try {
+            window.__MONDO_RETRY_PROJECT__();
+            return;
+          } catch (_) { }
+        }
+        if (window.__MONDO_SCRIPT_ERROR__) {
+          window.location.reload();
+          return;
+        }
+        window.__MONDO_RETRY_INTENT__ = true;
+        var btn = document.getElementById('project-retry-btn');
+        if (btn) {
+          btn.textContent = 'Connecting\u2026';
+          btn.setAttribute('disabled', 'disabled');
+          btn.setAttribute('aria-busy', 'true');
+          btn.style.pointerEvents = 'none';
+        }
+      }
+      window.__MONDO_HANDLE_RETRY__ = handlePreHydrationRetry;
     })();
   </script>
-  <link id="mondo-main-stylesheet" rel="stylesheet" href="/css/style.css" media="print"
-    onload="this.media='all';if(window.__MONDO_MARK_CSS_READY__)window.__MONDO_MARK_CSS_READY__(this);"
-    onerror="this.media='all';if(window.__MONDO_MARK_CSS_READY__)window.__MONDO_MARK_CSS_READY__(this);" />
+  <link id="mondo-main-stylesheet" rel="stylesheet" href="/css/style.css" />
+  <script type="module" src="/js/site.js" id="mondo-site-script" blocking="render"
+    onerror="if(window.__MONDO_ON_SCRIPT_ERROR__)window.__MONDO_ON_SCRIPT_ERROR__('site');"></script>
+  <script type="module" src="/js/project.js" id="mondo-project-script" blocking="render"
+    onerror="if(window.__MONDO_ON_SCRIPT_ERROR__)window.__MONDO_ON_SCRIPT_ERROR__('project');"></script>
 </head>
 
 <body class="antialiased">
@@ -868,13 +310,15 @@
         <!-- Rendered by project.js -->
       </div>
 
-      <div class="project-large-media" id="project-media">
-        <!-- Rendered by project.js -->
-      </div>
+      <div class="project-showcase" id="project-showcase">
+        <div class="project-large-media" id="project-media">
+          <!-- Rendered by project.js -->
+        </div>
 
-      <section class="project-story" id="project-story">
-        <!-- Rendered by project.js -->
-      </section>
+        <section class="project-story" id="project-story">
+          <!-- Rendered by project.js -->
+        </section>
+      </div>
 
       <section class="section">
         <div class="section-heading">
@@ -899,7 +343,7 @@
         <div>
           <p class="eyebrow"><span class="lime-dot"></span> YOUR NEXT CHAPTER</p>
           <h2>Got a game<br />worth showing?</h2>
-          <a class="button" href="/start">
+          <a class="button" href="/#contact-mondo">
             Let’s make it stand out
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M7 7h10v10" />
@@ -908,66 +352,46 @@
           </a>
         </div>
         <div class="cta-art" aria-hidden="true">
-          <img src="/assets/mondo-mark.webp" alt="MONDO Mark" width="400" height="570" loading="lazy"
-            decoding="async" fetchpriority="low" />
+          <img src="/assets/mondo-mark.webp" alt="MONDO Mark" width="400" height="570" loading="lazy" decoding="async"
+            fetchpriority="low" />
         </div>
       </section>
     </div>
   </main>
 
   <footer class="site-footer container">
-    <!-- Integrated Footer Background Mark -->
-    <div class="footer-bg-mark" aria-hidden="true">
-      <img src="/assets/mondo-mark.webp" alt="" class="footer-bg-logo" width="633" height="861" decoding="async"
-        loading="lazy" fetchpriority="low" />
-    </div>
     <div class="footer-top">
-      <div>
-        <a class="brand" href="/" aria-label="MONDO home">
-          <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="40" loading="lazy"
-            decoding="async" fetchpriority="low" />
-          <span class="brand-divider" aria-hidden="true"></span>
-          <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
-        </a>
-        <p>Good games deserve<br />great first impressions.</p>
-      </div>
-      <div class="footer-links">
-        <a href="/work">Our work</a>
-        <a href="/#packages">Packages</a>
-        <a href="/start">Start a project <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2">
-            <path d="M7 7h10v10" />
-            <path d="M7 17 17 7" />
-          </svg></a>
-      </div>
-      <div class="footer-links">
-        <a href="/privacy">Privacy</a>
-      </div>
+      <a class="brand footer-brand" href="/" aria-label="MONDO home">
+        <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="54" height="74" loading="lazy"
+          decoding="async" fetchpriority="low" />
+        <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="170" height="36" />
+      </a>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <div class="footer-social-links" aria-label="Social links">
+          <a class="footer-social-link" href="https://x.com/gfx_ozai" target="_blank" rel="noopener noreferrer"
+            aria-label="MONDO on X">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </a>
+          <a class="footer-social-link" href="https://discord.com/users/1156746551968923648" target="_blank"
+            rel="noopener noreferrer" aria-label="MONDO on Discord">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z" />
+            </svg>
+          </a>
+        </div>
+        <a class="footer-privacy-link" href="/privacy">Privacy</a>
+      </nav>
     </div>
     <div class="footer-bottom">
-      <span>© <span id="footer-year">2026</span> MONDO. Game Creative Studio.</span>
-      <span>Made for the next click.</span>
-      <a href="/admin">Studio access <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2">
-          <path d="M7 7h10v10" />
-          <path d="M7 17 17 7" />
-        </svg></a>
+      <p class="footer-meta">
+        <span>© <span id="footer-year">2026</span> MONDO</span>
+        <span class="footer-meta__sep" aria-hidden="true">·</span>
+        <span class="footer-credit">Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span></span>
+      </p>
     </div>
   </footer>
-
-  <!-- Adaptive Loading Shell (Phase 5C.3.3 Pilot: /work/:slug) -->
-  <div class="mondo-loading-shell" id="mondo-loading-shell" aria-hidden="true" role="status">
-    <div class="mondo-loading-shell__inner">
-      <div class="mondo-loading-shell__logo-stage">
-        <img src="/assets/intro/mondo-white.png" alt="" class="mondo-loading-shell__logo" width="610" height="870"
-          fetchpriority="high" draggable="false" style="opacity: 0;" />
-      </div>
-      <p class="mondo-loading-shell__status" id="mondo-loading-shell-status" aria-live="polite"></p>
-    </div>
-  </div>
-
-  <script type="module" src="/js/site.js" id="mondo-site-script" onerror="if(window.__MONDO_ON_SCRIPT_ERROR__)window.__MONDO_ON_SCRIPT_ERROR__('site');"></script>
-  <script type="module" src="/js/project.js" id="mondo-project-script" onerror="if(window.__MONDO_ON_SCRIPT_ERROR__)window.__MONDO_ON_SCRIPT_ERROR__('project');"></script>
 </body>
 
 </html>

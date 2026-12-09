@@ -19,46 +19,8 @@
   <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin />
   <link rel="preload" as="font" type="font/woff2" href="/fonts/orbitron-latin.woff2" crossorigin />
   <link rel="stylesheet" href="/css/style.css" />
-  <link rel="prefetch" as="image" href="/assets/intro/mondo-white.png">
-  <script>
-    try {
-      var raw = sessionStorage.getItem('mondo_quiet_mark_pending');
-      if (raw) {
-        var isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var isAdmin = window.location.pathname.startsWith('/admin');
-        if (isReduced || isAdmin) {
-          sessionStorage.removeItem('mondo_quiet_mark_pending');
-        } else {
-          var data = JSON.parse(raw);
-          var currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
-          var targetPath = (data && typeof data.to === 'string') ? (data.to.replace(/\/+$/, '') || '/') : '';
-          var isFiniteTs = data && typeof data.ts === 'number' && isFinite(data.ts);
-          var age = isFiniteTs ? Date.now() - data.ts : -1;
-          var isValid = data && typeof data === 'object' && targetPath === currentPath && age >= 0 && age <= 15000;
-
-          if (isValid) {
-            document.documentElement.style.background = '#000';
-            document.documentElement.classList.add('is-quiet-mark-inbound');
-            var expectedRaw = raw;
-            setTimeout(function() {
-              document.documentElement.classList.remove('is-quiet-mark-inbound');
-              document.documentElement.style.background = '';
-              try {
-                var currentRaw = sessionStorage.getItem('mondo_quiet_mark_pending');
-                if (currentRaw === expectedRaw) {
-                  sessionStorage.removeItem('mondo_quiet_mark_pending');
-                }
-              } catch (_) { }
-            }, 4000);
-          } else {
-            sessionStorage.removeItem('mondo_quiet_mark_pending');
-          }
-        }
-      }
-    } catch (_) {
-      try { sessionStorage.removeItem('mondo_quiet_mark_pending'); } catch (_) { }
-    }
-  </script>
+  <script type="module" src="/js/site.js" blocking="render"></script>
+  <script type="module" src="/js/work.js" blocking="render"></script>
 </head>
 
 <body class="antialiased">
@@ -91,17 +53,20 @@
 
   <main id="main" class="container">
     <div class="page-intro">
-      <p class="eyebrow eyebrow-with-mark"><img src="/assets/mondo-mark.webp" alt=""
-          class="mondo-mark mondo-mark--compact" width="18" height="24" aria-hidden="true" /><span
-          class="lime-dot"></span> THE MONDO COLLECTION</p>
       <h1><span class="section-signature" aria-hidden="true"><img src="/assets/mondo-mark.webp" alt=""
             class="mondo-mark mondo-mark--signature" width="28" height="38" /></span>Ideas that<br /><span>play bigger.</span></h1>
-      <p>Different games. Different worlds. One goal:<br />a first impression worth clicking.</p>
     </div>
 
     <section class="work-page-grid">
       <div class="work-toolbar">
-        <span class="muted" id="project-count">05 creative projects</span>
+        <a class="button button-outline button-small work-home-btn" href="/#work">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            aria-hidden="true">
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </svg>
+          Back to home work
+        </a>
         <div class="filter-list" role="group" aria-label="Filter projects">
           <button class="active" aria-pressed="true" data-filter="All">All</button>
           <button aria-pressed="false" data-filter="Thumbnails">Thumbnails</button>
@@ -122,17 +87,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Rainbow Orchard</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -148,17 +108,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Cat Battles</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -175,17 +130,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>The Cosmic Upgrade</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -201,17 +151,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Dragon Egg Escape</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -228,17 +173,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Grow Something Legendary</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
       </div>
@@ -249,7 +189,7 @@
       <div>
         <p class="eyebrow"><span class="lime-dot"></span> YOUR NEXT CHAPTER</p>
         <h2>Got a game<br />worth showing?</h2>
-        <a class="button" href="/start">
+        <a class="button" href="/#contact-mondo">
           Let’s make it stand out
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M7 7h10v10" />
@@ -264,47 +204,38 @@
   </main>
 
   <footer class="site-footer container">
-    <!-- Integrated Footer Background Mark -->
-    <div class="footer-bg-mark" aria-hidden="true">
-      <img src="/assets/mondo-mark.webp" alt="" class="footer-bg-logo" width="633" height="861" loading="lazy"
-        decoding="async" />
-    </div>
     <div class="footer-top">
-      <div>
-        <a class="brand" href="/" aria-label="MONDO home">
-          <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="40" loading="lazy"
-            decoding="async" />
-          <span class="brand-divider" aria-hidden="true"></span>
-          <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
-        </a>
-        <p>Good games deserve<br />great first impressions.</p>
-      </div>
-      <div class="footer-links">
-        <a href="/work">Our work</a>
-        <a href="/#packages">Packages</a>
-        <a href="/start">Start a project <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2">
-            <path d="M7 7h10v10" />
-            <path d="M7 17 17 7" />
-          </svg></a>
-      </div>
-      <div class="footer-links">
-        <a href="/privacy">Privacy</a>
-      </div>
+      <a class="brand footer-brand" href="/" aria-label="MONDO home">
+        <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="54" height="74" loading="lazy"
+          decoding="async" />
+        <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="170" height="36" />
+      </a>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <div class="footer-social-links" aria-label="Social links">
+          <a class="footer-social-link" href="https://x.com/gfx_ozai" target="_blank" rel="noopener noreferrer"
+            aria-label="MONDO on X">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </a>
+          <a class="footer-social-link" href="https://discord.com/users/1156746551968923648" target="_blank"
+            rel="noopener noreferrer" aria-label="MONDO on Discord">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z" />
+            </svg>
+          </a>
+        </div>
+        <a class="footer-privacy-link" href="/privacy">Privacy</a>
+      </nav>
     </div>
     <div class="footer-bottom">
-      <span>© <span id="footer-year">2026</span> MONDO. Game Creative Studio.</span>
-      <span>Made for the next click.</span>
-      <a href="/admin">Studio access <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2">
-          <path d="M7 7h10v10" />
-          <path d="M7 17 17 7" />
-        </svg></a>
+      <p class="footer-meta">
+        <span>© <span id="footer-year">2026</span> MONDO</span>
+        <span class="footer-meta__sep" aria-hidden="true">·</span>
+        <span class="footer-credit">Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span></span>
+      </p>
     </div>
   </footer>
-
-  <script type="module" src="/js/site.js"></script>
-  <script type="module" src="/js/work.js"></script>
 </body>
 
 </html>

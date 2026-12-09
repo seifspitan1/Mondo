@@ -817,11 +817,6 @@ export const ROUTE_READINESS_CONTRACTS = Object.freeze({
     critical: ['critical_css', 'critical_fonts', 'project_record', 'hero_media'],
     optional: ['related_thumbnails', 'background_refresh']
   },
-  '/start': {
-    id: 'enquiry',
-    critical: ['critical_css', 'critical_fonts', 'form_structure', 'url_params'],
-    optional: ['direct_contact']
-  },
   '/privacy': {
     id: 'privacy',
     critical: ['critical_css', 'critical_fonts', 'static_content'],

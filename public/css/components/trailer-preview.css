@@ -1,0 +1,288 @@
+/* =============================================================================
+   MONDO — TRAILER PREVIEWS, FLOATING GLYPH AUDIO & VIDEO MODAL
+   -----------------------------------------------------------------------------
+   Change 03: Grayscale trailer thumbnails -> smooth full color on hover
+              (no zoom, no glow, trailer media only).
+   Change 04: Lazy hover playback, Clean Morph-matched Floating Glyph mute
+              control, and aspect-ratio-preserving centered Video Modal.
+   ============================================================================= */
+
+/* -----------------------------------------------------------------------------
+   1. CHANGE 03 — GRAYSCALE DEFAULT & HOVER COLOR (TRAILER MEDIA ONLY)
+   ----------------------------------------------------------------------------- */
+.project-card[data-category="Trailers"] .project-cover > img,
+.project-card[data-category="Trailers"] .project-cover > .trailer-preview-video {
+  filter: grayscale(100%);
+  transform: none !important;
+  transition: filter 0.28s ease-out, opacity 0.2s ease-out;
+}
+
+/* Prevent Homepage Selected Work group hover from revealing color on unhovered trailers */
+.selected-work #selected-work-grid:has(.project-card:hover) .project-card[data-category="Trailers"]:not(:hover):not(:focus-within) .project-cover > img,
+.selected-work #selected-work-grid:has(.project-card:focus-visible) .project-card[data-category="Trailers"]:not(:hover):not(:focus-within) .project-cover > img,
+.selected-work #selected-work-grid:has(.project-card:hover) .project-card[data-category="Trailers"]:not(:hover):not(:focus-within) .project-cover > .trailer-preview-video,
+.selected-work #selected-work-grid:has(.project-card:focus-visible) .project-card[data-category="Trailers"]:not(:hover):not(:focus-within) .project-cover > .trailer-preview-video {
+  filter: grayscale(100%);
+}
+
+/* Disable card lift / glow / media zoom on Trailer previews per Change 03 */
+.project-card[data-category="Trailers"]:hover,
+.work-page-grid .project-card[data-category="Trailers"]:hover {
+  transform: none;
+  filter: none;
+}
+
+@media (hover: hover) {
+  .project-card[data-category="Trailers"]:hover .project-cover > img,
+  .project-card[data-category="Trailers"]:focus-within .project-cover > img,
+  .project-card[data-category="Trailers"]:hover .project-cover > .trailer-preview-video,
+  .project-card[data-category="Trailers"]:focus-within .project-cover > .trailer-preview-video,
+  .selected-work #selected-work-grid .project-card[data-category="Trailers"]:hover .project-cover > img,
+  .selected-work #selected-work-grid .project-card[data-category="Trailers"]:focus-within .project-cover > img {
+    filter: grayscale(0%);
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   2. CHANGE 04 — HOVER PREVIEW VIDEO, COVER TRIGGER & FLOATING GLYPH MUTE
+   ----------------------------------------------------------------------------- */
+.trailer-preview-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.project-cover.is-trailer-playing .trailer-preview-video {
+  opacity: 1;
+}
+
+.trailer-cover-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.trailer-cover-trigger:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: -3px;
+  border-radius: inherit;
+}
+
+.project-card[data-has-video="true"] .project-cover > .project-view {
+  display: none;
+}
+
+.project-card[data-has-video="true"] .project-cover > .video-label {
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Reuse Clean Morph .lcm-sound-btn styling in card top-right corner */
+.project-cover .lcm-sound-btn.trailer-sound-btn {
+  top: 6px;
+  right: 8px;
+  left: auto;
+  transform: none;
+  z-index: 4;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    color 0.16s ease-out,
+    opacity 0.18s ease-out,
+    visibility 0.18s ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .project-card[data-has-video="true"]:hover .project-cover .lcm-sound-btn.trailer-sound-btn,
+  .project-card[data-has-video="true"]:focus-within .project-cover .lcm-sound-btn.trailer-sound-btn {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+}
+
+.project-meta-link {
+  display: block;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.project-meta-link:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* -----------------------------------------------------------------------------
+   3. CHANGE 04C — CENTERED ASPECT-RATIO-PRESERVING VIDEO MODAL
+   ----------------------------------------------------------------------------- */
+.mondo-trailer-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9995;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 3.2vw, 40px);
+  background: rgba(5, 6, 8, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
+}
+
+.mondo-trailer-modal.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.mondo-trailer-modal[hidden] {
+  display: none !important;
+}
+
+.mondo-trailer-modal__dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: min(92vw, 1120px);
+  max-height: 90vh;
+  max-height: 90dvh;
+  width: fit-content;
+}
+
+.mondo-trailer-modal__bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+
+.mondo-trailer-modal__title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mondo-trailer-modal__close {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text);
+  border: 1px solid rgba(214, 218, 223, 0.20);
+  background: linear-gradient(180deg, #181A1D 0%, #0E1012 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.18),
+    inset 0 -1px 0 rgba(5, 6, 7, 0.80),
+    0 2px 0 #07080A,
+    0 8px 16px -4px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease-out,
+    color 0.16s ease-out,
+    background 0.16s ease-out;
+}
+
+.mondo-trailer-modal__close:hover {
+  color: #FFFFFF;
+  border-color: rgba(232, 236, 242, 0.44);
+  background: linear-gradient(180deg, #202327 0%, #121417 100%);
+}
+
+.mondo-trailer-modal__close:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: 3px;
+}
+
+.mondo-trailer-modal__frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid rgba(214, 218, 223, 0.18);
+  background: linear-gradient(180deg, #16181A 0%, #121416 50%, #0D0F11 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.24),
+    inset 1px 0 0 rgba(216, 220, 225, 0.08),
+    inset -1px 0 0 rgba(216, 220, 225, 0.08),
+    inset 0 -2px 0 rgba(5, 6, 7, 0.90),
+    inset 0 -1px 0 rgba(210, 214, 219, 0.07),
+    0 2px 0 #07080A,
+    0 20px 44px -8px rgba(0, 0, 0, 0.94),
+    0 36px 72px -16px rgba(0, 0, 0, 0.86);
+}
+
+.mondo-trailer-modal__video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(92vw, 1120px);
+  max-height: calc(88dvh - 70px);
+  object-fit: contain;
+  background: #050608;
+}
+
+.mondo-trailer-modal__frame .lcm-sound-btn.mondo-trailer-modal__sound {
+  top: 10px;
+  right: 12px;
+  left: auto;
+  transform: none;
+  z-index: 4;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+@media (max-width: 639px) {
+  .mondo-trailer-modal__frame {
+    border-radius: 16px;
+  }
+
+  .mondo-trailer-modal__video {
+    max-width: 94vw;
+    max-height: calc(88dvh - 64px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-card[data-category="Trailers"] .project-cover > img,
+  .project-card[data-category="Trailers"] .project-cover > .trailer-preview-video,
+  .mondo-trailer-modal {
+    transition: none !important;
+  }
+}

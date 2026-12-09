@@ -18,66 +18,14 @@
   <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin />
   <link rel="preload" as="font" type="font/woff2" href="/fonts/orbitron-latin.woff2" crossorigin />
   <link rel="preload" as="image" href="/assets/mondo-mark.webp" type="image/webp" />
-  <script>
-    try {
-      if (!sessionStorage.getItem('mondo_intro_shown') &&
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-        !window.location.pathname.startsWith('/admin')) {
-        document.documentElement.classList.add('has-intro');
-        document.head.insertAdjacentHTML('beforeend',
-          '<link rel="preload" as="image" href="/assets/intro/mondo-white.png" type="image/png" />' +
-          '<link rel="preload" as="image" href="/assets/intro/mondo-black.png" type="image/png" />' +
-          '<link rel="preload" as="image" href="/assets/intro/mondo-metal.png" type="image/png" />' +
-          '<link rel="preload" as="image" href="/assets/intro/mondo-rim.png" type="image/png" />' +
-          '<link rel="preload" as="image" href="/assets/intro/mondo-depth.png" type="image/png" />'
-        );
-      } else if (sessionStorage.getItem('mondo_quiet_mark_pending')) {
-        var raw = sessionStorage.getItem('mondo_quiet_mark_pending');
-        var isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var isAdmin = window.location.pathname.startsWith('/admin');
-        if (isReduced || isAdmin) {
-          sessionStorage.removeItem('mondo_quiet_mark_pending');
-        } else {
-          var data = JSON.parse(raw);
-          var currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
-          var targetPath = (data && typeof data.to === 'string') ? (data.to.replace(/\/+$/, '') || '/') : '';
-          var isFiniteTs = data && typeof data.ts === 'number' && isFinite(data.ts);
-          var age = isFiniteTs ? Date.now() - data.ts : -1;
-          var isValid = data && typeof data === 'object' && targetPath === currentPath && age >= 0 && age <= 15000;
-
-          if (isValid) {
-            document.documentElement.style.background = '#000';
-            document.documentElement.classList.add('is-quiet-mark-inbound');
-            var expectedRaw = raw;
-            setTimeout(function () {
-              document.documentElement.classList.remove('is-quiet-mark-inbound');
-              document.documentElement.style.background = '';
-              try {
-                var currentRaw = sessionStorage.getItem('mondo_quiet_mark_pending');
-                if (currentRaw === expectedRaw) {
-                  sessionStorage.removeItem('mondo_quiet_mark_pending');
-                }
-              } catch (_) { }
-            }, 4000);
-          } else {
-            sessionStorage.removeItem('mondo_quiet_mark_pending');
-          }
-        }
-      }
-    } catch (_) {
-      try { sessionStorage.removeItem('mondo_quiet_mark_pending'); } catch (_) { }
-    }
-  </script>
+  <link rel="preload" as="image" href="/assets/film/a-r5/poster-frame0-1080p.v5.webp" type="image/webp" fetchpriority="high" />
   <link rel="stylesheet" href="/css/style.css" />
+  <script type="module" src="/js/site.js" blocking="render"></script>
+  <script type="module" src="/js/home.js" blocking="render"></script>
 </head>
 
-<body class="antialiased">
+<body class="antialiased mondo-home-film">
   <a class="skip-link" href="#main">Skip to content</a>
-
-  <!-- Loading Introduction — once per session, hidden by default -->
-  <div class="mondo-intro" id="mondo-intro" aria-hidden="true">
-    <canvas class="mondo-intro__stage" id="mondo-intro-stage" aria-hidden="true"></canvas>
-  </div>
 
   <header class="site-header">
     <div class="container nav-row">
@@ -104,45 +52,102 @@
     </div>
   </header>
 
-  <main id="main" class="container">
-    <!-- Hero Section (Compact first-screen viewport fit) -->
-    <section class="hero">
-      <div class="hero-bg-mark" aria-hidden="true">
-        <img src="/assets/mondo-mark.webp" alt="" class="hero-bg-logo" width="633" height="861" decoding="async" />
-      </div>
-
-      <div class="hero-copy">
-        <p class="eyebrow eyebrow-with-mark">
-          <img src="/assets/mondo-mark.webp" alt="" class="mondo-mark mondo-mark--compact" width="18" height="24"
-            aria-hidden="true" />
-          <span class="lime-dot"></span> GAME CREATIVE STUDIO
-        </p>
-        <h1>Make your<br />game the<br /><span>next click.</span></h1>
-        <div class="hero-actions">
-          <a class="button" href="/work">
-            Explore our work
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
-          </a>
+  <!-- Clean Morph Hero Scene (Fullscreen-to-Hero scroll morph) -->
+  <section class="lcm-scene is-covering-header" id="top" aria-label="MONDO film and homepage hero">
+    <div class="lcm-sticky" id="lcm-sticky">
+      <div class="lcm-hero-stage" id="lcm-hero-stage">
+        <div class="lcm-bg-mark" id="lcm-bg-mark" aria-hidden="true">
+          <img src="/assets/mondo-mark.webp" alt="" width="633" height="861" decoding="async" />
         </div>
-        <div class="hero-footnote"><span class="small-rule"></span> BIG IDEAS. BUILT FOR GAMES.</div>
-      </div>
-    </section>
 
-    <!-- Discipline Bar -->
-    <div class="discipline-bar">
-      <span>CREATIVE THAT GETS YOUR GAME.</span>
-      <div>
-        <span>GAME THUMBNAILS</span>
-        <span class="lime-star">✳</span>
-        <span>GAME TRAILERS</span>
-        <span class="lime-star">✳</span>
-        <span>CREATIVE TESTING</span>
+        <div class="container lcm-hero-grid">
+          <div class="hero-copy lcm-hero-copy" id="lcm-hero-copy">
+            <p class="eyebrow eyebrow-with-mark lcm-rev" data-rev="0.30,0.46">
+              <img src="/assets/mondo-mark.webp" alt="" class="mondo-mark mondo-mark--compact" width="18" height="24"
+                aria-hidden="true" />
+              <span class="lime-dot"></span> GAME CREATIVE STUDIO
+            </p>
+            <h1 class="lcm-h1">
+              <span class="lcm-line"><span data-line="0.35,0.53">Make your</span></span>
+              <span class="lcm-line"><span data-line="0.39,0.57">game the</span></span>
+              <span class="lcm-line"><span data-line="0.43,0.61">next click.</span></span>
+            </h1>
+            <div class="hero-actions lcm-rev" data-rev="0.52,0.67">
+              <a class="button" href="/work">
+                Explore our work
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  aria-hidden="true">
+                  <path d="M7 7h10v10" />
+                  <path d="M7 17 17 7" />
+                </svg>
+              </a>
+            </div>
+            <div class="hero-footnote lcm-rev" data-rev="0.58,0.73"><span class="small-rule"></span> BIG IDEAS. BUILT FOR
+              GAMES.</div>
+          </div>
+
+          <div class="lcm-film-slot" id="lcm-film-slot" aria-hidden="true"></div>
+        </div>
+
+        <div class="container lcm-disc-wrap lcm-rev" id="lcm-disc-wrap">
+          <div class="discipline-bar">
+            <span>CREATIVE THAT GETS YOUR GAME.</span>
+            <div>
+              <span>GAME THUMBNAILS</span>
+              <span class="lime-star">✳</span>
+              <span>GAME TRAILERS</span>
+              <span class="lime-star">✳</span>
+              <span>CREATIVE TESTING</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lcm-film-layer" id="lcm-film-layer">
+        <div class="lcm-film-clip" id="lcm-film-clip">
+          <img id="lcm-poster-underlay" class="lcm-poster-underlay" src="/assets/film/a-r5/poster-frame0-1080p.v5.webp"
+            alt="" width="1920" height="1080" fetchpriority="high" decoding="sync" aria-hidden="true" />
+          <video id="mondo-film-video" class="mondo-film-el" poster="/assets/film/a-r5/poster-frame0-1080p.v5.webp" loop
+            muted playsinline webkit-playsinline preload="none" aria-label="MONDO game creative studio film"></video>
+          <canvas id="lcm-switch-bridge" class="lcm-switch-bridge" width="1" height="1" aria-hidden="true"
+            hidden></canvas>
+        </div>
+        <div class="lcm-film-frame" id="lcm-film-frame" aria-hidden="true"></div>
+      </div>
+
+      <div class="lcm-controls-host" id="lcm-controls-host">
+        <button type="button" class="lcm-sound-btn" id="lcm-sound-btn" aria-pressed="false"
+          aria-label="Sound muted — unmute film audio" data-sound-state="muted" data-icon-state="muted">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <line x1="22" y1="9" x2="16" y2="15" />
+            <line x1="16" y1="9" x2="22" y2="15" />
+          </svg>
+        </button>
+
+        <div class="film-autoplay-fallback" id="film-autoplay-fallback" hidden>
+          <button type="button" class="film-autoplay-btn" id="film-autoplay-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="6,4 20,12 6,20" />
+            </svg>
+            <span id="film-autoplay-label">Play Film</span>
+          </button>
+        </div>
+
+        <div class="lcm-resilience-pill-wrap" id="lcm-resilience-wrap" hidden>
+          <button type="button" class="lcm-resilience-btn" id="lcm-resilience-btn">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="6,4 20,12 6,20" />
+            </svg>
+            <span id="lcm-resilience-label">Play Film</span>
+          </button>
+        </div>
       </div>
     </div>
+  </section>
 
+  <main id="main" class="container lcm-main">
     <!-- Selected Work Section -->
     <section id="work" class="section selected-work">
       <div class="section-heading">
@@ -182,17 +187,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Rainbow Orchard</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -207,17 +207,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>Cat Battles</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
 
@@ -233,17 +228,12 @@
                 <path d="M7 7h10v10" />
                 <path d="M7 17 17 7" />
               </svg></span>
-            <span class="concept-label">CONCEPT</span>
           </div>
           <div class="project-meta">
             <div>
               <h3>The Cosmic Upgrade</h3>
               <p>Game thumbnail</p>
             </div>
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
         </a>
       </div>
@@ -261,7 +251,7 @@
       </div>
 
       <div class="services-list">
-        <a class="service-row" href="/start?service=Game%20Thumbnails">
+        <article class="service-row">
           <span class="service-number">01</span>
           <div class="service-title">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -274,15 +264,9 @@
           <div class="service-copy">
             <h4>One frame. A whole reason to play.</h4>
           </div>
-          <span class="service-arrow">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
-          </span>
-        </a>
+        </article>
 
-        <a class="service-row" href="/start?service=Game%20Trailers">
+        <article class="service-row">
           <span class="service-number">02</span>
           <div class="service-title">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -296,15 +280,9 @@
           <div class="service-copy">
             <h4>Show the fun. Build the anticipation.</h4>
           </div>
-          <span class="service-arrow">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
-          </span>
-        </a>
+        </article>
 
-        <a class="service-row" href="/start?service=Creative%20Testing">
+        <article class="service-row">
           <span class="service-number">03</span>
           <div class="service-title">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -317,13 +295,7 @@
           <div class="service-copy">
             <h4>Find the idea your players respond to.</h4>
           </div>
-          <span class="service-arrow">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
-          </span>
-        </a>
+        </article>
       </div>
     </section>
 
@@ -344,7 +316,8 @@
         </div>
       </div>
 
-      <div class="packages-grid" id="packages-grid">
+      <div class="packages-stage packages-sculpted-totem" id="packages-stage">
+        <div class="packages-grid packages-3d-preview" id="packages-grid">
         <!-- Default One-off packages -->
         <article class="package-card">
           <div class="package-topline">
@@ -364,7 +337,7 @@
                 <path d="M20 6 9 17l-5-5" />
               </svg>Creative direction & review</li>
           </ul>
-          <a class="button button-outline" href="/start?service=Game%20Thumbnails&package=MONDO%20LAB">
+          <a class="button button-outline" href="#contact-mondo">
             Let’s talk LAB <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2">
               <path d="M7 7h10v10" />
@@ -392,7 +365,7 @@
                 <path d="M20 6 9 17l-5-5" />
               </svg>Social cutdowns scoped to your launch</li>
           </ul>
-          <a class="button" href="/start?service=Launch%20Pack&package=MONDO%20LAUNCH">
+          <a class="button" href="#contact-mondo">
             Let’s talk LAUNCH <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2">
               <path d="M7 7h10v10" />
@@ -419,7 +392,7 @@
                 <path d="M20 6 9 17l-5-5" />
               </svg>A brief built around your goals</li>
           </ul>
-          <a class="button button-outline" href="/start?service=Custom%20Project&package=YOUR%20NEXT%20MOVE">
+          <a class="button button-outline" href="#contact-mondo">
             Let’s talk creative <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2">
               <path d="M7 7h10v10" />
@@ -429,14 +402,19 @@
         </article>
       </div>
 
-      <p class="package-note">
-        Every scope is agreed before we create.
-        <a href="/start">Need something different? Let’s talk. <svg width="13" height="13" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M7 7h10v10" />
-            <path d="M7 17 17 7" />
-          </svg></a>
-      </p>
+      <div class="package-contact-cta" id="contact-mondo">
+        <a class="contact-discord-btn" href="https://discord.com/users/1156746551968923648" target="_blank"
+          rel="noopener noreferrer" data-contact-destination="discord">
+          <span class="contact-discord-btn__primary">Contact Ozai</span>
+          <span class="contact-discord-btn__secondary">
+            <span>via Discord</span>
+            <svg class="contact-discord-btn__icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z" />
+            </svg>
+          </span>
+        </a>
+      </div>
+      </div>
     </section>
 
     <!-- Studio Brand Philosophy Section: THE MONDO CODE -->
@@ -553,10 +531,6 @@
         <article>
           <div class="step-top">
             <span>01</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
           <h3>Understand</h3>
         </article>
@@ -564,10 +538,6 @@
         <article>
           <div class="step-top">
             <span>02</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
           <h3>Find the hook</h3>
         </article>
@@ -575,10 +545,6 @@
         <article>
           <div class="step-top">
             <span>03</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
           <h3>Bring it to life</h3>
         </article>
@@ -586,10 +552,6 @@
         <article>
           <div class="step-top">
             <span>04</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M7 7h10v10" />
-              <path d="M7 17 17 7" />
-            </svg>
           </div>
           <h3>Make your move</h3>
         </article>
@@ -603,7 +565,7 @@
         <h2><span class="section-signature" aria-hidden="true"><img src="/assets/mondo-mark.webp" alt=""
               class="mondo-mark mondo-mark--signature" width="28" height="38" /></span>Good questions.<br />Clear
           answers.</h2>
-        <a href="/start" class="text-link">
+        <a class="text-link" href="#contact-mondo">
           Let’s talk about it
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M7 7h10v10" />
@@ -675,7 +637,7 @@
       <div>
         <p class="eyebrow"><span class="lime-dot"></span> YOUR NEXT CHAPTER</p>
         <h2>Got a game<br />worth showing?</h2>
-        <a class="button" href="/start">
+        <a class="button" href="#contact-mondo">
           Let’s make it stand out
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M7 7h10v10" />
@@ -690,46 +652,38 @@
   </main>
 
   <footer class="site-footer container">
-    <!-- Integrated Footer Background Mark -->
-    <div class="footer-bg-mark" aria-hidden="true">
-      <img src="/assets/mondo-mark.webp" alt="" class="footer-bg-logo" width="633" height="861" loading="lazy"
-        decoding="async" />
-    </div>
     <div class="footer-top">
-      <div>
-        <a class="brand" href="/" aria-label="MONDO home">
-          <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="40" loading="lazy"
-            decoding="async" />
-          <span class="brand-divider" aria-hidden="true"></span>
-          <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
-        </a>
-      </div>
-      <div class="footer-links">
-        <a href="/work">Our work</a>
-        <a href="/#packages">Packages</a>
-        <a href="/start">Start a project <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2">
-            <path d="M7 7h10v10" />
-            <path d="M7 17 17 7" />
-          </svg></a>
-      </div>
-      <div class="footer-links footer-social-links">
-        <a href="/privacy">Privacy</a>
-      </div>
+      <a class="brand footer-brand" href="/" aria-label="MONDO home">
+        <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="54" height="74" loading="lazy"
+          decoding="async" />
+        <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="170" height="36" />
+      </a>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <div class="footer-social-links" aria-label="Social links">
+          <a class="footer-social-link" href="https://x.com/gfx_ozai" target="_blank" rel="noopener noreferrer"
+            aria-label="MONDO on X">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </a>
+          <a class="footer-social-link" href="https://discord.com/users/1156746551968923648" target="_blank"
+            rel="noopener noreferrer" aria-label="MONDO on Discord">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028ZM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z" />
+            </svg>
+          </a>
+        </div>
+        <a class="footer-privacy-link" href="/privacy">Privacy</a>
+      </nav>
     </div>
     <div class="footer-bottom">
-      <span>© <span id="footer-year">2026</span> MONDO</span>
-      <a href="/admin">Studio access <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2">
-          <path d="M7 7h10v10" />
-          <path d="M7 17 17 7" />
-        </svg></a>
+      <p class="footer-meta">
+        <span>© <span id="footer-year">2026</span> MONDO</span>
+        <span class="footer-meta__sep" aria-hidden="true">·</span>
+        <span class="footer-credit">Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span></span>
+      </p>
     </div>
   </footer>
-
-  <script type="module" src="/js/intro.js"></script>
-  <script type="module" src="/js/site.js"></script>
-  <script type="module" src="/js/home.js"></script>
 </body>
 
 </html>

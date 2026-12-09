@@ -2,6 +2,7 @@ import { icons } from '../../shared/icons.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { track, loadPublicContent } from '../../shared/api.js';
 import { renderProjectCard, LOCAL_PROJECTS } from '../work/card.js';
+import { setupTrailerPreviews, cleanupTrailerPreviews } from '../work/trailer-preview.js';
 import { defaultProjects } from '../../shared/defaults.js';
 import {
   createReadinessCoordinator,
@@ -29,7 +30,6 @@ export function getSlugFromPath(
   return params.get('slug') || '';
 }
 
-const PILOT_STATUS_COPY = 'LOADING PROJECT DETAILS…';
 let activeProjectOperationId = 0;
 let activeProjectAbortController = null;
 let activeTrackedSlug = null;
@@ -37,8 +37,8 @@ let activeTrackedOpId = null;
 
 /**
  * Compares two project records for visual rendering equivalence.
- * Returns true if all rendered fields (title, category, concept, image, video,
- * description, objective, hook, role) are identical.
+ * Returns true if all rendered fields (title, category, image, video,
+ * description) are identical.
  * @param {object|null} a
  * @param {object|null} b
  * @returns {boolean}
@@ -52,13 +52,9 @@ export function areProjectsEquivalent(a, b) {
     a.slug === b.slug &&
     a.title === b.title &&
     a.category === b.category &&
-    Boolean(a.concept) === Boolean(b.concept) &&
     a.image === b.image &&
     (a.video || '') === (b.video || '') &&
-    a.description === b.description &&
-    (a.objective || '') === (b.objective || '') &&
-    (a.hook || '') === (b.hook || '') &&
-    (a.role || '') === (b.role || '')
+    a.description === b.description
   );
 }
 
@@ -86,8 +82,7 @@ export function areRelatedProjectsEquivalent(listA, listB, currentId) {
       a.title !== b.title ||
       a.category !== b.category ||
       a.image !== b.image ||
-      (a.video || '') !== (b.video || '') ||
-      Boolean(a.concept) !== Boolean(b.concept)
+      (a.video || '') !== (b.video || '')
     ) {
       return false;
     }
@@ -202,9 +197,11 @@ export function waitForStylesheetReady(root = document, timeoutMs = 3500) {
   }
   if (
     window.__MONDO_CSS_READY__ ||
+    (linkEl.media !== 'print' && linkEl.sheet) ||
     (document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('is-project-css-ready'))
   ) {
     if (linkEl.media !== 'all') linkEl.media = 'all';
+    window.__MONDO_CSS_READY__ = true;
     return Promise.resolve({ status: 'ready' });
   }
 
@@ -320,12 +317,12 @@ export function renderErrorState(root = document, { onRetry = null, message = ''
       }
       try {
         errContainer.focus();
-      } catch (_) {}
+      } catch (_) { }
       if (typeof requestAnimationFrame !== 'undefined') {
         requestAnimationFrame(() => {
           const currentActive = typeof document !== 'undefined' ? document.activeElement : null;
           if (!currentActive || currentActive === document.body || currentActive === errContainer) {
-            try { errContainer.focus(); } catch (_) {}
+            try { errContainer.focus(); } catch (_) { }
           }
         });
       }
@@ -339,7 +336,7 @@ export function renderErrorState(root = document, { onRetry = null, message = ''
 
 /**
  * Renders the complete project detail page layout across 4 sections:
- * 1. Intro header row with authentic marks and CTA
+ * 1. Intro header row with category label and title
  * 2. Large media element (video trailer with play event tracking, or high-priority image)
  * 3. Story, description, concept note, and facts grid
  * 4. Keep Exploring related project cards
@@ -380,25 +377,28 @@ export function renderProject(
     trackProjectView(p.slug, { trackEvent });
   }
 
+  const mainEl = root.getElementById ? root.getElementById('project-main') : root.querySelector('#project-main');
+  if (mainEl && mainEl.classList) {
+    mainEl.classList.toggle('project-main--thumbnail', p.category === 'Thumbnails');
+  }
+  const showcaseEl = root.getElementById ? root.getElementById('project-showcase') : root.querySelector('#project-showcase');
+  if (showcaseEl && showcaseEl.classList) {
+    showcaseEl.classList.toggle('project-showcase--thumbnail', p.category === 'Thumbnails');
+  }
+
   // 1. Project Title Row
-  const serviceParam = p.category === 'Trailers' ? 'Game Trailers' : 'Game Thumbnails';
   const introEl = root.getElementById ? root.getElementById('project-intro-wrap') : root.querySelector('#project-intro-wrap');
   if (introEl) {
     introEl.innerHTML = `
       <a href="/work" class="back-link">${icons.arrowLeft(16)} All work</a>
       <div class="project-title-row">
         <div>
-          <p class="eyebrow eyebrow-with-mark">
-            <img src="/assets/mondo-mark.webp" alt="" class="mondo-mark mondo-mark--compact" width="18" height="24" aria-hidden="true" decoding="async" />
+          <p class="eyebrow">
             <span class="lime-dot"></span>
             ${escapeHtml((p.category || '').toUpperCase())}
-            ${p.concept ? '<span class="outline-tag">CONCEPT PROJECT</span>' : ''}
           </p>
-          <h1><span class="section-signature" aria-hidden="true"><img src="/assets/mondo-mark.webp" alt="" class="mondo-mark mondo-mark--signature" width="28" height="38" decoding="async" /></span>${escapeHtml(p.title)}</h1>
+          <h1>${escapeHtml(p.title)}</h1>
         </div>
-        <a class="button button-outline" href="/start?service=${encodeURIComponent(serviceParam)}">
-          Create something like this ${icons.arrowUpRight(18)}
-        </a>
       </div>
     `;
   }
@@ -446,7 +446,7 @@ export function renderProject(
         const srcSetAttr = isLocal ? `srcset="${escapeHtml(p.image.replace('.webp', '-small.webp'))} 800w, ${escapeHtml(p.image)} 1600w"` : '';
         const sizesAttr = isLocal ? `sizes="(max-width: 800px) 100vw, 1600px"` : '';
         mediaEl.innerHTML = `
-          <img src="${escapeHtml(p.image)}" ${srcSetAttr} ${sizesAttr} alt="${escapeHtml(p.title)} creative, shown in full" width="1600" height="900" fetchpriority="high" decoding="async" />
+          <img src="${escapeHtml(p.image)}" ${srcSetAttr} ${sizesAttr} alt="${escapeHtml(p.title)} creative, shown in full" width="1600" height="900" fetchpriority="high" decoding="sync" />
         `;
       }
     }
@@ -455,32 +455,10 @@ export function renderProject(
   // 3. Project Story & Facts
   const storyEl = root.getElementById ? root.getElementById('project-story') : root.querySelector('#project-story');
   if (storyEl) {
-    const facts = [
-      ['The objective', p.objective],
-      ['The hook', p.hook],
-      ['Creative scope', p.role]
-    ].filter((x) => Boolean(x[1]));
-
     storyEl.innerHTML = `
       <div>
         <p class="eyebrow">THE IDEA</p>
         <h2>${escapeHtml(p.description)}</h2>
-        ${p.concept
-        ? '<p class="concept-note">A concept exploration. This project presents a creative direction and does not make a claim about client results.</p>'
-        : ''
-      }
-      </div>
-      <div class="project-facts">
-        ${facts
-        .map(
-          ([title, copy]) => `
-          <div>
-            <h3>${escapeHtml(title)}</h3>
-            <p>${escapeHtml(copy)}</p>
-          </div>
-        `
-        )
-        .join('')}
       </div>
     `;
   }
@@ -490,6 +468,7 @@ export function renderProject(
   if (exploreGrid && Array.isArray(allProjects) && allProjects.length > 1) {
     const others = allProjects.filter((x) => x && x.id !== p.id).slice(0, 3);
     exploreGrid.innerHTML = others.map((x, i) => renderProjectCard(x, i, { eager: false })).join('');
+    setupTrailerPreviews(exploreGrid);
   }
 }
 
@@ -541,7 +520,7 @@ export async function mountProject({
   if (activeProjectAbortController) {
     try {
       activeProjectAbortController.abort();
-    } catch (_) {}
+    } catch (_) { }
     activeProjectAbortController = null;
   }
 
@@ -553,7 +532,7 @@ export async function mountProject({
       if (activeProjectAbortController) {
         try {
           activeProjectAbortController.abort();
-        } catch (_) {}
+        } catch (_) { }
       }
     };
   }
@@ -563,7 +542,7 @@ export async function mountProject({
       operationAbortController.abort();
     } else {
       signal.addEventListener('abort', () => {
-        try { operationAbortController.abort(); } catch (_) {}
+        try { operationAbortController.abort(); } catch (_) { }
       }, { once: true });
     }
   }
@@ -597,35 +576,14 @@ export async function mountProject({
     typeof window !== 'undefined' && window.__MONDO_WATCHDOG_FIRED__
   );
 
-  // Detect whether Quiet Mark is actively veiling the inbound document
-  const qmEl = root.getElementById ? root.getElementById('mondo-quiet-mark') : root.querySelector('#mondo-quiet-mark');
-  const isQmOverlayVisible = Boolean(
-    qmEl &&
-    (!qmEl.getAttribute || qmEl.getAttribute('data-qm-state') !== 'dismissed') &&
-    (!qmEl.style || qmEl.style.display !== 'none')
-  );
-  const isQuietMarkActive = !forceRetry && !recoveringFromWatchdog && (
-    (typeof document !== 'undefined' && document.documentElement.classList.contains('is-quiet-mark-inbound')) ||
-    isQmOverlayVisible ||
-    (typeof window !== 'undefined' && Boolean(
-      (window.__MONDO_EARLY_QM__ && window.__MONDO_EARLY_QM__.state !== 'dismissed') ||
-      (window.__MONDO_ADAPTIVE_QM__ && typeof window.__MONDO_ADAPTIVE_QM__.getState === 'function' && window.__MONDO_ADAPTIVE_QM__.getState() !== 'dismissed')
-    ))
-  );
-
-  const shellEl = root.getElementById ? root.getElementById('mondo-loading-shell') : root.querySelector('#mondo-loading-shell');
-  const statusEl = root.getElementById ? root.getElementById('mondo-loading-shell-status') : root.querySelector('#mondo-loading-shell-status');
-
-  // Adopt early head timers if present on direct/refresh path to avoid duplicate 250ms / 2500ms events
-  const nowTs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
-  let elapsedFromEarlyGuard = 0;
-  if (!forceRetry && typeof window !== 'undefined' && window.__MONDO_PILOT_GUARD__) {
-    if (typeof window.__MONDO_PILOT_GUARD__.startTime === 'number') {
-      elapsedFromEarlyGuard = Math.max(0, nowTs() - window.__MONDO_PILOT_GUARD__.startTime);
-    }
-    if (typeof window.__MONDO_PILOT_GUARD__.clearEarlyTimers === 'function') {
-      window.__MONDO_PILOT_GUARD__.clearEarlyTimers();
-    }
+  // Clear any legacy loading-shell / quiet-mark DOM if present
+  const legacyShellEl = root.getElementById ? root.getElementById('mondo-loading-shell') : root.querySelector('#mondo-loading-shell');
+  if (legacyShellEl && legacyShellEl.parentNode) {
+    legacyShellEl.parentNode.removeChild(legacyShellEl);
+  }
+  const legacyQmEl = root.getElementById ? root.getElementById('mondo-quiet-mark') : root.querySelector('#mondo-quiet-mark');
+  if (legacyQmEl && legacyQmEl.parentNode) {
+    legacyQmEl.parentNode.removeChild(legacyQmEl);
   }
 
   // Signal completion helper across module boundaries
@@ -637,65 +595,22 @@ export async function mountProject({
       window.__MONDO_PROJECT_READY__ = true;
       try {
         window.dispatchEvent(new CustomEvent('mondo:project-ready'));
-      } catch (_) {}
-    }
-  };
-
-  const cleanupShellStatus = () => {
-    if (statusEl) {
-      if (statusEl.classList) statusEl.classList.remove('is-visible');
-      statusEl.textContent = '';
-    }
-    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
-      document.documentElement.classList.remove('is-project-pilot-status');
+      } catch (_) { }
     }
   };
 
   const coordinator = createReadinessCoordinator({
-    appearanceThresholdMs: elapsedFromEarlyGuard > 0 ? Math.max(1, Math.round(250 - elapsedFromEarlyGuard)) : 250,
-    longWaitMs: elapsedFromEarlyGuard > 0 ? Math.max(1, Math.round(2500 - elapsedFromEarlyGuard)) : 2500,
+    appearanceThresholdMs: 250,
+    longWaitMs: 2500,
     maxTimeoutMs: 4000,
-    onThreshold: () => {
-      if (opId !== activeProjectOperationId || recoveringFromWatchdog) return;
-      // Direct visit: if Quiet Mark is NOT in flight, show branded loading shell
-      if (shellEl && !isQuietMarkActive) {
-        shellEl.classList.add('is-active');
-        shellEl.setAttribute('aria-hidden', 'false');
-      }
-    },
-    onLongWait: () => {
-      if (opId !== activeProjectOperationId || recoveringFromWatchdog) return;
-      if (statusEl && !isQuietMarkActive) {
-        if (statusEl.textContent !== PILOT_STATUS_COPY) {
-          statusEl.textContent = PILOT_STATUS_COPY;
-        }
-        statusEl.classList.add('is-visible');
-      }
-    },
+    onThreshold: () => {},
+    onLongWait: () => {},
     onReady: () => {
       if (opId !== activeProjectOperationId) return;
       notifyProjectReady();
-      if (typeof window !== 'undefined' && window.__MONDO_PILOT_GUARD__) {
-        window.__MONDO_PILOT_GUARD__.dismiss();
-      }
-      cleanupShellStatus();
-      // If visual shell was showing, execute ~200ms soft exit
-      const isPilotActive = typeof document !== 'undefined' && document.documentElement.classList.contains('is-project-pilot-active');
-      if (shellEl && (shellEl.classList.contains('is-active') || isPilotActive)) {
-        shellEl.classList.add('is-exiting');
-        if (typeof document !== 'undefined') {
-          document.documentElement.classList.remove('is-project-pilot-active');
-        }
-        setTimeout(() => {
-          shellEl.classList.remove('is-active', 'is-exiting');
-          shellEl.setAttribute('aria-hidden', 'true');
-          coordinator.dismiss();
-        }, 200);
-      } else {
-        coordinator.dismiss();
-      }
+      coordinator.dismiss();
     },
-    onFallback: ({ name, reason } = {}) => {
+    onFallback: ({ name } = {}) => {
       if (opId !== activeProjectOperationId) return;
       // Do NOT notify project ready if hero media or critical visual dependency timed out or fell back!
       if (name === 'hero_media') {
@@ -704,24 +619,7 @@ export async function mountProject({
       if (coordinator.isReady()) {
         notifyProjectReady();
       }
-      if (typeof window !== 'undefined' && window.__MONDO_PILOT_GUARD__) {
-        window.__MONDO_PILOT_GUARD__.dismiss();
-      }
-      cleanupShellStatus();
-      const isPilotActive = typeof document !== 'undefined' && document.documentElement.classList.contains('is-project-pilot-active');
-      if (shellEl && (shellEl.classList.contains('is-active') || isPilotActive)) {
-        shellEl.classList.add('is-exiting');
-        if (typeof document !== 'undefined') {
-          document.documentElement.classList.remove('is-project-pilot-active');
-        }
-        setTimeout(() => {
-          shellEl.classList.remove('is-active', 'is-exiting');
-          shellEl.setAttribute('aria-hidden', 'true');
-          coordinator.dismiss();
-        }, 200);
-      } else {
-        coordinator.dismiss();
-      }
+      coordinator.dismiss();
     },
     onDismiss: ({ state } = {}) => {
       if (opId !== activeProjectOperationId) return;
@@ -826,7 +724,7 @@ export async function mountProject({
           if (found) {
             const main = root.getElementById ? root.getElementById('project-main') : root.querySelector('#project-main');
             const isErrorState = (coordinator && coordinator.getState() === 'FAILED') ||
-                                 (main && main.classList && main.classList.contains('has-project-error'));
+              (main && main.classList && main.classList.contains('has-project-error'));
             if (!isErrorState) {
               const projectUnchanged = areProjectsEquivalent(currentProject, found);
               const relatedUnchanged = areRelatedProjectsEquivalent(projects, freshProjects, found.id);
@@ -998,12 +896,13 @@ export async function mountProject({
 export function unmountProject({ root = document } = {}) {
   // Invalidate in-flight async operations
   activeProjectOperationId++;
+  cleanupTrailerPreviews();
 
   // Abort operation-owned media observers and listeners
   if (activeProjectAbortController) {
     try {
       activeProjectAbortController.abort();
-    } catch (_) {}
+    } catch (_) { }
     activeProjectAbortController = null;
   }
 
@@ -1016,7 +915,7 @@ export function unmountProject({ root = document } = {}) {
     if (typeof window.__MONDO_READINESS_COORDINATOR__.destroy === 'function') {
       try {
         window.__MONDO_READINESS_COORDINATOR__.destroy();
-      } catch (_) {}
+      } catch (_) { }
     }
     window.__MONDO_READINESS_COORDINATOR__ = null;
   }

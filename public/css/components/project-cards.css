@@ -65,19 +65,7 @@
   transition: border-color 0.16s ease-out, filter 0.16s ease-out, transform 0.16s ease-out;
 }
 
-/* Top-Left Cheek module decoration (52x45px) */
-.project-card::before,
-.mondo-card__top {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 52px;
-  height: 45px;
-  background: url('/assets/facet-card-top-left.svg') no-repeat top left / contain;
-  pointer-events: none;
-  z-index: 5;
-}
+/* Top-left work card ornament removed per Owner request */
 
 /* Bottom-Right Jaw module decoration (46x58px) */
 .project-card::after,
@@ -149,32 +137,22 @@
   transform: none;
 }
 
-.concept-label,
 .video-label {
   position: absolute;
   bottom: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-display);
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  letter-spacing: 0.04em;
   line-height: 1;
   padding: 5px 8px;
   background: rgba(8, 9, 11, 0.88);
   backdrop-filter: blur(8px);
   color: var(--color-text);
   border: 1px solid var(--color-border);
-}
-
-.concept-label {
-  left: 10px;
-}
-
-.video-label {
-  right: 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  letter-spacing: 0.04em;
-  font-size: 11px;
 }
 
 .project-meta,

@@ -26,3 +26,16 @@ export function renderNotices(target, state) {
   if (!container) return;
   container.innerHTML = generateNoticesHtml(state);
 }
+
+/**
+ * Synchronizes the global #admin-notices banner with the current store state
+ * when a tab updates notices outside a full dashboard re-render.
+ * @param {Object} store
+ */
+export function syncNotices(store) {
+  if (typeof document === 'undefined' || !store || typeof store.getState !== 'function') return;
+  const noticesEl = document.getElementById('admin-notices');
+  if (noticesEl) {
+    renderNotices(noticesEl, store.getState());
+  }
+}

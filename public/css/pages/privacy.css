@@ -118,6 +118,8 @@
 
 /* Accessible, styled interactive links within policy body */
 .privacy-page p a {
+  display: inline;
+  padding: 0;
   color: var(--color-text);
   text-decoration: underline;
   text-underline-offset: 3px;

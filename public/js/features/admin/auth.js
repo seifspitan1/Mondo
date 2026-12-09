@@ -9,32 +9,32 @@ import { adminLogin as defaultAdminLogin, adminLogout as defaultAdminLogout } fr
  */
 export function generateLoginHtml(errorMsg = '') {
   return `
-    <div style="min-height: 85vh; display: grid; place-items: center; padding: 20px;">
-      <div style="width: 100%; max-width: 420px; background: #121417; border: 1px solid #2d3239; border-radius: 10px; padding: 36px 32px;">
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 26px;">
+    <div class="admin-auth-stage">
+      <div class="admin-auth-card">
+        <div class="admin-auth-brand">
           <a class="brand" href="/">
             <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="42" />
             <span class="brand-divider" aria-hidden="true"></span>
             <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
           </a>
         </div>
-        <p class="eyebrow" style="margin-bottom: 12px;">STUDIO ACCESS</p>
-        <h2 style="font-size: 26px; margin-bottom: 8px; letter-spacing: -0.04em;">Sign in to workspace</h2>
-        <p class="muted" style="font-size: 11px; margin-bottom: 24px;">Enter your configured studio credentials to continue.</p>
+        <p class="eyebrow">STUDIO ACCESS</p>
+        <h1>Sign in to workspace</h1>
+        <p class="muted admin-auth-subtitle">Enter your configured studio credentials to continue.</p>
 
-        ${errorMsg ? `<div class="admin-notice admin-error" style="margin-bottom: 18px;" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
+        ${errorMsg ? `<div class="admin-notice admin-error" role="alert">${escapeHtml(errorMsg)}</div>` : ''}
 
-        <form id="login-form" style="display: flex; flex-direction: column; gap: 16px;">
-          <label style="font-size: 11px; color: #d0d4da;">
+        <form id="login-form" class="admin-auth-form">
+          <label>
             Username
-            <input name="username" type="text" required autocomplete="username" autofocus placeholder="admin" style="margin-top: 6px;" />
+            <input name="username" type="text" required autocomplete="username" autofocus placeholder="admin" />
           </label>
-          <label style="font-size: 11px; color: #d0d4da;">
+          <label>
             Password
-            <input name="password" type="password" required autocomplete="current-password" placeholder="••••••••••••" style="margin-top: 6px;" />
+            <input name="password" type="password" required autocomplete="current-password" placeholder="••••••••••••" />
           </label>
 
-          <button class="button" id="login-btn" type="submit" style="margin-top: 10px; justify-content: center;">
+          <button class="button button-small admin-auth-submit" id="login-btn" type="submit">
             Sign in ${icons.arrowUpRight(16)}
           </button>
         </form>
@@ -68,7 +68,7 @@ export function renderLogin(target, errorMsg = '', context = {}) {
 
       if (btn) {
         btn.disabled = true;
-        btn.innerHTML = `${icons.spinner(16)} Signing in…`;
+        btn.textContent = 'Signing in…';
       }
 
       try {
@@ -110,26 +110,26 @@ export async function handleLogout(context = {}) {
 export function generateServerErrorHtml(errorMsg = '') {
   const displayMsg = errorMsg || 'Studio workspace is temporarily unavailable due to a connection or server error.';
   return `
-    <div style="min-height: 85vh; display: grid; place-items: center; padding: 20px;">
-      <div style="width: 100%; max-width: 440px; background: #121417; border: 1px solid #2d3239; border-radius: 10px; padding: 36px 32px;">
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 26px;">
+    <div class="admin-auth-stage">
+      <div class="admin-auth-card admin-auth-card--error">
+        <div class="admin-auth-brand">
           <a class="brand" href="/">
             <img src="/assets/mondo-mark.webp" alt="MONDO Mark" class="brand-mark" width="28" height="42" />
             <span class="brand-divider" aria-hidden="true"></span>
             <img src="/assets/mondo-wordmark.svg" alt="MONDO" class="brand-wordmark" width="95" height="20" />
           </a>
         </div>
-        <p class="eyebrow" style="margin-bottom: 12px; color: #f59e0b;">WORKSPACE UNAVAILABLE</p>
-        <h2 style="font-size: 24px; margin-bottom: 8px; letter-spacing: -0.04em;">Connection issue</h2>
-        <p class="muted" style="font-size: 12px; margin-bottom: 20px; line-height: 1.5;">
+        <p class="eyebrow admin-eyebrow-warn">WORKSPACE UNAVAILABLE</p>
+        <h1>Connection issue</h1>
+        <p class="muted admin-auth-subtitle">
           ${escapeHtml(displayMsg)}
         </p>
 
-        <div style="display: flex; gap: 12px; align-items: center; margin-top: 24px;">
-          <button class="button" id="admin-retry-btn" type="button" style="justify-content: center;">
+        <div class="admin-auth-actions">
+          <button class="button button-small" id="admin-retry-btn" type="button">
             Retry connection
           </button>
-          <button class="button button-outline" id="admin-error-signout-btn" type="button" style="justify-content: center;">
+          <button class="button button-outline button-small" id="admin-error-signout-btn" type="button">
             Sign out
           </button>
         </div>
@@ -157,7 +157,7 @@ export function renderServerError(target, errorMsg = '', context = {}, onRetry =
   if (retryBtn) {
     retryBtn.addEventListener('click', async () => {
       retryBtn.disabled = true;
-      retryBtn.innerHTML = `${icons.spinner(14)} Retrying…`;
+      retryBtn.textContent = 'Retrying…';
       if (typeof onRetry === 'function') {
         await onRetry();
       } else if (typeof context.refreshSession === 'function') {

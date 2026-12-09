@@ -4,79 +4,52 @@ import { markDirty } from '../ui/form-state.js';
 
 /**
  * Generates HTML for the Studio settings tab workspace.
+ * Displays Contact & Social Links and Frequently Asked Questions while preserving
+ * non-editable `settings.tagline` and `settings.services` in the shared store.
  * @param {Object} state
  * @returns {string}
  */
 export function generateStudioTabHtml(state) {
   if (!state.settings) return '';
   const s = state.settings;
+  const faqs = Array.isArray(s.faqs) ? s.faqs : [];
 
   return `
     <section class="settings-section">
-      <h3>The studio details</h3>
+      <div class="settings-section-head">
+        <h3>Contact &amp; Social Links</h3>
+      </div>
       <div class="studio-fields">
-        <label class="full-width">
-          Home introduction
-          <textarea id="studio-tagline" maxlength="250">${escapeHtml(s.tagline)}</textarea>
-        </label>
-        <label>
-          Public email address
-          <input id="studio-email" type="email" value="${escapeHtml(s.email)}" placeholder="Add your studio email" />
-        </label>
         <label>
           Discord link
           <input id="studio-discord" type="url" value="${escapeHtml(s.discordUrl)}" placeholder="https://discord.gg/…" />
         </label>
-        <label class="full-width">
+        <label>
           X / Twitter link
           <input id="studio-x" type="url" value="${escapeHtml(s.xUrl)}" placeholder="https://x.com/…" />
         </label>
       </div>
-      <p class="field-help">Contact links appear on the website when you add them.</p>
     </section>
 
     <section class="settings-section">
-      <h3>What we do</h3>
-      <div class="settings-editor">
-        ${s.services
-          .map(
-            (srv, i) => `
-          <div class="editor-row" data-srv-idx="${i}">
-            <label>
-              Service name
-              <input class="srv-title" value="${escapeHtml(srv.title)}" />
-            </label>
-            <label>
-              Short introduction
-              <input class="srv-desc" value="${escapeHtml(srv.description)}" />
-            </label>
-            <label>
-              Service description
-              <textarea class="srv-detail">${escapeHtml(srv.detail)}</textarea>
-            </label>
-          </div>
-        `
-          )
-          .join('')}
-      </div>
-    </section>
-
-    <section class="settings-section">
-      <div class="admin-toolbar">
-        <h3>Good questions. Clear answers.</h3>
-        <button class="button button-outline" id="add-faq-btn" ${s.faqs.length >= 16 ? 'disabled' : ''}>
+      <div class="admin-toolbar settings-faq-toolbar">
+        <div class="settings-faq-heading">
+          <h3>Frequently Asked Questions</h3>
+          <span class="settings-section-count">${faqs.length} / 16</span>
+        </div>
+        <button type="button" class="admin-btn-secondary" id="add-faq-btn" ${faqs.length >= 16 ? 'disabled' : ''}>
           ${icons.plus(13)} Add FAQ
         </button>
       </div>
 
       <div class="settings-editor">
-        ${s.faqs
-          .map(
-            (faq, i) => `
+        ${faqs
+      .map(
+        (faq, i) => `
           <div class="editor-row" data-faq-idx="${i}">
-            <div>
+            <div class="editor-row-header">
               <span>QUESTION ${(i + 1).toString().padStart(2, '0')}</span>
-              <button class="icon-button remove-faq-btn" data-faq-idx="${i}" aria-label="Remove FAQ">
+              <button type="button" class="icon-button remove-faq-btn" data-faq-idx="${i}" aria-label="Remove FAQ">
                 ${icons.close(13)}
               </button>
             </div>
@@ -86,12 +59,12 @@ export function generateStudioTabHtml(state) {
             </label>
             <label>
               Answer
-              <textarea class="faq-a">${escapeHtml(faq.answer)}</textarea>
+              <textarea class="faq-a" rows="2">${escapeHtml(faq.answer)}</textarea>
             </label>
           </div>
         `
-          )
-          .join('')}
+      )
+      .join('')}
       </div>
     </section>
   `;
@@ -112,49 +85,17 @@ export function renderStudioTab(target, store) {
 
   container.innerHTML = generateStudioTabHtml(state);
 
-  // Studio detail inputs
-  container.querySelector('#studio-tagline')?.addEventListener('input', (e) => {
-    const s = store.getState().settings;
-    if (s) s.tagline = e.target.value;
-    markDirty(store);
-  });
-
-  container.querySelector('#studio-email')?.addEventListener('input', (e) => {
-    const s = store.getState().settings;
-    if (s) s.email = e.target.value;
-    markDirty(store);
-  });
-
+  // Contact & Social Links inputs
   container.querySelector('#studio-discord')?.addEventListener('input', (e) => {
     const s = store.getState().settings;
     if (s) s.discordUrl = e.target.value;
-    markDirty(store);
+    markDirty(store, 'Studio');
   });
 
   container.querySelector('#studio-x')?.addEventListener('input', (e) => {
     const s = store.getState().settings;
     if (s) s.xUrl = e.target.value;
-    markDirty(store);
-  });
-
-  // Services inputs
-  container.querySelectorAll('[data-srv-idx]').forEach((row) => {
-    const idx = Number(row.getAttribute('data-srv-idx'));
-    const s = store.getState().settings;
-    if (!s?.services?.[idx]) return;
-
-    row.querySelector('.srv-title')?.addEventListener('input', (e) => {
-      s.services[idx].title = e.target.value;
-      markDirty(store);
-    });
-    row.querySelector('.srv-desc')?.addEventListener('input', (e) => {
-      s.services[idx].description = e.target.value;
-      markDirty(store);
-    });
-    row.querySelector('.srv-detail')?.addEventListener('input', (e) => {
-      s.services[idx].detail = e.target.value;
-      markDirty(store);
-    });
+    markDirty(store, 'Studio');
   });
 
   // FAQ inputs
@@ -165,11 +106,11 @@ export function renderStudioTab(target, store) {
 
     row.querySelector('.faq-q')?.addEventListener('input', (e) => {
       s.faqs[idx].question = e.target.value;
-      markDirty(store);
+      markDirty(store, 'Studio');
     });
     row.querySelector('.faq-a')?.addEventListener('input', (e) => {
       s.faqs[idx].answer = e.target.value;
-      markDirty(store);
+      markDirty(store, 'Studio');
     });
   });
 
@@ -180,8 +121,11 @@ export function renderStudioTab(target, store) {
       const s = store.getState().settings;
       if (s?.faqs) {
         s.faqs.splice(idx, 1);
-        markDirty(store);
+        markDirty(store, 'Studio');
         renderStudioTab(container, store);
+        const remainingInputs = container.querySelectorAll('.faq-q');
+        const nextFocus = remainingInputs[Math.min(idx, remainingInputs.length - 1)] || container.querySelector('#add-faq-btn');
+        nextFocus?.focus?.();
       }
     });
   });
@@ -191,8 +135,11 @@ export function renderStudioTab(target, store) {
     const s = store.getState().settings;
     if (s?.faqs && s.faqs.length < 16) {
       s.faqs.push({ question: 'New question', answer: 'Add your answer here.' });
-      markDirty(store);
+      markDirty(store, 'Studio');
       renderStudioTab(container, store);
+      const inputs = container.querySelectorAll('.faq-q');
+      const newest = inputs[inputs.length - 1];
+      newest?.focus?.();
     }
   });
 }

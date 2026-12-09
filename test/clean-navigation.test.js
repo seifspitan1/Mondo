@@ -1,12 +1,28 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  PURE_CROSSFADE_DURATION_MS,
+  PURE_CROSSFADE_EASING,
+  normalizeCrossfadePath,
+  isSupportedCrossfadeRoute,
+  isEligibleCrossfadePair,
+  isSameDocumentLink,
+  isEligibleCrossfadeLink,
+  supportsCrossDocumentViewTransition
+} from '../public/js/features/transitions/pure-crossfade.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
+
+// ============================================================
+// 1. PRESERVED LEGACY ENGINE REMOVAL TESTS
+// ============================================================
 
 test('Phase 5B.3A Removal: Legacy transition engine files are completely absent', () => {
   const legacyFiles = [
@@ -52,16 +68,13 @@ test('Phase 5B.3A Removal: site.js is clean native navigation with no transition
   assert.ok(fs.existsSync(siteJsPath), 'site.js must exist');
   const siteJs = fs.readFileSync(siteJsPath, 'utf8');
 
-  // Verify no legacy transition imports
   assert.equal(siteJs.includes('transition-engine'), false, 'site.js must not import transition-engine');
   assert.equal(siteJs.includes('navigation-interceptor'), false, 'site.js must not import navigation-interceptor');
   assert.equal(siteJs.includes('effects.js'), false, 'site.js must not import effects.js');
-
-  // Verify no window.__mondoTransitions bridge
   assert.equal(siteJs.includes('__mondoTransitions'), false, 'site.js must not expose __mondoTransitions');
 
-  // Verify clean exports
   const siteModule = await import('../public/js/site.js');
+
   assert.equal(typeof siteModule.initNavigation, 'function', 'initNavigation must be exported');
   assert.equal(typeof siteModule.escapeHtml, 'function', 'escapeHtml must be exported');
   assert.equal(typeof siteModule.renderProjectCard, 'function', 'renderProjectCard must be exported');
@@ -69,17 +82,16 @@ test('Phase 5B.3A Removal: site.js is clean native navigation with no transition
   assert.equal(typeof siteModule.track, 'function', 'track must be exported');
   assert.equal(typeof siteModule.initQuietMark, 'function', 'initQuietMark must be exported');
 
-  // Verify legacy transition exports are completely gone
-  assert.equal(siteModule.initTransitionEngine, undefined, 'initTransitionEngine must not be exported');
-  assert.equal(siteModule.startOutbound, undefined, 'startOutbound must not be exported');
-  assert.equal(siteModule.cleanupTransition, undefined, 'cleanupTransition must not be exported');
-  assert.equal(siteModule.selectRandomEffect, undefined, 'selectRandomEffect must not be exported');
-  assert.equal(siteModule.getLastEffectId, undefined, 'getLastEffectId must not be exported');
-  assert.equal(siteModule.saveLastEffectId, undefined, 'saveLastEffectId must not be exported');
-  assert.equal(siteModule.initNavigationInterceptor, undefined, 'initNavigationInterceptor must not be exported');
-  assert.equal(siteModule.isEligibleNavigation, undefined, 'isEligibleNavigation must not be exported');
-  assert.equal(siteModule.EFFECT_CONFIGS, undefined, 'EFFECT_CONFIGS must not be exported');
-  assert.equal(siteModule.APPROVED_EFFECT_IDS, undefined, 'APPROVED_EFFECT_IDS must not be exported');
+  assert.equal(siteModule.initTransitionEngine, undefined);
+  assert.equal(siteModule.startOutbound, undefined);
+  assert.equal(siteModule.cleanupTransition, undefined);
+  assert.equal(siteModule.selectRandomEffect, undefined);
+  assert.equal(siteModule.getLastEffectId, undefined);
+  assert.equal(siteModule.saveLastEffectId, undefined);
+  assert.equal(siteModule.initNavigationInterceptor, undefined);
+  assert.equal(siteModule.isEligibleNavigation, undefined);
+  assert.equal(siteModule.EFFECT_CONFIGS, undefined);
+  assert.equal(siteModule.APPROVED_EFFECT_IDS, undefined);
 });
 
 test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session keys', () => {
@@ -87,7 +99,6 @@ test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session k
     path.join(rootDir, 'public', 'index.html'),
     path.join(rootDir, 'public', 'work', 'index.html'),
     path.join(rootDir, 'public', 'work', 'project.html'),
-    path.join(rootDir, 'public', 'start', 'index.html'),
     path.join(rootDir, 'public', 'privacy', 'index.html')
   ];
 
@@ -95,28 +106,11 @@ test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session k
     const content = fs.readFileSync(pagePath, 'utf8');
     const rel = path.relative(rootDir, pagePath);
 
-    assert.equal(
-      content.includes('mondo_transition_pending'),
-      false,
-      `${rel} must not check mondo_transition_pending`
-    );
-    assert.equal(
-      content.includes('mondo_last_transition_effect'),
-      false,
-      `${rel} must not reference mondo_last_transition_effect`
-    );
-    assert.equal(
-      content.includes('has-transition'),
-      false,
-      `${rel} must not contain has-transition class`
-    );
-    assert.equal(
-      content.includes('mondo-transition-overlay'),
-      false,
-      `${rel} must not contain mondo-transition-overlay`
-    );
+    assert.equal(content.includes('mondo_transition_pending'), false, `${rel} must not check mondo_transition_pending`);
+    assert.equal(content.includes('mondo_last_transition_effect'), false, `${rel} must not reference mondo_last_transition_effect`);
+    assert.equal(content.includes('has-transition'), false, `${rel} must not contain has-transition class`);
+    assert.equal(content.includes('mondo-transition-overlay'), false, `${rel} must not contain mondo-transition-overlay`);
 
-    // Dark metadata should be preserved
     assert.ok(
       content.includes('meta name="color-scheme" content="dark"'),
       `${rel} must preserve dark color-scheme metadata`
@@ -128,415 +122,737 @@ test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session k
   }
 });
 
-test('Phase 5B.3A Preservation: Approved Phase 5A.1 Main Intro remains 100% intact', () => {
-  // 1. Verify index.html still has intro elements
+test('Phase 5B.3A / P06-UAT-R2: Homepage removes Intro gate while retaining Intro assets and modules on disk', () => {
   const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
-  assert.ok(indexHtml.includes('id="mondo-intro"'), 'index.html must contain #mondo-intro element');
-  assert.ok(indexHtml.includes('id="mondo-intro-stage"'), 'index.html must contain #mondo-intro-stage canvas');
-  assert.ok(indexHtml.includes("sessionStorage.getItem('mondo_intro_shown')"), 'index.html must check mondo_intro_shown');
-  assert.ok(indexHtml.includes("document.documentElement.classList.add('has-intro')"), 'index.html must set has-intro');
 
-  // 2. Verify all 5 intro image preloads on index.html
-  assert.ok(indexHtml.includes('/assets/intro/mondo-white.png'), 'Must preload mondo-white.png');
-  assert.ok(indexHtml.includes('/assets/intro/mondo-black.png'), 'Must preload mondo-black.png');
-  assert.ok(indexHtml.includes('/assets/intro/mondo-metal.png'), 'Must preload mondo-metal.png');
-  assert.ok(indexHtml.includes('/assets/intro/mondo-rim.png'), 'Must preload mondo-rim.png');
-  assert.ok(indexHtml.includes('/assets/intro/mondo-depth.png'), 'Must preload mondo-depth.png');
+  assert.equal(indexHtml.includes('id="mondo-intro"'), false);
+  assert.equal(indexHtml.includes('id="mondo-intro-stage"'), false);
+  assert.equal(indexHtml.includes('mondo_intro_shown'), false);
+  assert.equal(indexHtml.includes('has-intro'), false);
+  assert.equal(indexHtml.includes('/js/intro.js'), false);
 
-  // 3. Verify intro assets exist on disk
-  const assets = ['mondo-white.png', 'mondo-black.png', 'mondo-metal.png', 'mondo-rim.png', 'mondo-depth.png'];
+  assert.equal(indexHtml.includes('/assets/intro/mondo-white.png'), false);
+  assert.equal(indexHtml.includes('/assets/intro/mondo-black.png'), false);
+  assert.equal(indexHtml.includes('/assets/intro/mondo-metal.png'), false);
+  assert.equal(indexHtml.includes('/assets/intro/mondo-rim.png'), false);
+  assert.equal(indexHtml.includes('/assets/intro/mondo-depth.png'), false);
+
+  const assets = [
+    'mondo-white.png',
+    'mondo-black.png',
+    'mondo-metal.png',
+    'mondo-rim.png',
+    'mondo-depth.png'
+  ];
+
   for (const asset of assets) {
     const assetPath = path.join(rootDir, 'public', 'assets', 'intro', asset);
     assert.ok(fs.existsSync(assetPath), `Intro asset ${asset} must exist`);
   }
 
-  // 4. Verify intro CSS & JS files exist
-  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'css', 'features', 'intro.css')), 'intro.css must exist');
-  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'js', 'features', 'intro', 'intro.js')), 'intro.js must exist');
-  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'js', 'intro.js')), 'public/js/intro.js must exist');
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'css', 'features', 'intro.css')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'js', 'features', 'intro', 'intro.js')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'js', 'intro.js')));
 });
 
-test('Phase 5B.3B Integration: Quiet Mark minimal transition is properly integrated', () => {
-  // 1. Verify Quiet Mark files exist
-  const quietMarkJs = path.join(rootDir, 'public', 'js', 'features', 'transitions', 'quiet-mark.js');
-  const quietMarkCss = path.join(rootDir, 'public', 'css', 'features', 'quiet-mark.css');
-  assert.ok(fs.existsSync(quietMarkJs), 'quiet-mark.js must exist');
-  assert.ok(fs.existsSync(quietMarkCss), 'quiet-mark.css must exist');
+// ============================================================
+// 2. PURE CROSSFADE TEST HELPERS
+// ============================================================
 
-  // 2. Verify style.css imports quiet-mark.css
-  const styleCss = fs.readFileSync(path.join(rootDir, 'public', 'css', 'style.css'), 'utf8');
-  assert.ok(styleCss.includes('./features/quiet-mark.css'), 'style.css must import quiet-mark.css');
+// Each controller test uses an isolated module instance because
+// initPureCrossfade intentionally has a module-level idempotency guard.
 
-  // 3. Verify quiet-mark.css specifies pure black background and centered logo
-  const quietCss = fs.readFileSync(quietMarkCss, 'utf8');
-  assert.ok(quietCss.includes('#000000'), 'quiet-mark.css must specify pure black #000000 background');
-  assert.ok(quietCss.includes('.mondo-quiet-mark'), 'quiet-mark.css must style .mondo-quiet-mark overlay');
-  assert.ok(quietCss.includes('.mondo-quiet-mark__logo'), 'quiet-mark.css must style .mondo-quiet-mark__logo');
-  assert.ok(quietCss.includes('prefers-reduced-motion: reduce'), 'quiet-mark.css must respect reduced motion');
+let instanceNumber = 0;
 
-  // 4. Verify quiet-mark.js uses authentic white logo and session key
-  const quietJs = fs.readFileSync(quietMarkJs, 'utf8');
-  assert.ok(quietJs.includes('mondo_quiet_mark_pending'), 'quiet-mark.js must use mondo_quiet_mark_pending session key');
-  assert.ok(quietJs.includes('/assets/intro/mondo-white.png'), 'quiet-mark.js must use authentic white logo');
-  assert.ok(quietJs.includes('ANIMATION_DURATION = 420'), 'quiet-mark.js must use 420ms duration');
+async function freshCrossfadeModule() {
+  const url = new URL(
+    '../public/js/features/transitions/pure-crossfade.js',
+    import.meta.url
+  );
 
-  // 5. Verify all HTML pages have synchronous dark priming script for quiet mark
-  const htmlPages = [
-    path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
-    path.join(rootDir, 'public', 'start', 'index.html'),
-    path.join(rootDir, 'public', 'privacy', 'index.html')
-  ];
-  for (const pagePath of htmlPages) {
-    const content = fs.readFileSync(pagePath, 'utf8');
-    const rel = path.relative(rootDir, pagePath);
-    assert.ok(
-      content.includes('mondo_quiet_mark_pending'),
-      `${rel} must check mondo_quiet_mark_pending for dark priming`
-    );
+  url.searchParams.set('testInstance', String(++instanceNumber));
+  return import(url.href);
+}
+
+function makeAnchor(rawHref, attrs = {}) {
+  return {
+    href: new URL(rawHref, 'http://localhost:3005').href,
+
+    getAttribute(name) {
+      return name === 'href'
+        ? rawHref
+        : (attrs[name] ?? null);
+    },
+
+    hasAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name);
+    }
+  };
+}
+
+function makeClick(anchor, overrides = {}) {
+  return {
+    defaultPrevented: false,
+    button: 0,
+    target: {
+      closest: () => anchor
+    },
+
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+
+    ...overrides
+  };
+}
+
+function createPage({
+  pathname = '/',
+  native = false,
+  reduced = false,
+  saved = {}
+} = {}) {
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const storage = new Map(Object.entries(saved));
+  const classes = new Set();
+
+  let stopCount = 0;
+
+  const document = {
+    documentElement: {
+      style: {
+        background: ''
+      },
+
+      classList: {
+        contains: (name) => classes.has(name),
+        remove: (...names) => {
+          names.forEach((name) => classes.delete(name));
+        }
+      }
+    },
+
+    body: {
+      style: {
+        opacity: '',
+        transition: '',
+        pointerEvents: ''
+      },
+      offsetHeight: 100
+    },
+
+    addEventListener: (name, callback) => {
+      docListeners.set(name, callback);
+    },
+
+    querySelector: () => null
+  };
+
+  const window = {
+    location: new URL(pathname, 'http://localhost:3005'),
+
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key)
+    },
+
+    matchMedia: () => ({
+      matches: reduced
+    }),
+
+    addEventListener: (name, callback) => {
+      winListeners.set(name, callback);
+    },
+
+    stop: () => {
+      stopCount++;
+    },
+
+    scrollTo: () => { }
+  };
+
+  if (native) {
+    window.onpageswap = null;
+    window.onpagereveal = null;
   }
-});
 
-test('Phase 5C.2A Resilience: P1 slow-network state preservation and P2 post-intro listener registration', () => {
-  const quietMarkJsPath = path.join(rootDir, 'public', 'js', 'features', 'transitions', 'quiet-mark.js');
-  const quietJs = fs.readFileSync(quietMarkJsPath, 'utf8');
+  return {
+    document,
+    window,
+    storage,
+    classes,
+    docListeners,
+    winListeners,
+    getStopCount: () => stopCount
+  };
+}
 
-  // Verify dangerous 2000ms stale state timer on page load is completely removed
-  assert.equal(
-    quietJs.includes('setTimeout(clearStaleState, 2000)'),
-    false,
-    'quiet-mark.js must NOT schedule clearStaleState on a 2000ms timer'
-  );
-
-  // Verify resilient transition age and stall timeout constants
-  assert.ok(quietJs.includes('MAX_TRANSITION_AGE'), 'Must define MAX_TRANSITION_AGE');
-  assert.ok(quietJs.includes('STALL_TIMEOUT'), 'Must define STALL_TIMEOUT');
-
-  // Verify destination path association
-  assert.ok(quietJs.includes('readPendingTransition'), 'Must implement readPendingTransition');
-  assert.ok(quietJs.includes('normalizePath'), 'Must implement normalizePath');
-
-  // Verify dynamic has-intro check in handleClick (P2 fix)
-  assert.ok(
-    quietJs.includes("if (document.documentElement.classList.contains('has-intro')) return;"),
-    'handleClick must evaluate has-intro dynamically at click time'
-  );
-
-  // Verify listenersBound idempotency guard
-  assert.ok(quietJs.includes('listenersBound'), 'Must guard listener registration against duplicate execution');
-});
-
-test('Phase 5C.2A.2 Navigation Cancellation: Explicit cancelPendingNavigation pathway with window.stop()', () => {
-  const quietMarkJsPath = path.join(rootDir, 'public', 'js', 'features', 'transitions', 'quiet-mark.js');
-  const quietJs = fs.readFileSync(quietMarkJsPath, 'utf8');
-
-  // Verify cancelPendingNavigation function is defined
-  assert.ok(
-    quietJs.includes('function cancelPendingNavigation(reason)'),
-    'quiet-mark.js must define dedicated cancelPendingNavigation(reason) function'
-  );
-
-  // Verify window.stop() is invoked inside cancelPendingNavigation
-  assert.ok(
-    quietJs.includes('window.stop()'),
-    'cancelPendingNavigation must invoke window.stop() to halt native browser navigation'
-  );
-
-  // Verify generic dismissOverlay does NOT blindly call window.stop()
-  const dismissOverlayMatch = quietJs.match(/function dismissOverlay\(\) \{([\s\S]*?)\}/);
-  assert.ok(dismissOverlayMatch, 'dismissOverlay must be defined');
-  assert.equal(
-    dismissOverlayMatch[1].includes('window.stop()'),
-    false,
-    'dismissOverlay must NOT call window.stop() so bfcache and visual cleanup remain unaffected'
-  );
-
-  // Verify stall timeout calls cancelPendingNavigation('timeout')
-  assert.ok(
-    quietJs.includes("cancelPendingNavigation('timeout')"),
-    'stall timeout must invoke cancelPendingNavigation with timeout reason'
-  );
-
-  // Verify escape key calls cancelPendingNavigation('escape') when navigating
-  assert.ok(
-    quietJs.includes("cancelPendingNavigation('escape')"),
-    'Escape key listener must invoke cancelPendingNavigation with escape reason when isNavigating is true'
-  );
-
-  // Verify outbound resolution abort guard if canceled during animation
-  assert.ok(
-    quietJs.includes('if (!isNavigating) return;'),
-    'playOutbound resolution must check isNavigating before proceeding with navigation'
-  );
-});
-
-
-test('Phase 5C.2B.1 Guard: CSS contains inbound visibility guard rules', () => {
-  const quietCss = fs.readFileSync(
-    path.join(rootDir, 'public', 'css', 'features', 'quiet-mark.css'),
-    'utf8'
-  );
-
-  // Guard class on html element
-  assert.ok(
-    quietCss.includes('html.is-quiet-mark-inbound'),
-    'quiet-mark.css must define html.is-quiet-mark-inbound rules'
-  );
-
-  // Pure black background on html and body during guard
-  assert.ok(
-    quietCss.includes('html.is-quiet-mark-inbound body'),
-    'quiet-mark.css must set body background during guard'
-  );
-
-  // Visibility: visible on overlay itself to prevent inheritance hiding
-  assert.ok(
-    quietCss.includes('visibility: visible'),
-    'quiet-mark.css must set visibility: visible on .mondo-quiet-mark to prevent inheritance hiding'
-  );
-});
-
-test('Phase 5C.2B.1 Guard: CSS hides body children (not body itself) and excludes overlay and intro', () => {
-  const quietCss = fs.readFileSync(
-    path.join(rootDir, 'public', 'css', 'features', 'quiet-mark.css'),
-    'utf8'
-  );
-
-  // Must use body > *:not() pattern, NOT bare body { visibility: hidden }
-  assert.ok(
-    quietCss.includes('body > *:not(#mondo-quiet-mark)'),
-    'Guard must target body > *:not(#mondo-quiet-mark) to hide siblings, not body itself'
-  );
-  assert.ok(
-    quietCss.includes(':not(#mondo-intro)'),
-    'Guard must exclude #mondo-intro from visibility hiding'
-  );
-  assert.ok(
-    quietCss.includes('visibility: hidden !important'),
-    'Guard must use visibility: hidden !important on body children'
-  );
-});
-
-test('Phase 5C.2B.1 Guard: quiet-mark.js removes is-quiet-mark-inbound class in all code paths', () => {
-  const quietJs = fs.readFileSync(
-    path.join(rootDir, 'public', 'js', 'features', 'transitions', 'quiet-mark.js'),
-    'utf8'
-  );
-
-  // Must remove guard class in initQuietMark — explicit removal after overlay mount
-  const guardRemovalCount = (quietJs.match(/classList\.remove\('is-quiet-mark-inbound'\)/g) || []).length;
-  assert.ok(
-    guardRemovalCount >= 2,
-    `quiet-mark.js must remove is-quiet-mark-inbound in multiple code paths (found ${guardRemovalCount})`
-  );
-
-  // clearStaleState must also remove the guard class
-  const clearStaleBlock = quietJs.match(/function clearStaleState[\s\S]*?\n\}/);
-  assert.ok(clearStaleBlock, 'clearStaleState must be defined');
-  assert.ok(
-    clearStaleBlock[0].includes('is-quiet-mark-inbound'),
-    'clearStaleState must remove is-quiet-mark-inbound class'
-  );
-});
-
-test('Phase 5C.2B.1 Guard: All 5 HTML head scripts add is-quiet-mark-inbound class', () => {
-  const htmlPages = [
-    path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
-    path.join(rootDir, 'public', 'start', 'index.html'),
-    path.join(rootDir, 'public', 'privacy', 'index.html')
-  ];
-
-  for (const pagePath of htmlPages) {
-    const content = fs.readFileSync(pagePath, 'utf8');
-    const rel = path.relative(rootDir, pagePath);
-
-    assert.ok(
-      content.includes("classList.add('is-quiet-mark-inbound')"),
-      `${rel} head script must add is-quiet-mark-inbound class`
-    );
-  }
-});
-
-test('Phase 5C.2B.1 Guard: All 5 HTML head scripts include watchdog setTimeout for fail-open recovery', () => {
-  const htmlPages = [
-    path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
-    path.join(rootDir, 'public', 'start', 'index.html'),
-    path.join(rootDir, 'public', 'privacy', 'index.html')
-  ];
-
-  for (const pagePath of htmlPages) {
-    const content = fs.readFileSync(pagePath, 'utf8');
-    const rel = path.relative(rootDir, pagePath);
-
-    // Must have setTimeout watchdog
-    assert.ok(
-      content.includes("classList.remove('is-quiet-mark-inbound')"),
-      `${rel} head script must include watchdog that removes is-quiet-mark-inbound`
-    );
-    assert.ok(
-      /setTimeout\s*\(\s*function\s*\(\s*\)/.test(content),
-      `${rel} head script must include setTimeout watchdog for fail-open recovery`
-    );
-    assert.ok(
-      content.includes('4000'),
-      `${rel} head script watchdog must use 4000ms timeout`
-    );
-  }
-});
-
-test('Phase 5C.2B.1 Guard: Homepage does NOT add is-quiet-mark-inbound when has-intro is active', () => {
-  const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
-
-  // The head script structure: if (has-intro check) { ... } else if (quiet mark check) { add class }
-  // Guard must only be in the else if branch, never in the has-intro branch
-  const headScriptMatch = indexHtml.match(/<script>[\s\S]*?<\/script>/);
-  assert.ok(headScriptMatch, 'Homepage must have inline head script');
-
-  const headScript = headScriptMatch[0];
-
-  // has-intro branch must NOT contain is-quiet-mark-inbound
-  const hasIntroBlockMatch = headScript.match(/classList\.add\('has-intro'\)/);
-  assert.ok(hasIntroBlockMatch, 'Homepage head script must add has-intro class');
-
-  // The guard class must appear after "else if" and "quiet_mark_pending"
-  const guardIndex = headScript.indexOf("classList.add('is-quiet-mark-inbound')");
-  const elseIfIndex = headScript.indexOf('else if');
-  const hasIntroIndex = headScript.indexOf("classList.add('has-intro')");
-
-  assert.ok(guardIndex > 0, 'Homepage must contain is-quiet-mark-inbound addition');
-  assert.ok(elseIfIndex > 0, 'Homepage must use else if structure');
-  assert.ok(
-    guardIndex > elseIfIndex,
-    'is-quiet-mark-inbound must appear after else if (not in has-intro branch)'
-  );
-  assert.ok(
-    guardIndex > hasIntroIndex,
-    'is-quiet-mark-inbound must appear after has-intro addition'
-  );
-});
-
-
-test('Phase 5C.2B.3 Guard Sync: Head scripts validate token structure, route, and freshness before activating guard', () => {
-  const htmlPages = [
-    path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
-    path.join(rootDir, 'public', 'start', 'index.html'),
-    path.join(rootDir, 'public', 'privacy', 'index.html')
-  ];
-
-  for (const pagePath of htmlPages) {
-    const content = fs.readFileSync(pagePath, 'utf8');
-    const rel = path.relative(rootDir, pagePath);
-
-    // JSON.parse check
-    assert.ok(content.includes('JSON.parse(raw)'), `${rel} head script must parse token via JSON.parse`);
-
-    // Route matching check
-    assert.ok(content.includes('targetPath === currentPath'), `${rel} head script must check route matching`);
-
-    // Freshness check (15000ms and nonnegative)
-    assert.ok(content.includes('age >= 0 && age <= 15000'), `${rel} head script must validate 0-15s freshness window`);
-
-    // Token-owned watchdog removal
-    assert.ok(content.includes('currentRaw === expectedRaw'), `${rel} head script must compare current token to owned token before removal`);
-  }
-});
-
-test('Phase 5C.2B.3 Guard Sync: quiet-mark.js suppresses late overlay if guard is already dismissed', () => {
-  const quietJsPath = path.join(rootDir, 'public', 'js', 'features', 'transitions', 'quiet-mark.js');
-  const quietJs = fs.readFileSync(quietJsPath, 'utf8');
-
-  // Must check is-quiet-mark-inbound active state before validating inbound transition
-  assert.ok(
-    quietJs.includes("classList.contains('is-quiet-mark-inbound')"),
-    'quiet-mark.js must verify is-quiet-mark-inbound is active before allowing inbound overlay'
-  );
-
-  // Must check finite timestamp and nonnegative age in readPendingTransition
-  assert.ok(
-    quietJs.includes('isFinite(data.ts)'),
-    'quiet-mark.js readPendingTransition must verify finite timestamp'
-  );
-  assert.ok(
-    quietJs.includes('age >= 0 && age <= MAX_TRANSITION_AGE'),
-    'quiet-mark.js readPendingTransition must verify nonnegative age within limit'
-  );
-});
-
-test('Phase 5D-RC.2-R1: isSameDocumentLink and isEligibleLink distinguish same-document anchors from cross-document navigation', async () => {
-  const { isSameDocumentLink, isEligibleLink } = await import('../public/js/features/transitions/quiet-mark.js');
-
-  const createMockAnchor = (href, rawHref = null) => ({
-    href,
-    getAttribute: (attr) => (attr === 'href' ? (rawHref !== null ? rawHref : href) : null),
-    hasAttribute: (attr) => false
-  });
-
-  const originalLocation = globalThis.location;
+async function withLocation(location, callback) {
+  const previous = globalThis.location;
+  globalThis.location = location;
 
   try {
-    // 1. On Homepage root (/)
-    globalThis.location = new URL('http://localhost:3000/');
-    const servicesAnchor = createMockAnchor('http://localhost:3000/#services', '/#services');
-    const packagesAnchor = createMockAnchor('http://localhost:3000/#packages', '/#packages');
-    const processAnchor = createMockAnchor('http://localhost:3000/#process', '/#process');
-    const hashOnlyAnchor = createMockAnchor('http://localhost:3000/#services', '#services');
-    const brandAnchor = createMockAnchor('http://localhost:3000/', '/');
-    const workAnchor = createMockAnchor('http://localhost:3000/work', '/work');
-    const startAnchor = createMockAnchor('http://localhost:3000/start', '/start');
-
-    assert.equal(isSameDocumentLink(servicesAnchor), true, '/#services must be same-document on /');
-    assert.equal(isEligibleLink(servicesAnchor), false, '/#services must NOT be eligible for logo transition on /');
-
-    assert.equal(isSameDocumentLink(packagesAnchor), true, '/#packages must be same-document on /');
-    assert.equal(isEligibleLink(packagesAnchor), false, '/#packages must NOT be eligible for logo transition on /');
-
-    assert.equal(isSameDocumentLink(processAnchor), true, '/#process must be same-document on /');
-    assert.equal(isEligibleLink(processAnchor), false, '/#process must NOT be eligible for logo transition on /');
-
-    assert.equal(isSameDocumentLink(hashOnlyAnchor), true, '#services must be same-document on /');
-    assert.equal(isEligibleLink(hashOnlyAnchor), false, '#services must NOT be eligible for logo transition on /');
-
-    assert.equal(isSameDocumentLink(brandAnchor), true, 'brand link / must be same-document on /');
-    assert.equal(isEligibleLink(brandAnchor), false, 'brand link / must NOT be eligible for logo transition on /');
-
-    assert.equal(isSameDocumentLink(workAnchor), false, '/work must NOT be same-document on /');
-    assert.equal(isEligibleLink(workAnchor), true, '/work MUST be eligible for cross-page transition on /');
-
-    assert.equal(isSameDocumentLink(startAnchor), false, '/start must NOT be same-document on /');
-    assert.equal(isEligibleLink(startAnchor), true, '/start MUST be eligible for cross-page transition on /');
-
-    // 2. On Homepage index.html (/index.html)
-    globalThis.location = new URL('http://localhost:3000/index.html');
-    assert.equal(isSameDocumentLink(servicesAnchor), true, '/#services must be same-document on /index.html');
-    assert.equal(isEligibleLink(servicesAnchor), false, '/#services must NOT be eligible for logo transition on /index.html');
-    assert.equal(isSameDocumentLink(brandAnchor), true, 'brand link / must be same-document on /index.html');
-    assert.equal(isEligibleLink(brandAnchor), false, 'brand link / must NOT be eligible for logo transition on /index.html');
-
-    // 3. On Work page (/work)
-    globalThis.location = new URL('http://localhost:3000/work');
-    const projectAnchor = createMockAnchor('http://localhost:3000/work/cat-battle', '/work/cat-battle');
-    assert.equal(isSameDocumentLink(servicesAnchor), false, '/#services must NOT be same-document on /work');
-    assert.equal(isEligibleLink(servicesAnchor), true, '/#services MUST be eligible for cross-page transition on /work');
-    assert.equal(isSameDocumentLink(projectAnchor), false, '/work/cat-battle must NOT be same-document on /work');
-    assert.equal(isEligibleLink(projectAnchor), true, '/work/cat-battle MUST be eligible for cross-page transition on /work');
-
-    // 4. On Project page (/work/cat-battle)
-    globalThis.location = new URL('http://localhost:3000/work/cat-battle');
-    assert.equal(isSameDocumentLink(workAnchor), false, '/work must NOT be same-document on /work/cat-battle');
-    assert.equal(isEligibleLink(workAnchor), true, '/work MUST be eligible for cross-page transition on /work/cat-battle');
+    return await callback();
   } finally {
-    globalThis.location = originalLocation;
+    globalThis.location = previous;
+  }
+}
+
+// ============================================================
+// 3. PURE CROSSFADE INTEGRATION
+// ============================================================
+
+test('Pure Crossfade: 340ms configuration and real entrypoint are present', async () => {
+  const entry = path.join(
+    rootDir,
+    'public/js/features/transitions/pure-crossfade.js'
+  );
+
+  assert.ok(fs.existsSync(entry));
+  assert.equal(PURE_CROSSFADE_DURATION_MS, 340);
+  assert.equal(PURE_CROSSFADE_EASING, 'ease-in-out');
+
+  const module = await freshCrossfadeModule();
+  assert.equal(typeof module.initPureCrossfade, 'function');
+
+  const styleCss = fs.readFileSync(
+    path.join(rootDir, 'public/css/style.css'),
+    'utf8'
+  );
+
+  assert.ok(
+    styleCss.includes('./features/pure-crossfade.css')
+  );
+});
+
+test('Pure Crossfade: only approved public routes can transition', () => {
+  const supported = [
+    '/',
+    '/index.html',
+    '/work',
+    '/work/',
+    '/work/sample-project',
+    '/privacy/'
+  ];
+
+  for (const route of supported) {
+    assert.equal(
+      isSupportedCrossfadeRoute(route),
+      true,
+      `Expected public route: ${route}`
+    );
+  }
+
+  const excluded = [
+    '/admin',
+    '/api/v1/load',
+    '/assets/film/file.mp4',
+    '/dist/js/site.bundle.js',
+    '/start',
+    '/work/project.html',
+    '/work/admin',
+    '/work/x/y'
+  ];
+
+  for (const route of excluded) {
+    assert.equal(
+      isSupportedCrossfadeRoute(route),
+      false,
+      `Expected excluded route: ${route}`
+    );
+  }
+
+  assert.equal(
+    normalizeCrossfadePath('/work/index.html'),
+    '/work'
+  );
+
+  assert.equal(
+    isEligibleCrossfadePair('/', '/work/project-one'),
+    true
+  );
+
+  assert.equal(
+    isEligibleCrossfadePair('/work', '/work/'),
+    false
+  );
+
+  assert.equal(
+    isEligibleCrossfadePair('/admin', '/work'),
+    false
+  );
+});
+
+test('Pure Crossfade: native support detection requires both lifecycle events', () => {
+  assert.equal(
+    supportsCrossDocumentViewTransition({
+      onpageswap: null,
+      onpagereveal: null
+    }),
+    true
+  );
+
+  assert.equal(
+    supportsCrossDocumentViewTransition({
+      onpageswap: null
+    }),
+    false
+  );
+
+  assert.equal(
+    supportsCrossDocumentViewTransition({}),
+    false
+  );
+});
+
+// ============================================================
+// 4. NAVIGATION ELIGIBILITY
+// ============================================================
+
+test('Pure Crossfade: same-document links are not cross-page transitions', async () => {
+  await withLocation(
+    new URL('/', 'http://localhost:3005'),
+    () => {
+      for (const href of [
+        '/#services',
+        '/#packages',
+        '/#process',
+        '#services',
+        '/'
+      ]) {
+        const anchor = makeAnchor(href);
+
+        assert.equal(
+          isSameDocumentLink(anchor),
+          true,
+          `Same-document: ${href}`
+        );
+
+        assert.equal(
+          isEligibleCrossfadeLink(anchor),
+          false,
+          `No transition: ${href}`
+        );
+      }
+
+      for (const href of ['/work', '/privacy']) {
+        const anchor = makeAnchor(href);
+
+        assert.equal(isSameDocumentLink(anchor), false);
+        assert.equal(isEligibleCrossfadeLink(anchor), true);
+      }
+    }
+  );
+
+  await withLocation(
+    new URL('/index.html', 'http://localhost:3005'),
+    () => {
+      assert.equal(
+        isSameDocumentLink(makeAnchor('/#services')),
+        true
+      );
+
+      assert.equal(
+        isEligibleCrossfadeLink(makeAnchor('/')),
+        false
+      );
+    }
+  );
+
+  await withLocation(
+    new URL('/work', 'http://localhost:3005'),
+    () => {
+      assert.equal(
+        isEligibleCrossfadeLink(makeAnchor('/#services')),
+        true
+      );
+
+      assert.equal(
+        isEligibleCrossfadeLink(makeAnchor('/work/sample-project')),
+        true
+      );
+    }
+  );
+
+  await withLocation(
+    new URL('/work/sample-project', 'http://localhost:3005'),
+    () => {
+      assert.equal(
+        isEligibleCrossfadeLink(makeAnchor('/work')),
+        true
+      );
+    }
+  );
+});
+
+test('Pure Crossfade: external, download, new-tab and excluded links are never intercepted', async () => {
+  await withLocation(
+    new URL('/', 'http://localhost:3005'),
+    () => {
+      const excluded = [
+        makeAnchor('https://example.com/work'),
+        makeAnchor('/work', { target: '_blank' }),
+        makeAnchor('/work', { download: '' }),
+        makeAnchor('/work', { rel: 'external' }),
+        makeAnchor('/admin'),
+        makeAnchor('/api/v1/load')
+      ];
+
+      for (const anchor of excluded) {
+        assert.equal(
+          isEligibleCrossfadeLink(anchor),
+          false
+        );
+      }
+    }
+  );
+});
+
+// ============================================================
+// 5. LEGACY CLEANUP & ADMIN ISOLATION
+// ============================================================
+
+test('Pure Crossfade: old Quiet Mark artifacts are cleared on initialization', async () => {
+  const page = createPage({
+    saved: {
+      mondo_quiet_mark_pending: 'legacy'
+    }
+  });
+
+  page.document.documentElement.style.background = '#000';
+  page.classes.add('is-quiet-mark-inbound');
+  page.classes.add('is-project-css-pending');
+
+  const module = await freshCrossfadeModule();
+
+  module.initPureCrossfade({
+    document: page.document,
+    window: page.window
+  });
+
+  assert.equal(
+    page.storage.has('mondo_quiet_mark_pending'),
+    false
+  );
+
+  assert.equal(
+    page.classes.has('is-quiet-mark-inbound'),
+    false
+  );
+
+  assert.equal(
+    page.classes.has('is-project-css-pending'),
+    false
+  );
+
+  assert.equal(
+    page.document.documentElement.style.background,
+    ''
+  );
+});
+
+test('Pure Crossfade: admin routes never register transition listeners', async () => {
+  const page = createPage({
+    pathname: '/admin'
+  });
+
+  const module = await freshCrossfadeModule();
+
+  module.initPureCrossfade({
+    document: page.document,
+    window: page.window
+  });
+
+  assert.equal(page.docListeners.size, 0);
+  assert.equal(page.winListeners.size, 0);
+});
+
+// ============================================================
+// 6. FALLBACK NAVIGATION & CANCELLATION
+// ============================================================
+
+test('Pure Crossfade: fallback click fades out and Escape cancels safely', async () => {
+  const page = createPage();
+  const module = await freshCrossfadeModule();
+
+  await withLocation(page.window.location, () => {
+    module.initPureCrossfade({
+      document: page.document,
+      window: page.window
+    });
+
+    const event = makeClick(makeAnchor('/work'));
+    page.docListeners.get('click')(event);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(page.document.body.style.opacity, '0');
+
+    assert.match(
+      page.document.body.style.transition,
+      /opacity 170ms ease-in-out/
+    );
+
+    assert.equal(
+      page.document.body.style.pointerEvents,
+      'none'
+    );
+
+    assert.equal(
+      JSON.parse(
+        page.storage.get('mondo_pure_crossfade_pending')
+      ).to,
+      '/work'
+    );
+
+    page.docListeners.get('keydown')({
+      key: 'Escape'
+    });
+
+    assert.equal(page.getStopCount(), 1);
+    assert.equal(page.document.body.style.opacity, '');
+    assert.equal(page.document.body.style.pointerEvents, '');
+
+    assert.equal(
+      page.storage.has('mondo_pure_crossfade_pending'),
+      false
+    );
+  });
+});
+
+test('Pure Crossfade: fallback ignores modified clicks and reduced motion', async () => {
+  for (const reduced of [false, true]) {
+    const page = createPage({ reduced });
+    const module = await freshCrossfadeModule();
+
+    await withLocation(page.window.location, () => {
+      module.initPureCrossfade({
+        document: page.document,
+        window: page.window
+      });
+
+      const event = makeClick(
+        makeAnchor('/work'),
+        { ctrlKey: !reduced }
+      );
+
+      page.docListeners.get('click')(event);
+
+      assert.equal(event.defaultPrevented, false);
+      assert.equal(page.document.body.style.opacity, '');
+    });
   }
 });
 
+test('Pure Crossfade: same-page hash scrolling remains delegated to Navigation', async () => {
+  const page = createPage();
+  const calls = [];
 
+  page.window.__MONDO_SCROLL_TO_ANCHOR__ = (...args) => {
+    calls.push(args);
+    return true;
+  };
 
+  const module = await freshCrossfadeModule();
 
+  await withLocation(page.window.location, () => {
+    module.initPureCrossfade({
+      document: page.document,
+      window: page.window
+    });
 
+    const event = makeClick(
+      makeAnchor('/#services')
+    );
+
+    page.docListeners.get('click')(event);
+
+    assert.equal(event.defaultPrevented, true);
+
+    assert.deepEqual(
+      calls,
+      [
+        [
+          '#services',
+          {
+            smooth: true,
+            updateHistory: true
+          }
+        ]
+      ]
+    );
+
+    assert.equal(
+      page.document.body.style.opacity,
+      ''
+    );
+  });
+});
+
+// ============================================================
+// 7. NATIVE VIEW TRANSITION LIFECYCLE
+// ============================================================
+
+test('Pure Crossfade: native transitions do not delay link clicks and skip excluded routes', async () => {
+  const page = createPage({
+    native: true
+  });
+
+  const module = await freshCrossfadeModule();
+
+  await withLocation(page.window.location, () => {
+    module.initPureCrossfade({
+      document: page.document,
+      window: page.window
+    });
+
+    const click = makeClick(
+      makeAnchor('/work')
+    );
+
+    page.docListeners.get('click')(click);
+
+    assert.equal(
+      click.defaultPrevented,
+      false
+    );
+
+    let skips = 0;
+
+    const viewTransition = {
+      skipTransition: () => {
+        skips++;
+      }
+    };
+
+    page.winListeners.get('pageswap')({
+      activation: {
+        from: {
+          url: 'http://localhost:3005/'
+        },
+        entry: {
+          url: 'http://localhost:3005/work'
+        }
+      },
+      viewTransition
+    });
+
+    assert.equal(
+      skips,
+      0,
+      'Supported cross-document navigation must not be skipped'
+    );
+
+    page.winListeners.get('pageswap')({
+      activation: {
+        from: {
+          url: 'http://localhost:3005/'
+        },
+        entry: {
+          url: 'http://localhost:3005/admin'
+        }
+      },
+      viewTransition
+    });
+
+    assert.equal(
+      skips,
+      1,
+      'Admin navigation must skip transition'
+    );
+
+    page.winListeners.get('pageswap')({
+      activation: {
+        navigationType: 'reload'
+      },
+      viewTransition
+    });
+
+    assert.equal(
+      skips,
+      2,
+      'Reload must skip transition'
+    );
+  });
+});
+
+// ============================================================
+// 8. FALLBACK TOKEN VALIDATION & PAGE RESTORATION
+// ============================================================
+
+test('Pure Crossfade: stale inbound fallback token does not hide the page', async () => {
+  const page = createPage({
+    saved: {
+      mondo_pure_crossfade_pending: JSON.stringify({
+        to: '/',
+        ts: Date.now() - 20000
+      })
+    }
+  });
+
+  const module = await freshCrossfadeModule();
+
+  module.initPureCrossfade({
+    document: page.document,
+    window: page.window
+  });
+
+  assert.equal(
+    page.storage.has('mondo_pure_crossfade_pending'),
+    false
+  );
+
+  assert.equal(
+    page.document.body.style.opacity,
+    ''
+  );
+});
+
+test('Pure Crossfade: inbound fallback fades in and bfcache restore clears opacity', async () => {
+  const page = createPage({
+    pathname: '/work',
+    saved: {
+      mondo_pure_crossfade_pending: JSON.stringify({
+        to: '/work',
+        ts: Date.now()
+      })
+    }
+  });
+
+  const module = await freshCrossfadeModule();
+
+  module.initPureCrossfade({
+    document: page.document,
+    window: page.window
+  });
+
+  assert.equal(
+    page.storage.has('mondo_pure_crossfade_pending'),
+    false
+  );
+
+  assert.equal(
+    page.document.body.style.opacity,
+    '1'
+  );
+
+  assert.match(
+    page.document.body.style.transition,
+    /opacity 170ms ease-in-out/
+  );
+
+  page.winListeners.get('pageshow')({
+    persisted: true
+  });
+
+  assert.equal(
+    page.document.body.style.opacity,
+    ''
+  );
+
+  assert.equal(
+    page.document.body.style.pointerEvents,
+    ''
+  );
+});

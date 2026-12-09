@@ -9,7 +9,7 @@
 -- =============================================================================
 -- Access design:
 --   Browser -> MONDO backend/API -> Supabase via SERVER-SIDE privileged key.
---   No direct access to these 5 tables for anon/authenticated clients.
+--   No direct access to these 3 tables for anon/authenticated clients.
 --   Only public portfolio media is readable via the public storage bucket URL.
 -- No DROP, TRUNCATE, DELETE, or data-seeding statements appear in this file.
 -- Re-running does NOT migrate the structure of pre-existing tables.
@@ -37,28 +37,7 @@ CREATE TABLE IF NOT EXISTS public.mondo_settings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. Customer enquiries
-CREATE TABLE IF NOT EXISTS public.mondo_enquiries (
-    id UUID PRIMARY KEY,
-    name TEXT NOT NULL,
-    email TEXT NOT NULL,
-    discord TEXT NOT NULL DEFAULT '',
-    game_url TEXT NOT NULL DEFAULT '',
-    service TEXT NOT NULL,
-    package_name TEXT NOT NULL DEFAULT '',
-    goal TEXT NOT NULL,
-    budget TEXT NOT NULL DEFAULT '',
-    deadline TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'New',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_mondo_enquiries_created_at
-    ON public.mondo_enquiries (created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_mondo_enquiries_status
-    ON public.mondo_enquiries (status);
-
--- 4. Anonymous activity events
+-- 3. Anonymous activity events
 CREATE TABLE IF NOT EXISTS public.mondo_events (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,
@@ -71,16 +50,6 @@ CREATE INDEX IF NOT EXISTS idx_mondo_events_type
 CREATE INDEX IF NOT EXISTS idx_mondo_events_created_at
     ON public.mondo_events (created_at DESC);
 
--- 5. Rate-limit state
-CREATE TABLE IF NOT EXISTS public.mondo_rate_limits (
-    key TEXT PRIMARY KEY,
-    count INTEGER NOT NULL DEFAULT 1,
-    expires_at BIGINT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_mondo_rate_limits_expires_at
-    ON public.mondo_rate_limits (expires_at);
-
 -- =============================================================================
 -- Database security: RLS + table privileges
 -- Supabase's service_role bypasses RLS; its credentials MUST remain server-side.
@@ -89,9 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_mondo_rate_limits_expires_at
 
 ALTER TABLE public.mondo_projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mondo_settings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.mondo_enquiries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mondo_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.mondo_rate_limits ENABLE ROW LEVEL SECURITY;
 
 -- Do not allow clients to access these tables directly, even if a public
 -- or future client-side access policy.
@@ -100,18 +67,14 @@ ALTER TABLE public.mondo_rate_limits ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE
     public.mondo_projects,
     public.mondo_settings,
-    public.mondo_enquiries,
-    public.mondo_events,
-    public.mondo_rate_limits
+    public.mondo_events
 FROM PUBLIC, anon, authenticated;
 
 -- Allow trusted backend operations only.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     public.mondo_projects,
     public.mondo_settings,
-    public.mondo_enquiries,
-    public.mondo_events,
-    public.mondo_rate_limits
+    public.mondo_events
 TO service_role;
 
 -- ============================================================

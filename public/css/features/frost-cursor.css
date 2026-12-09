@@ -1,0 +1,72 @@
+/* =============================================================================
+   MONDO — Custom Cursor Integration: Concept 17 (Frost Fragments)
+   Authoritative Reference: MONDO_Cursor_Concept_Lab_V4.html (mode: frostdust)
+   Local-only isolated cursor layer; preserves native cursor until initialized,
+   and leaves touch/coarse-pointer, Reduced Motion, and /admin native.
+   ============================================================================= */
+
+#mondo-frost-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 99998;
+  pointer-events: none;
+  opacity: 0;
+  transition: none;
+  contain: strict;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#mondo-frost-head {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 99999;
+  pointer-events: none;
+  transform: translate3d(-500px, -500px, 0) translate(-50%, -50%);
+  will-change: transform, opacity;
+  opacity: 0;
+  transition: none;
+  contain: layout style paint;
+  width: 5px;
+  height: 5px;
+  background: #edf8ff;
+  box-shadow: 0 0 7px #e6f3fc6a;
+  border: 1px solid #c4dbe8;
+  box-sizing: border-box;
+}
+
+#mondo-frost-head.is-hover {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 12px #e6f3fc80;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html:not(.admin-page) body.mondo-cursor-ready:not(.admin-page):not(.no-pointer),
+  html:not(.admin-page) body.mondo-cursor-ready:not(.admin-page):not(.no-pointer) * {
+    cursor: none !important;
+  }
+
+  html:not(.admin-page) body.mondo-cursor-ready:not(.admin-page):not(.no-pointer) > #mondo-frost-canvas,
+  html:not(.admin-page) body.mondo-cursor-ready:not(.admin-page):not(.no-pointer) > #mondo-frost-head {
+    visibility: visible !important;
+  }
+}
+
+body.no-pointer #mondo-frost-canvas,
+body.no-pointer #mondo-frost-head,
+html.admin-page #mondo-frost-canvas,
+html.admin-page #mondo-frost-head {
+  display: none !important;
+}
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  #mondo-frost-canvas,
+  #mondo-frost-head {
+    display: none !important;
+  }
+}

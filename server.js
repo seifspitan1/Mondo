@@ -13,7 +13,6 @@ import sessionHandler from './api/v1/session.js';
 import logoutHandler from './api/v1/logout.js';
 import saveHandler from './api/v1/save.js';
 import uploadHandler from './api/v1/upload.js';
-import enquiriesHandler from './api/v1/enquiries.js';
 import eventsHandler from './api/v1/events.js';
 import mediaHandler from './api/v1/media.js';
 
@@ -43,7 +42,6 @@ app.all('/api/v1/session', (req, res) => sessionHandler(req, res));
 app.all('/api/v1/logout', (req, res) => logoutHandler(req, res));
 app.all('/api/v1/save', (req, res) => saveHandler(req, res));
 app.all('/api/v1/upload', (req, res) => uploadHandler(req, res));
-app.all('/api/v1/enquiries', (req, res) => enquiriesHandler(req, res));
 app.all('/api/v1/events', (req, res) => eventsHandler(req, res));
 app.all('/api/v1/media', (req, res) => mediaHandler(req, res));
 
@@ -88,7 +86,6 @@ const bundleMappings = {
   '/js/intro.js': path.join(distDir, 'js', 'intro.bundle.js'),
   '/js/work.js': path.join(distDir, 'js', 'work.bundle.js'),
   '/js/project.js': path.join(distDir, 'js', 'project.bundle.js'),
-  '/js/start.js': path.join(distDir, 'js', 'start.bundle.js'),
   '/js/admin.js': path.join(distDir, 'js', 'admin.bundle.js')
 };
 
@@ -144,11 +141,6 @@ app.get('/work', (req, res) => {
   res.sendFile(path.join(publicDir, 'work', 'index.html'));
 });
 
-app.get('/start', (req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-  res.sendFile(path.join(publicDir, 'start', 'index.html'));
-});
-
 app.get('/privacy', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.sendFile(path.join(publicDir, 'privacy', 'index.html'));
@@ -159,9 +151,13 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(publicDir, 'admin', 'index.html'));
 });
 
-// 404 handler for unknown routes
+// 404 handler for unknown routes — returns non-application 404 response
 app.use((req, res) => {
-  res.status(404).sendFile(path.join(publicDir, 'index.html'));
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'Not found.' });
+  }
+  return res.status(404).type('text/plain').send('404 Not Found');
 });
 
 // If run directly via node server.js, start listening

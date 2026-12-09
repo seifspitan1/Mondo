@@ -11,10 +11,6 @@
   padding-bottom: clamp(24px, 2.8vw, 36px);
 }
 
-.page-intro .eyebrow {
-  margin-bottom: 16px;
-}
-
 .page-intro h1 {
   font-family: var(--font-display);
   font-weight: 900;
@@ -25,44 +21,11 @@
   margin: 0;
 }
 
-.page-intro > p:last-child {
-  font-size: 15.5px;
-  line-height: 1.65;
-  color: var(--color-muted);
-  margin-top: 18px;
-  max-width: 480px;
-}
-
 /* Desktop Editorial Introduction Alignment */
 @media (min-width: 960px) {
   .page-intro {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
-    grid-template-areas:
-      "eyebrow eyebrow"
-      "title desc";
-    align-items: end;
-    column-gap: 48px;
-    row-gap: 16px;
     padding-top: 48px;
     padding-bottom: 36px;
-  }
-
-  .page-intro .eyebrow {
-    grid-area: eyebrow;
-    margin-bottom: 0;
-  }
-
-  .page-intro h1 {
-    grid-area: title;
-  }
-
-  .page-intro > p:last-child {
-    grid-area: desc;
-    margin-top: 0;
-    padding-bottom: 6px;
-    justify-self: end;
-    max-width: 420px;
   }
 }
 
@@ -74,102 +37,27 @@
 }
 
 .work-page-grid .work-toolbar {
+  flex-wrap: wrap;
+  gap: 14px 20px;
   margin-bottom: 28px;
   padding-bottom: 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.work-page-grid .work-toolbar > .muted {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--color-muted);
+body:not(.admin-page) .work-page-grid .work-toolbar .work-home-btn {
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 8px 18px;
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  gap: 8px;
 }
 
 /* -----------------------------------------------------------------------------
-   3. EDITORIAL GALLERY GRID (TASK 2)
+   3. UNIFORM PORTFOLIO GRID
+   Inherits canonical 3 / 2 / 1 column .work-grid layout from
+   components/project-cards.css and responsive/overrides.css.
    ----------------------------------------------------------------------------- */
-.work-page-grid .work-grid {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 32px 24px;
-}
-
-/* Large Desktop Editorial Layout: 2 Feature Cards + 3 Gallery Cards */
-@media (min-width: 1024px) {
-  .work-page-grid .work-grid > .project-card:nth-child(1),
-  .work-page-grid .work-grid > .project-card:nth-child(2) {
-    grid-column: span 6;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(n + 3) {
-    grid-column: span 4;
-  }
-
-  /* Feature showcase cards metadata hierarchy */
-  .work-page-grid .work-grid > .project-card:nth-child(1) .project-meta,
-  .work-page-grid .work-grid > .project-card:nth-child(2) .project-meta {
-    padding: 18px 52px 18px 22px;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) .project-meta h3,
-  .work-page-grid .work-grid > .project-card:nth-child(2) .project-meta h3 {
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) .project-meta p,
-  .work-page-grid .work-grid > .project-card:nth-child(2) .project-meta p {
-    font-size: 13px;
-    margin-top: 4px;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) .concept-label,
-  .work-page-grid .work-grid > .project-card:nth-child(2) .concept-label {
-    bottom: 14px;
-    left: 14px;
-    padding: 6px 10px;
-    font-size: 9.5px;
-    letter-spacing: 0.16em;
-  }
-}
-
-/* Tablet Layout: Lead Card + 2x2 Grid (640px to 1023px) */
-@media (min-width: 640px) and (max-width: 1023px) {
-  .work-page-grid .work-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) {
-    grid-column: 1 / -1;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(n + 2) {
-    grid-column: span 1;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) .project-meta {
-    padding: 16px 52px 16px 20px;
-  }
-
-  .work-page-grid .work-grid > .project-card:nth-child(1) .project-meta h3 {
-    font-size: 18px;
-  }
-}
-
-/* Mobile Layout: Single Column (max-width: 639px) */
-@media (max-width: 639px) {
-  .work-page-grid .work-grid {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-
-  .work-page-grid .work-grid > .project-card {
-    grid-column: 1 / -1;
-  }
-}
 
 /* -----------------------------------------------------------------------------
    4. CARD ANATOMY & HOVER REFINEMENT (TASK 3)

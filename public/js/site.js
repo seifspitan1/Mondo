@@ -1,21 +1,7 @@
 
 import { escapeHtml } from './shared/dom.js';
 import { initNavigation } from './features/navigation/navigation.js';
-function initDirectWheel(options = {}) {
-  const spec = typeof window !== 'undefined'
-    ? '/js/features/navigation/lenis-scroll.js'
-    : './features/navigation/lenis-scroll.js';
-  return import(spec)
-    .then((m) => m.initLenis(options))
-    .catch((err) => {
-      console.warn('[MONDO] Failed to load Lenis controller:', err);
-      return () => {};
-    });
-}
-
-function initSmoothInertia(options = {}) {
-  return initDirectWheel(options);
-}
+import { initLenis } from './features/navigation/lenis-scroll.js';
 import { renderProjectCard } from './features/work/card.js';
 import { icons } from './shared/icons.js';
 import { track } from './shared/api.js';
@@ -27,6 +13,11 @@ import {
   isAllowedLocalPilotHost,
   GATE_1_ACTIVATION_LOCK
 } from './features/navigation/pilot-gate.js';
+
+export {
+  initDirectWheel,
+  initSmoothInertia
+} from './features/navigation/lenis-scroll.js';
 
 export function initHybridNavigationPilot(options = {}) {
   const win = options.window || (typeof window !== 'undefined' ? window : null);
@@ -66,14 +57,13 @@ export {
   initOfflinePreparation,
   isHybridPilotEnabled,
   DEFAULT_HYBRID_PILOT_ENABLED,
-  initDirectWheel,
-  initSmoothInertia
+  initLenis
 };
 
 if (typeof document !== 'undefined') {
   const bootstrap = () => {
     initNavigation();
-    initDirectWheel();
+    initLenis();
     initHybridNavigationPilot();
     initQuietMark();
     initOfflinePreparation();

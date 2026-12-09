@@ -1,5 +1,6 @@
 import { loadPublicContent } from '../../shared/api.js';
 import { renderFilteredProjectsGrid } from './filter.js';
+import { setupTrailerPreviews, cleanupTrailerPreviews } from './trailer-preview.js';
 
 /**
  * Pure formatter for total portfolio project count.
@@ -12,16 +13,13 @@ export function formatProjectCount(count) {
 }
 
 /**
- * Renders the work page grid and updates the count badge.
+ * Renders the work page grid.
  * @param {HTMLElement} grid - Grid container (#work-grid)
- * @param {HTMLElement|null} countEl - Count element (#project-count)
+ * @param {HTMLElement|null} _countEl - Retained for signature compatibility
  * @param {Array<object>} projects - All projects
  * @param {string} [filter='All'] - Active category filter
  */
-export function renderWorkGrid(grid, countEl, projects, filter = 'All') {
-  if (countEl) {
-    countEl.textContent = formatProjectCount(projects ? projects.length : 0);
-  }
+export function renderWorkGrid(grid, _countEl, projects, filter = 'All') {
   if (!grid) return;
   // In portfolio page, all filtered items are shown (no limit)
   renderFilteredProjectsGrid(grid, projects, filter, null);
@@ -91,12 +89,12 @@ export async function mountWork({
 
   let allProjects = [];
   const grid = root.getElementById ? root.getElementById('work-grid') : root.querySelector('#work-grid');
-  const countEl = root.getElementById ? root.getElementById('project-count') : root.querySelector('#project-count');
+  setupTrailerPreviews(grid);
 
   setupWorkFilters({
     root,
     onFilterChange: (filter) => {
-      renderWorkGrid(grid, countEl, allProjects, filter);
+      renderWorkGrid(grid, null, allProjects, filter);
     }
   });
 
@@ -106,9 +104,9 @@ export async function mountWork({
     if (currentOp !== activeWorkOp || (signal && signal.aborted)) {
       return; // Invalidate stale response
     }
-    if (data.projects && Array.isArray(data.projects)) {
+    if (data && data.projects && Array.isArray(data.projects)) {
       allProjects = data.projects;
-      renderWorkGrid(grid, countEl, allProjects, 'All');
+      renderWorkGrid(grid, null, allProjects, 'All');
     }
   } catch (err) {
     if (currentOp === activeWorkOp) {
@@ -127,6 +125,7 @@ export async function mountWork({
 export function unmountWork({ root = document } = {}) {
   // Invalidate in-flight async operations
   activeWorkOp++;
+  cleanupTrailerPreviews();
 
   const scopeEl = root.body || (root.getElementById ? root.getElementById('work-grid') : null);
   if (scopeEl && scopeEl.dataset) {

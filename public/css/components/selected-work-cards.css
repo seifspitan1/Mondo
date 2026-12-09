@@ -1,0 +1,105 @@
+/* =============================================================================
+   MONDO — PHASE 05-R8-R9 & R10 SELECTED WORK PROJECT CARDS REFINEMENT (LOCAL ONLY)
+   Softened Rounded Card Geometry, Lower Corner Mark Removal,
+   Refined Typography & Unified Single Navigation Cue
+   -----------------------------------------------------------------------------
+   SCOPE & REVERSIBILITY CONTRACT:
+   - Strictly scoped to Homepage "01 SELECTED WORK" project cards
+     (`.selected-work #selected-work-grid .project-card`).
+   - Zero edits to baseline `public/css/components/project-cards.css`,
+     `public/css/pages/home.css`, `public/css/components/mondo-surfaces.css`,
+     or any other section (Packages, Sculpted Totem, FAQ, Hero, Services,
+     Contact Ozai, Header, Footer, Admin, Work detail).
+   - Removing `@import './components/selected-work-cards.css';` from
+     `public/css/style.css` immediately restores the baseline.
+   ============================================================================= */
+
+.selected-work #selected-work-grid .project-card {
+  --selected-work-card-radius: 16px;
+  --selected-work-card-inner-radius: calc(var(--selected-work-card-radius) - 1px);
+  border-radius: var(--selected-work-card-radius);
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--color-surface);
+}
+
+/* Completely remove the lower-right decorative white corner mark on Selected Work cards */
+.selected-work #selected-work-grid .project-card::after {
+  content: none;
+  display: none;
+}
+
+/* Clip thumbnail/cover layer consistently along the upper rounded card corners */
+.selected-work #selected-work-grid .project-card .project-cover {
+  border-radius: var(--selected-work-card-inner-radius) var(--selected-work-card-inner-radius) 0 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Match lower rounded corners on the text/content footer with balanced, refined padding */
+.selected-work #selected-work-grid .project-card .project-meta {
+  border-radius: 0 0 var(--selected-work-card-inner-radius) var(--selected-work-card-inner-radius);
+  padding: 15px 18px 16px;
+  min-height: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0;
+}
+
+/* Ensure single navigation cue: completely suppress any lower-right duplicate arrow */
+.selected-work #selected-work-grid .project-card .project-meta > svg {
+  display: none !important;
+}
+
+/* Typography Refinement: Crisp, premium title with balanced weight and line-height */
+.selected-work #selected-work-grid .project-card .project-meta h3 {
+  font-family: var(--font-body);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+  margin: 0;
+  transition: color 0.18s ease-out;
+}
+
+.selected-work #selected-work-grid .project-card:hover .project-meta h3,
+.selected-work #selected-work-grid .project-card:focus-visible .project-meta h3 {
+  color: var(--color-ice);
+}
+
+/* Typography Refinement: Calmer, smaller, elegantly spaced category/meta line */
+.selected-work #selected-work-grid .project-card .project-meta p {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: #8E96A2;
+  margin: 4px 0 0 0;
+}
+
+/* Refined single action cue button */
+.selected-work #selected-work-grid .project-card .project-view {
+  border-radius: 8px;
+}
+
+@media (hover: none) {
+  .selected-work #selected-work-grid .project-card .project-view {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Narrow mobile (320px - 380px): proportionally tuned corner radius & padding */
+@media (max-width: 380px) {
+  .selected-work #selected-work-grid .project-card {
+    --selected-work-card-radius: 14px;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-meta {
+    padding: 13px 15px 14px;
+  }
+}
