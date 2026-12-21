@@ -93,6 +93,11 @@ export function resolveCleanMorphElements(root = typeof document !== 'undefined'
     resilienceWrap: queryById(root, 'lcm-resilience-wrap'),
     resilienceBtn: queryById(root, 'lcm-resilience-btn'),
     resilienceLabel: queryById(root, 'lcm-resilience-label'),
+    manualControlsWrap: queryById(root, 'lcm-manual-controls'),
+    manualPlayBtn: queryById(root, 'lcm-manual-play-btn'),
+    manualPlayIcon: queryById(root, 'lcm-manual-play-icon'),
+    manualPlayLabel: queryById(root, 'lcm-manual-play-label'),
+    manualStatusEl: queryById(root, 'lcm-manual-status'),
     revEls,
     lineEls
   };
@@ -125,14 +130,18 @@ export function createMorphAndVisibilityController({
     soundBtn,
     scrollCueBtn = null,
     resilienceWrap,
+    manualControlsWrap = null,
     revEls,
     lineEls
   } = elements;
 
+  let isReduced = Boolean(reducedMotion);
+  let manualSoundVisible = false;
+  let manualCornerDocked = false;
   let G = null;
   let lastLocalRect = { x: 0, y: 0, w: 1440, h: 900 };
-  let staticHeroMode = reducedMotion;
-  let coveringHeaderState = !reducedMotion;
+  let staticHeroMode = isReduced;
+  let coveringHeaderState = !isReduced;
   let lastVisibilityMetrics = {
     rect: null,
     visW: 0,
@@ -148,7 +157,7 @@ export function createMorphAndVisibilityController({
   let destroyed = false;
 
   function detectStaticHero() {
-    if (reducedMotion) return true;
+    if (isReduced) return true;
     const vw =
       (stickyEl && typeof stickyEl.getBoundingClientRect === 'function' && stickyEl.getBoundingClientRect().width) ||
       window.innerWidth ||
@@ -166,7 +175,7 @@ export function createMorphAndVisibilityController({
   }
 
   function progress() {
-    if (reducedMotion || staticHeroMode) return 1;
+    if (isReduced || staticHeroMode) return 1;
     const range = sceneEl.offsetHeight - stickyEl.offsetHeight;
     if (range <= 1) return 1;
     const top = sceneEl.getBoundingClientRect().top;
@@ -265,9 +274,11 @@ export function createMorphAndVisibilityController({
     const visW = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
     const visH = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
     const visibleAreaRatio = (visW * visH) / Math.max(1, rect.width * rect.height);
-    const onScreen = !reducedMotion && !document.hidden &&
+    const onScreen = !isReduced && !document.hidden &&
       visW >= VIS_MIN_PX && visH >= VIS_MIN_PX && visibleAreaRatio >= VIS_MIN_AREA_RATIO;
-    return { rect, visW, visH, visibleAreaRatio, onScreen };
+    const rawOnScreen = !document.hidden &&
+      visW >= VIS_MIN_PX && visH >= VIS_MIN_PX && visibleAreaRatio >= VIS_MIN_AREA_RATIO;
+    return { rect, visW, visH, visibleAreaRatio, onScreen, rawOnScreen };
   }
 
   function syncVisibility() {
@@ -374,9 +385,11 @@ export function createMorphAndVisibilityController({
       const sy = Math.max(C.y + 4, C.y + padTop);
       soundBtn.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
 
-      soundBtn.classList.toggle('is-hidden', reducedMotion);
-      soundBtn.tabIndex = reducedMotion ? -1 : 0;
-      soundBtn.setAttribute('aria-hidden', reducedMotion ? 'true' : 'false');
+      const hideSound = isReduced && !manualSoundVisible;
+      soundBtn.classList.toggle('is-hidden', hideSound);
+      soundBtn.classList.toggle('is-manual-visible', isReduced && manualSoundVisible);
+      soundBtn.tabIndex = hideSound ? -1 : 0;
+      soundBtn.setAttribute('aria-hidden', hideSound ? 'true' : 'false');
     }
 
     if (scrollCueBtn) {
@@ -393,6 +406,19 @@ export function createMorphAndVisibilityController({
       const rxCenter = C.x + C.w / 2;
       const ryBottom = C.y + C.h - (G.mobile639 ? 12 : 16);
       resilienceWrap.style.transform = `translate3d(${rxCenter.toFixed(1)}px, ${ryBottom.toFixed(1)}px, 0)`;
+    }
+
+    if (manualControlsWrap) {
+      const bottomPad = G.mobile639 ? 12 : 16;
+      if (manualCornerDocked) {
+        const leftPad = G.mobile639 ? 12 : 16;
+        manualControlsWrap.classList.add('is-corner-docked');
+        manualControlsWrap.style.transform = `translate3d(${(C.x + leftPad).toFixed(1)}px, ${(C.y + C.h - bottomPad).toFixed(1)}px, 0) translateY(-100%)`;
+      } else {
+        const centerX = C.x + C.w / 2;
+        manualControlsWrap.classList.remove('is-corner-docked');
+        manualControlsWrap.style.transform = `translate3d(${centerX.toFixed(1)}px, ${(C.y + C.h - bottomPad).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
     }
 
     syncVisibility();
@@ -504,6 +530,19 @@ export function createMorphAndVisibilityController({
     progress,
     scrollToProgress,
     syncVisibility,
+    setReducedMotion(nextReducedMotion) {
+      isReduced = Boolean(nextReducedMotion);
+      if (!isReduced) {
+        manualSoundVisible = false;
+        manualCornerDocked = false;
+      }
+      refresh();
+    },
+    setManualControlLayout({ soundVisible = false, cornerDocked = false } = {}) {
+      manualSoundVisible = Boolean(soundVisible);
+      manualCornerDocked = Boolean(cornerDocked);
+      if (!destroyed && G) updateMorphGeometry(progress());
+    },
     getVisibilityMetrics: () => lastVisibilityMetrics,
     getDisplayCeiling: () => computeDisplayCeiling().displayCeiling,
     isCoveringHeader: () => coveringHeaderState,

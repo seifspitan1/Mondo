@@ -464,10 +464,15 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     fallbackBtn,
     resilienceWrap,
     resilienceBtn,
-    resilienceLabel
+    resilienceLabel,
+    manualControlsWrap = null,
+    manualPlayBtn = null,
+    manualPlayIcon = null,
+    manualPlayLabel = null,
+    manualStatusEl = null
   } = elements;
 
-  const RM = isReducedMotion();
+  let RM = isReducedMotion();
   const docEl = root.documentElement || (typeof document !== 'undefined' ? document.documentElement : null);
   if (docEl && docEl.classList) {
     docEl.classList.toggle('is-reduced-motion', RM);
@@ -479,6 +484,20 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   } else {
     if (!videoEl.getAttribute('poster')) videoEl.poster = POSTER_FRAME0_URL;
   }
+
+  // P09-FIX-B: explicit manual playback state for reduced-motion mode (never persisted across visits)
+  const MANUAL_PLAY_SVG = '<polygon points="6,4 20,12 6,20" />';
+  const MANUAL_PAUSE_SVG = '<rect x="5" y="4" width="5" height="16" /><rect x="14" y="4" width="5" height="16" />';
+  const MANUAL_LOAD_WATCHDOG_MS = 12000;
+  let manualRmSession = false;
+  let manualRmState = 'IDLE'; // IDLE | LOADING | PLAYING | PAUSED | FAILED
+  let manualRmFailureReason = null;
+  let manualRmStatusMsg = '';
+  let manualRmOpSeq = 0;
+  let manualRmLoadWatchdog = 0;
+  let manualRmMutedPref = true; // always start muted in reduced-motion manual mode
+  let saveDataConfirmedForManual = false;
+  let rmMediaQuery = null;
 
   let destroyed = false;
   let bootInitiated = false;
@@ -1056,9 +1075,9 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     decoderCap = mcCap ? minTierId(decoderCap, mcCap) : decoderCap;
   }
 
-  async function selectInitialProfile() {
+  async function selectInitialProfile({ allowManualRm = false } = {}) {
     const hints = readNetworkHints();
-    if (RM) {
+    if (RM && !allowManualRm) {
       return { mode: 'inactive', profileId: null, reason: 'Reduced-motion hero poster mode' };
     }
 
@@ -1073,11 +1092,12 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       return { mode: 'poster_offline', profileId: null, reason: 'Offline at startup (navigator.onLine=false)' };
     }
 
-    if (hints.saveData) {
+    if (hints.saveData && !(allowManualRm && saveDataConfirmedForManual)) {
       return { mode: 'poster_savedata', profileId: null, reason: 'Save-Data enabled — poster-first (zero video downloads)' };
     }
 
     if (
+      !allowManualRm &&
       hints.available &&
       (hints.effectiveType === 'slow-2g' ||
         (hints.effectiveType === '2g' && (hints.downlink === null || hints.downlink <= 0.45)))
@@ -1115,6 +1135,8 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     }
 
     if (
+      (allowManualRm && hints.saveData && saveDataConfirmedForManual) ||
+      hints.effectiveType === 'slow-2g' ||
       hints.effectiveType === '2g' ||
       hints.effectiveType === '3g' ||
       (hints.downlink !== null && hints.downlink < 2.2) ||
@@ -3669,9 +3691,12 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     if (destroyed) return;
     if (RM) {
       clearDeepLinkDeferredGuard();
-      isFilmOnScreen = false;
-      if (!videoEl.paused) videoEl.pause();
-      playbackState = 'REDUCED_MOTION_PAUSED';
+      const rawVisible = Boolean(m && (typeof m.rawOnScreen === 'boolean' ? m.rawOnScreen : m.onScreen));
+      isFilmOnScreen = rawVisible;
+      // Never auto-start or auto-resume in reduced-motion mode; pause active manual playback when scrolled offscreen.
+      if (!rawVisible && manualRmSession && (manualRmState === 'PLAYING' || manualRmState === 'LOADING')) {
+        pauseManualRmPlayback({ statusMessage: 'Showreel paused offscreen — press Resume to continue.' });
+      }
       stopAdaptiveMonitoring();
       cancelRvfcSample();
       return;
@@ -3759,6 +3784,19 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   async function onSoundBtnClick() {
     if (destroyed) return;
+    if (RM) {
+      if (!manualRmSession || (manualRmState !== 'PLAYING' && manualRmState !== 'PAUSED')) return;
+      if (videoEl.muted) {
+        videoEl.muted = false;
+        videoEl.volume = BASE_SOUND_VOLUME;
+        manualRmMutedPref = false;
+      } else {
+        videoEl.muted = true;
+        manualRmMutedPref = true;
+      }
+      if (!destroyed) updateSoundButtonUi();
+      return;
+    }
     if (!selectedProfileId && (fallbackState === 'SAVE_DATA_POSTER' || fallbackState === 'LOW_BANDWIDTH_POSTER')) {
       savedSoundPref = 'on';
       saveSoundPreference('on');
@@ -3911,9 +3949,363 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     refreshSwitchProgressSample(now);
   }
 
+  function clearManualLoadWatchdog() {
+    if (manualRmLoadWatchdog) {
+      clearWinTimeout(manualRmLoadWatchdog);
+      manualRmLoadWatchdog = 0;
+    }
+  }
+
+  function restoreReducedMotionPoster() {
+    videoEl.poster = POSTER_REDUCED_MOTION_URL;
+    if (posterUnderlayEl) {
+      posterUnderlayEl.src = POSTER_REDUCED_MOTION_URL;
+      posterUnderlayEl.style.opacity = '1';
+    }
+    sceneEl.classList.add('is-poster-fallback');
+  }
+
+  function clearManualVideoSource() {
+    try {
+      videoEl.pause();
+      if (videoEl.hasAttribute('src')) {
+        videoEl.removeAttribute('src');
+        videoEl.load();
+      }
+    } catch { /* ignore */ }
+    hasDecodedFirstFrame = false;
+    selectedProfileId = null;
+    targetCandidateId = null;
+  }
+
+  function syncManualControlsUi() {
+    if (!manualControlsWrap) return;
+    const show = RM && !destroyed;
+    manualControlsWrap.hidden = !show;
+    manualControlsWrap.setAttribute('data-manual-playback-state', manualRmState);
+    if (!show) {
+      morphController.setManualControlLayout({ soundVisible: false, cornerDocked: false });
+      return;
+    }
+
+    const cornerDocked = manualRmState === 'PLAYING' || manualRmState === 'PAUSED';
+    const soundVisible = manualRmSession && (manualRmState === 'PLAYING' || manualRmState === 'PAUSED');
+    morphController.setManualControlLayout({ soundVisible, cornerDocked });
+
+    if (manualPlayBtn) {
+      let label = 'Play showreel';
+      let ariaLabel = 'Play showreel (starts muted)';
+      let iconMarkup = MANUAL_PLAY_SVG;
+      let busy = false;
+
+      if (manualRmState === 'LOADING') {
+        label = 'Loading…';
+        ariaLabel = 'Loading showreel';
+        busy = true;
+      } else if (manualRmState === 'PLAYING') {
+        label = 'Pause';
+        ariaLabel = 'Pause showreel';
+        iconMarkup = MANUAL_PAUSE_SVG;
+      } else if (manualRmState === 'PAUSED') {
+        label = 'Resume';
+        ariaLabel = 'Resume showreel';
+        iconMarkup = MANUAL_PLAY_SVG;
+      } else if (manualRmState === 'FAILED') {
+        if (manualRmFailureReason === 'SAVE_DATA') {
+          label = 'Play (2.7 MiB)';
+          ariaLabel = 'Data saver active — play lightweight showreel (about 2.7 MiB, starts muted)';
+        } else {
+          label = 'Retry showreel';
+          ariaLabel = manualRmStatusMsg ? `Retry showreel. ${manualRmStatusMsg}` : 'Retry showreel';
+        }
+      }
+
+      if (manualPlayLabel) manualPlayLabel.textContent = label;
+      if (manualPlayIcon) manualPlayIcon.innerHTML = iconMarkup;
+      manualPlayBtn.setAttribute('aria-label', ariaLabel);
+      manualPlayBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+      manualPlayBtn.setAttribute('aria-disabled', busy ? 'true' : 'false');
+    }
+
+    if (manualStatusEl) {
+      const showVisibleMsg = manualRmState === 'FAILED' && Boolean(manualRmStatusMsg);
+      manualStatusEl.textContent = manualRmStatusMsg;
+      manualStatusEl.classList.toggle('is-sr-only', !showVisibleMsg);
+    }
+    updateSoundButtonUi();
+  }
+
+  function failManualRmPlayback(reason, message, { clearSource = true } = {}) {
+    manualRmOpSeq += 1;
+    clearManualLoadWatchdog();
+    if (clearSource) clearManualVideoSource();
+    else {
+      try { videoEl.pause(); } catch { /* ignore */ }
+    }
+    restoreReducedMotionPoster();
+    manualRmSession = false;
+    manualRmState = 'FAILED';
+    manualRmFailureReason = reason;
+    manualRmStatusMsg = message;
+    playbackState = 'REDUCED_MOTION_PAUSED';
+    syncManualControlsUi();
+  }
+
+  function pauseManualRmPlayback({ statusMessage = 'Showreel paused' } = {}) {
+    manualRmOpSeq += 1;
+    clearManualLoadWatchdog();
+    if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+      lastPreservedTimestamp = videoEl.currentTime;
+    }
+    try { videoEl.pause(); } catch { /* ignore */ }
+    manualRmState = 'PAUSED';
+    manualRmFailureReason = null;
+    manualRmStatusMsg = statusMessage;
+    playbackState = 'REDUCED_MOTION_PAUSED';
+    syncManualControlsUi();
+  }
+
+  async function startManualRmPlayback() {
+    if (destroyed || !RM) return false;
+    if (manualRmState === 'LOADING') return false;
+
+    if (manualRmState === 'FAILED' && manualRmFailureReason === 'SAVE_DATA') {
+      saveDataConfirmedForManual = true;
+    }
+
+    const opSeq = ++manualRmOpSeq;
+    clearManualLoadWatchdog();
+    stopAdaptiveMonitoring();
+    cancelRvfcSample();
+    cancelPendingOutageCheck('Manual RM playback');
+    cancelPendingRecoveryProbe('Manual RM playback');
+    cancelPendingCapacityProbe('Manual RM playback');
+    cancelActiveQualitySwitch('Manual RM playback');
+
+    manualRmSession = true;
+    manualRmState = 'LOADING';
+    manualRmFailureReason = null;
+    manualRmStatusMsg = 'Loading showreel';
+    manualRmMutedPref = true;
+    sceneEl.classList.remove('is-poster-fallback');
+    syncManualControlsUi();
+
+    const decision = await selectInitialProfile({ allowManualRm: true });
+    if (destroyed || !RM || opSeq !== manualRmOpSeq) return false;
+
+    if (decision.mode === 'poster_offline') {
+      failManualRmPlayback('OFFLINE', 'Offline — connect to play showreel.');
+      return false;
+    }
+    if (decision.mode === 'poster_savedata') {
+      failManualRmPlayback('SAVE_DATA', 'Data saver is on — streaming uses ~2.7 MiB.');
+      return false;
+    }
+    if (decision.mode === 'poster_unsupported' || !decision.profileId) {
+      failManualRmPlayback('UNSUPPORTED', 'Video playback is unavailable in this browser.');
+      return false;
+    }
+
+    const prof = QUALITY_PROFILES[decision.profileId];
+    if (!prof) {
+      failManualRmPlayback('ERROR', 'Showreel unavailable. Please retry.');
+      return false;
+    }
+
+    selectedProfileId = prof.id;
+    targetCandidateId = prof.id;
+    hasDecodedFirstFrame = false;
+    lastPreservedTimestamp = 0;
+
+    manualRmLoadWatchdog = window.setTimeout(() => {
+      manualRmLoadWatchdog = 0;
+      if (destroyed || !RM || opSeq !== manualRmOpSeq || manualRmState !== 'LOADING') return;
+      failManualRmPlayback('TIMEOUT', 'Showreel timed out — tap retry to try again.');
+    }, MANUAL_LOAD_WATCHDOG_MS);
+
+    try {
+      videoEl.muted = true;
+      videoEl.loop = true;
+      videoEl.preload = 'auto';
+      videoEl.src = prof.src;
+      videoEl.load();
+    } catch {
+      if (destroyed || !RM || opSeq !== manualRmOpSeq) return false;
+      failManualRmPlayback('ERROR', 'Could not start showreel. Please retry.');
+      return false;
+    }
+
+    try {
+      const p = videoEl.play();
+      if (p && typeof p.then === 'function') {
+        await p;
+      }
+    } catch (err) {
+      if (destroyed || !RM || opSeq !== manualRmOpSeq) return false;
+      const errName = err && err.name ? err.name : 'PlayError';
+      failManualRmPlayback(
+        errName === 'NotAllowedError' ? 'NOT_ALLOWED' : 'PLAY_REJECTED',
+        errName === 'NotAllowedError'
+          ? 'Playback was blocked by the browser — tap retry.'
+          : 'Could not play showreel. Please retry.'
+      );
+      return false;
+    }
+
+    if (destroyed || !RM || opSeq !== manualRmOpSeq) {
+      try { videoEl.pause(); } catch { /* ignore */ }
+      return false;
+    }
+
+    clearManualLoadWatchdog();
+    if (document.hidden) {
+      pauseManualRmPlayback({ statusMessage: 'Paused while tab was hidden — press Resume.' });
+      return false;
+    }
+    manualRmState = 'PLAYING';
+    manualRmFailureReason = null;
+    manualRmStatusMsg = 'Showreel playing (muted)';
+    playbackState = 'ACTIVE';
+    if (posterUnderlayEl) posterUnderlayEl.style.opacity = '0';
+    hasDecodedFirstFrame = true;
+    syncManualControlsUi();
+    return true;
+  }
+
+  async function resumeManualRmPlayback() {
+    if (destroyed || !RM) return false;
+    const prof = selectedProfileId ? QUALITY_PROFILES[selectedProfileId] : null;
+    if (!prof || videoEl.error || !doesVideoMatchProfileSource(prof)) {
+      return startManualRmPlayback();
+    }
+    if (navigator.onLine === false) {
+      failManualRmPlayback('OFFLINE', 'Offline — connect to resume showreel.', { clearSource: false });
+      return false;
+    }
+
+    const opSeq = ++manualRmOpSeq;
+    manualRmSession = true;
+    manualRmState = 'LOADING';
+    manualRmFailureReason = null;
+    manualRmStatusMsg = 'Resuming showreel';
+    sceneEl.classList.remove('is-poster-fallback');
+    syncManualControlsUi();
+
+    try {
+      videoEl.muted = Boolean(manualRmMutedPref);
+      if (lastPreservedTimestamp > 0.05 && Number.isFinite(videoEl.duration) && Math.abs((videoEl.currentTime || 0) - lastPreservedTimestamp) > 0.25) {
+        seekVideoSafely(clamp(lastPreservedTimestamp, 0, Math.max(0, videoEl.duration - 0.1)));
+      }
+      const p = videoEl.play();
+      if (p && typeof p.then === 'function') {
+        await p;
+      }
+    } catch (err) {
+      if (destroyed || !RM || opSeq !== manualRmOpSeq) return false;
+      const errName = err && err.name ? err.name : 'PlayError';
+      failManualRmPlayback(
+        errName === 'NotAllowedError' ? 'NOT_ALLOWED' : 'PLAY_REJECTED',
+        'Could not resume showreel — tap retry.',
+        { clearSource: false }
+      );
+      return false;
+    }
+
+    if (destroyed || !RM || opSeq !== manualRmOpSeq) {
+      try { videoEl.pause(); } catch { /* ignore */ }
+      return false;
+    }
+    manualRmState = 'PLAYING';
+    manualRmFailureReason = null;
+    manualRmStatusMsg = manualRmMutedPref ? 'Showreel playing (muted)' : 'Showreel playing';
+    playbackState = 'ACTIVE';
+    if (posterUnderlayEl) posterUnderlayEl.style.opacity = '0';
+    syncManualControlsUi();
+    return true;
+  }
+
+  function onManualPlayBtnClick() {
+    if (destroyed || !RM) return false;
+    if (manualRmState === 'LOADING') return false;
+    if (manualRmState === 'PLAYING') {
+      pauseManualRmPlayback();
+      return true;
+    }
+    if (manualRmState === 'PAUSED') {
+      return resumeManualRmPlayback();
+    }
+    return startManualRmPlayback();
+  }
+
+  function onReducedMotionPreferenceChange(event) {
+    if (destroyed) return;
+    const nextRm = Boolean(event ? event.matches : isReducedMotion());
+    if (nextRm === RM) return;
+
+    RM = nextRm;
+    if (docEl && docEl.classList) {
+      docEl.classList.toggle('is-reduced-motion', RM);
+    }
+
+    if (RM) {
+      // Stop all automatic motion & network activity immediately and return to static poster
+      manualRmOpSeq += 1;
+      clearManualLoadWatchdog();
+      cancelPendingRecovery('Reduced motion enabled');
+      cancelActiveQualitySwitch('Reduced motion enabled');
+      cancelPendingOutageCheck('Reduced motion enabled');
+      cancelPendingRecoveryProbe('Reduced motion enabled');
+      cancelPendingCapacityProbe('Reduced motion enabled');
+      clearWatchdogs();
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
+      clearSwitchBridgeFrame();
+      clearManualVideoSource();
+      restoreReducedMotionPoster();
+      manualRmSession = false;
+      manualRmState = 'IDLE';
+      manualRmFailureReason = null;
+      manualRmStatusMsg = '';
+      manualRmMutedPref = true;
+      saveDataConfirmedForManual = false;
+      userPosterPreference = false;
+      playbackState = 'REDUCED_MOTION_PAUSED';
+      if (fallbackWrap) fallbackWrap.hidden = true;
+      if (resilienceWrap) resilienceWrap.hidden = true;
+      morphController.setReducedMotion(true);
+      syncManualControlsUi();
+    } else {
+      // Respect explicit manual pause if user had paused the showreel; otherwise restore normal mode cleanly
+      const wasManuallyPaused = manualRmState === 'PAUSED' && manualRmSession;
+      manualRmOpSeq += 1;
+      clearManualLoadWatchdog();
+      manualRmSession = false;
+      manualRmFailureReason = null;
+      manualRmStatusMsg = '';
+      manualRmState = wasManuallyPaused ? 'PAUSED' : 'IDLE';
+      sceneEl.classList.remove('is-poster-fallback');
+      if (!hasDecodedFirstFrame) {
+        videoEl.poster = POSTER_FRAME0_URL;
+        if (posterUnderlayEl) {
+          posterUnderlayEl.src = POSTER_FRAME0_URL;
+          posterUnderlayEl.style.opacity = '1';
+        }
+      }
+      morphController.setReducedMotion(false);
+      syncManualControlsUi();
+      if (!wasManuallyPaused && !hasDecodedFirstFrame && !selectedProfileId) {
+        bootInitiated = false;
+        maybeBootAdaptiveExperience();
+      }
+    }
+  }
+
   /** Permit loadeddata first-frame fade only when no fallback poster or stall/pause gate holds the poster. */
   function canDismissPosterOnLoadedData() {
-    if (destroyed || RM || userPosterPreference || videoEl.error) return false;
+    if (destroyed || userPosterPreference || videoEl.error) return false;
+    if (RM) {
+      return manualRmSession && (manualRmState === 'LOADING' || manualRmState === 'PLAYING') && !document.hidden;
+    }
     if (!isPlaybackVisibilityAllowed()) return false;
     if (fallbackState !== 'NONE' || recoveryTimedOutAwaitingRetry) return false;
     if (isSwitchingQuality || videoEl.seeking) return false;
@@ -3935,7 +4327,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   /** Permit native playing to dismiss an active fallback poster only for a currently playing recovery transaction. */
   function canPlayingTransitionToActive() {
-    if (destroyed || RM || videoEl.paused || videoEl.error || userPosterPreference) return false;
+    if (destroyed || videoEl.paused || videoEl.error || userPosterPreference) return false;
+    if (RM) {
+      return manualRmSession && (manualRmState === 'LOADING' || manualRmState === 'PLAYING') && !document.hidden;
+    }
     if (!isPlaybackVisibilityAllowed()) return false;
     if (fallbackState !== 'NONE') {
       return Boolean(
@@ -3966,6 +4361,24 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function onVideoPlaying() {
     if (destroyed) return;
+    if (RM) {
+      if (!manualRmSession || (manualRmState !== 'LOADING' && manualRmState !== 'PLAYING') || document.hidden) {
+        try { if (!videoEl.paused) videoEl.pause(); } catch { /* ignore */ }
+        playbackState = 'REDUCED_MOTION_PAUSED';
+        updateSoundButtonUi();
+        return;
+      }
+      clearManualLoadWatchdog();
+      manualRmState = 'PLAYING';
+      manualRmFailureReason = null;
+      manualRmStatusMsg = manualRmMutedPref ? 'Showreel playing (muted)' : 'Showreel playing';
+      playbackState = 'ACTIVE';
+      hasDecodedFirstFrame = true;
+      if (posterUnderlayEl) posterUnderlayEl.style.opacity = '0';
+      sceneEl.classList.remove('is-poster-fallback');
+      syncManualControlsUi();
+      return;
+    }
     if (!canPlayingTransitionToActive()) {
       try { if (!videoEl.paused) videoEl.pause(); } catch { /* ignore */ }
       if (RM) playbackState = 'REDUCED_MOTION_PAUSED';
@@ -4158,6 +4571,17 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function onVideoError() {
     if (destroyed) return;
+    if (RM) {
+      if (manualRmSession || manualRmState === 'LOADING' || manualRmState === 'PLAYING') {
+        failManualRmPlayback(
+          navigator.onLine === false ? 'OFFLINE' : 'NETWORK_ERROR',
+          navigator.onLine === false
+            ? 'Offline — connect and retry.'
+            : 'Could not load showreel — check connection and retry.'
+        );
+      }
+      return;
+    }
     clearWatchdogs();
     cancelPendingRecovery('Video element error');
     if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
@@ -4220,7 +4644,14 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   function onVideoEnded() {
-    if (!destroyed && !RM && isFilmOnScreen && !document.hidden && fallbackState === 'NONE') {
+    if (destroyed || fallbackState !== 'NONE') return;
+    if (RM) {
+      if (manualRmSession && manualRmState === 'PLAYING' && !document.hidden) {
+        videoEl.play().catch(() => {});
+      }
+      return;
+    }
+    if (isFilmOnScreen && !document.hidden) {
       videoEl.play().catch(() => {});
     }
   }
@@ -4277,6 +4708,12 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function onOffline() {
     if (destroyed) return;
+    if (RM) {
+      if (manualRmSession && (manualRmState === 'LOADING' || manualRmState === 'PLAYING')) {
+        failManualRmPlayback('OFFLINE', 'Offline — connect and retry.');
+      }
+      return;
+    }
     updateRecoveryHealthProgress(performance.now());
     upgradeStableCount = 0;
     posterRecoverStableCount = 0;
@@ -4355,7 +4792,14 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   function onVisibilityChange() {
-    if (destroyed || RM) return;
+    if (destroyed) return;
+    if (RM) {
+      if (document.hidden && manualRmSession && (manualRmState === 'PLAYING' || manualRmState === 'LOADING')) {
+        pauseManualRmPlayback({ statusMessage: 'Paused while tab was hidden — press Resume.' });
+      }
+      morphController.syncVisibility();
+      return;
+    }
     if (document.hidden) {
       updateRecoveryHealthProgress(performance.now());
       upgradeStableCount = 0;
@@ -4419,6 +4863,16 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function onVideoPause() {
     if (destroyed) return;
+    if (RM && manualRmSession && manualRmState === 'PLAYING') {
+      if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+        lastPreservedTimestamp = videoEl.currentTime;
+      }
+      manualRmState = 'PAUSED';
+      manualRmStatusMsg = 'Showreel paused';
+      playbackState = 'REDUCED_MOTION_PAUSED';
+      syncManualControlsUi();
+      return;
+    }
     cancelRvfcSample();
     updateSoundButtonUi();
   }
@@ -4426,6 +4880,18 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   soundBtn?.addEventListener('click', onSoundBtnClick);
   fallbackBtn?.addEventListener('click', onFallbackBtnClick);
   resilienceBtn?.addEventListener('click', onResilienceBtnClick);
+  manualPlayBtn?.addEventListener('click', onManualPlayBtnClick);
+
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      rmMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (rmMediaQuery && typeof rmMediaQuery.addEventListener === 'function') {
+        rmMediaQuery.addEventListener('change', onReducedMotionPreferenceChange);
+      } else if (rmMediaQuery && typeof rmMediaQuery.addListener === 'function') {
+        rmMediaQuery.addListener(onReducedMotionPreferenceChange);
+      }
+    }
+  } catch { /* ignore */ }
 
   videoEl.addEventListener('progress', onVideoProgress);
   videoEl.addEventListener('loadeddata', onVideoLoadedData);
@@ -4463,6 +4929,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   document.addEventListener('visibilitychange', onVisibilityChange);
 
   updateSoundButtonUi();
+  syncManualControlsUi();
 
   // Decision D1 — Option A: defer adaptive video boot while #mondo-intro is active
   const introEl = root.getElementById ? root.getElementById('mondo-intro') : document.getElementById('mondo-intro');
@@ -4548,6 +5015,11 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     getState() {
       return {
         destroyed,
+        reducedMotion: RM,
+        manualPlaybackState: manualRmState,
+        manualPlaybackActive: RM && manualRmSession,
+        manualPlaybackStatus: manualRmStatusMsg,
+        manualFailureReason: manualRmFailureReason,
         playbackState,
         fallbackState,
         healthState,
@@ -4580,6 +5052,8 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      manualRmOpSeq += 1;
+      clearManualLoadWatchdog();
       cancelPendingRecovery('Runtime unmounted');
       cancelActiveQualitySwitch('Runtime unmounted');
       if (introObserver) {
@@ -4596,6 +5070,15 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       soundBtn?.removeEventListener('click', onSoundBtnClick);
       fallbackBtn?.removeEventListener('click', onFallbackBtnClick);
       resilienceBtn?.removeEventListener('click', onResilienceBtnClick);
+      manualPlayBtn?.removeEventListener('click', onManualPlayBtnClick);
+      try {
+        if (rmMediaQuery && typeof rmMediaQuery.removeEventListener === 'function') {
+          rmMediaQuery.removeEventListener('change', onReducedMotionPreferenceChange);
+        } else if (rmMediaQuery && typeof rmMediaQuery.removeListener === 'function') {
+          rmMediaQuery.removeListener(onReducedMotionPreferenceChange);
+        }
+      } catch { /* ignore */ }
+      rmMediaQuery = null;
 
       videoEl.removeEventListener('progress', onVideoProgress);
       videoEl.removeEventListener('loadeddata', onVideoLoadedData);

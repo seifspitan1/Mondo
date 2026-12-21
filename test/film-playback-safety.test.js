@@ -402,6 +402,16 @@ function setupFilmEnv({
   resilienceWrap.hidden = true;
   const resilienceBtn = reg(createMockElement('button', 'lcm-resilience-btn'));
   const resilienceLabel = reg(createMockElement('span', 'lcm-resilience-label'));
+  const manualControlsWrap = reg(createMockElement('div', 'lcm-manual-controls'));
+  manualControlsWrap.hidden = true;
+  const manualPlayBtn = reg(createMockElement('button', 'lcm-manual-play-btn'));
+  const manualPlayIcon = reg(createMockElement('svg', 'lcm-manual-play-icon'));
+  const manualPlayLabel = reg(createMockElement('span', 'lcm-manual-play-label'));
+  const manualStatusEl = reg(createMockElement('p', 'lcm-manual-status'));
+  manualControlsWrap.appendChild(manualStatusEl);
+  manualControlsWrap.appendChild(manualPlayBtn);
+  manualPlayBtn.appendChild(manualPlayIcon);
+  manualPlayBtn.appendChild(manualPlayLabel);
 
   clipEl.appendChild(posterUnderlayEl);
   clipEl.appendChild(videoEl);
@@ -416,6 +426,7 @@ function setupFilmEnv({
   stickyEl.appendChild(soundBtn);
   stickyEl.appendChild(fallbackWrap);
   stickyEl.appendChild(resilienceWrap);
+  stickyEl.appendChild(manualControlsWrap);
   fallbackWrap.appendChild(fallbackBtn);
   resilienceWrap.appendChild(resilienceBtn);
   resilienceBtn.appendChild(resilienceLabel);
@@ -425,6 +436,7 @@ function setupFilmEnv({
 
   let _hidden = Boolean(hidden);
   let _onLine = Boolean(onLine);
+  let _reducedMotion = Boolean(reducedMotion);
   let nextTimerId = 1;
   const timers = new Map();
   const winEvents = createEventTargetMixin();
@@ -440,7 +452,7 @@ function setupFilmEnv({
     location: { href: 'https://mondo.local/', origin: 'https://mondo.local', hash: '' },
     matchMedia(q) {
       return {
-        matches: String(q).includes('prefers-reduced-motion') ? Boolean(reducedMotion) : false,
+        get matches() { return String(q).includes('prefers-reduced-motion') ? _reducedMotion : false; },
         media: q,
         addEventListener: mqEvents.addEventListener.bind(mqEvents),
         removeEventListener: mqEvents.removeEventListener.bind(mqEvents)
@@ -542,7 +554,12 @@ function setupFilmEnv({
     sessionStorage: sessionStore,
     elements: {
       videoEl, sceneEl, stickyEl, soundBtn,
-      fallbackWrap, fallbackBtn, resilienceWrap, resilienceBtn, resilienceLabel, posterUnderlayEl
+      fallbackWrap, fallbackBtn, resilienceWrap, resilienceBtn, resilienceLabel, posterUnderlayEl,
+      manualControlsWrap, manualPlayBtn, manualPlayIcon, manualPlayLabel, manualStatusEl
+    },
+    setReducedMotion(val) {
+      _reducedMotion = Boolean(val);
+      mqEvents.dispatchEvent({ type: 'change', matches: _reducedMotion });
     },
     advanceTime(ms) { clockMs += ms; },
     getRecProbeCalls() { return fetchCalls.filter((c) => c.url.includes('cmfl_probe=')); },
@@ -1228,5 +1245,205 @@ describe('MONDO Batch 03-D — Playback Safety & Async Consistency (D-03 & R12)'
     assert.equal(videoEl._metrics.loadCalls, 0);
     assert.equal(env.getRecProbeCalls().length, probesAtCap);
     assert.equal(runtime.getState().fallbackState, 'STALLED_POSTER');
+  });
+
+  // P09-FIX-B: Reduced-Motion Manual Video Playback Contract
+  it('RM-01: starts IDLE with zero media requests, static poster, and manual control visible', async () => {
+    const { env, runtime } = mountWithEnv({
+      reducedMotion: true,
+      connection: { effectiveType: '3g', downlink: 1.35, rtt: 150, saveData: false }
+    });
+    await flushMicrotasks(8);
+    const st = runtime.getState();
+    assert.equal(st.reducedMotion, true);
+    assert.equal(st.manualPlaybackState, 'IDLE');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, 0);
+    assert.equal(env.elements.videoEl._metrics.playCalls, 0);
+    assert.equal(env.elements.videoEl.hasAttribute('src'), false);
+    assert.equal(env.elements.manualControlsWrap.hidden, false);
+    assert.equal(env.elements.manualPlayLabel.textContent, 'Play showreel');
+    assert.equal(env.elements.soundBtn.classList.contains('is-hidden'), true);
+    assert.equal(env.getRecProbeCalls().length, 0);
+  });
+
+  it('RM-02: explicit activation transitions IDLE -> LOADING -> PLAYING muted and ignores rapid duplicate clicks', async () => {
+    const deferredPlay = createDeferred();
+    const { env, runtime } = mountWithEnv({
+      reducedMotion: true,
+      connection: { effectiveType: '4g', downlink: 10, rtt: 30, saveData: false }
+    });
+    env.elements.videoEl.play = () => {
+      env.elements.videoEl._metrics.playCalls += 1;
+      env.elements.videoEl.paused = false;
+      return deferredPlay.promise;
+    };
+    await flushMicrotasks(6);
+
+    const p1 = env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(6);
+    assert.equal(runtime.getState().manualPlaybackState, 'LOADING');
+    assert.equal(env.elements.manualPlayBtn.getAttribute('aria-busy'), 'true');
+    assert.equal(env.elements.manualPlayBtn.getAttribute('aria-disabled'), 'true');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, 1);
+
+    // Rapid duplicate click while LOADING must be ignored (no duplicate download/play)
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(4);
+    assert.equal(env.elements.videoEl._metrics.loadCalls, 1);
+    assert.equal(env.elements.videoEl._metrics.playCalls, 1);
+
+    deferredPlay.resolve();
+    await flushMicrotasks(8);
+    void p1;
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+    assert.equal(env.elements.videoEl.muted, true);
+    assert.equal(env.elements.manualPlayLabel.textContent, 'Pause');
+    assert.equal(env.elements.soundBtn.classList.contains('is-manual-visible'), true);
+    assert.equal(env.localStorage.getItem(SOUND_PREF_KEY), null);
+    assert.equal(env.sessionStorage.getItem(SOUND_PREF_KEY), null);
+    assert.equal(env.getRecProbeCalls().length, 0);
+  });
+
+  it('RM-03: 3G connection (1.35 Mbps) selects LIGHT_30 on manual activation with zero probes', async () => {
+    const { env, runtime } = mountWithEnv({
+      reducedMotion: true,
+      connection: { effectiveType: '3g', downlink: 1.35, rtt: 150, saveData: false }
+    });
+    await flushMicrotasks(6);
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(12);
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+    assert.equal(runtime.getState().selectedProfileId, 'light_30');
+    assert.equal(env.elements.videoEl.src, QUALITY_PROFILES.light_30.src);
+    assert.equal(env.getRecProbeCalls().length, 0);
+  });
+
+  it('RM-04: Save-Data warns on first click with zero downloads and streams LIGHT_30 on explicit second click', async () => {
+    const { env, runtime } = mountWithEnv({
+      reducedMotion: true,
+      connection: { effectiveType: '4g', downlink: 10, rtt: 30, saveData: true }
+    });
+    await flushMicrotasks(6);
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(8);
+    assert.equal(runtime.getState().manualPlaybackState, 'FAILED');
+    assert.equal(runtime.getState().manualFailureReason, 'SAVE_DATA');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, 0);
+    assert.equal(env.elements.manualPlayLabel.textContent, 'Play (2.7 MiB)');
+
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(12);
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+    assert.equal(runtime.getState().selectedProfileId, 'light_30');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, 1);
+  });
+
+  it('RM-05: PAUSE resists visibility/online callbacks and RESUME does not reload source', async () => {
+    const { env, runtime } = mountWithEnv({ reducedMotion: true });
+    await flushMicrotasks(6);
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(12);
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+
+    env.elements.videoEl.currentTime = 4.2;
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(4);
+    assert.equal(runtime.getState().manualPlaybackState, 'PAUSED');
+    assert.equal(env.elements.manualPlayLabel.textContent, 'Resume');
+    assert.equal(env.elements.videoEl.paused, true);
+
+    env.setHidden(true);
+    env.document.dispatchEvent('visibilitychange');
+    env.setHidden(false);
+    env.document.dispatchEvent('visibilitychange');
+    env.window.dispatchEvent('online');
+    await flushMicrotasks(6);
+    assert.equal(runtime.getState().manualPlaybackState, 'PAUSED');
+    assert.equal(env.elements.videoEl.paused, true);
+
+    const loadsBeforeResume = env.elements.videoEl._metrics.loadCalls;
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(8);
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, loadsBeforeResume);
+  });
+
+  it('RM-06: play rejection, offline, and media error transition to FAILED with poster restored and explicit retry', async () => {
+    const { env, runtime } = mountWithEnv({ reducedMotion: true });
+    await flushMicrotasks(6);
+
+    // NotAllowedError rejection
+    const origPlay = env.elements.videoEl.play;
+    env.elements.videoEl.play = async () => {
+      const err = new Error('Blocked');
+      err.name = 'NotAllowedError';
+      throw err;
+    };
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(10);
+    assert.equal(runtime.getState().manualPlaybackState, 'FAILED');
+    assert.equal(runtime.getState().manualFailureReason, 'NOT_ALLOWED');
+    assert.equal(env.elements.manualPlayLabel.textContent, 'Retry showreel');
+    assert.equal(env.elements.posterUnderlayEl.style.opacity, '1');
+
+    // Retry succeeds
+    env.elements.videoEl.play = origPlay;
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(12);
+    assert.equal(runtime.getState().manualPlaybackState, 'PLAYING');
+
+    // Media error restores poster and clears source
+    env.elements.videoEl.dispatchEvent('error');
+    await flushMicrotasks(4);
+    assert.equal(runtime.getState().manualPlaybackState, 'FAILED');
+    assert.equal(env.elements.videoEl.hasAttribute('src'), false);
+    assert.equal(env.elements.posterUnderlayEl.style.opacity, '1');
+
+    // Offline click refuses video load
+    env.setOnline(false);
+    const loadsBeforeOffline = env.elements.videoEl._metrics.loadCalls;
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(8);
+    assert.equal(runtime.getState().manualFailureReason, 'OFFLINE');
+    assert.equal(env.elements.videoEl._metrics.loadCalls, loadsBeforeOffline);
+  });
+
+  it('RM-07: live prefers-reduced-motion switch stops automatic motion and clears source', async () => {
+    const { env, runtime } = mountWithEnv({ reducedMotion: false });
+    await flushMicrotasks(12);
+    env.elements.videoEl.dispatchEvent('playing');
+    await flushMicrotasks(4);
+    assert.equal(runtime.getState().playbackState, 'ACTIVE');
+
+    env.setReducedMotion(true);
+    await flushMicrotasks(6);
+    assert.equal(runtime.getState().reducedMotion, true);
+    assert.equal(runtime.getState().manualPlaybackState, 'IDLE');
+    assert.equal(env.elements.videoEl.hasAttribute('src'), false);
+    assert.equal(env.elements.videoEl.paused, true);
+    assert.equal(env.elements.manualControlsWrap.hidden, false);
+    assert.equal(env.elements.soundBtn.classList.contains('is-hidden'), true);
+  });
+
+  it('RM-08: destroy() during LOADING cancels cleanly and ignores stale play resolution', async () => {
+    const deferredPlay = createDeferred();
+    const { env, runtime } = mountWithEnv({ reducedMotion: true });
+    env.elements.videoEl.play = () => {
+      env.elements.videoEl._metrics.playCalls += 1;
+      env.elements.videoEl.paused = false;
+      return deferredPlay.promise;
+    };
+    await flushMicrotasks(6);
+
+    env.elements.manualPlayBtn.dispatchEvent({ type: 'click' });
+    await flushMicrotasks(6);
+    assert.equal(runtime.getState().manualPlaybackState, 'LOADING');
+
+    runtime.destroy();
+    deferredPlay.resolve();
+    await flushMicrotasks(8);
+    assert.equal(runtime.getState().destroyed, true);
+    assert.equal(env.elements.videoEl.paused, true);
+    assert.equal(env.elements.videoEl.hasAttribute('src'), false);
   });
 });
