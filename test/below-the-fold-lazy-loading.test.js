@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderProjectCard } from '../public/js/features/work/card.js';
 import { renderFilteredProjectsGrid } from '../public/js/features/work/filter.js';
-import { defaultProjects } from '../public/js/shared/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { DEFAULT_HYBRID_PILOT_ENABLED } from '../public/js/features/navigation/coordinator-binding.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -18,8 +18,8 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
   describe('1. Critical Above-the-Fold Image Protection', () => {
     it('Homepage hero contains no project showcase thumbnails or .hero-art stack', () => {
       const homeHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-      const heroMatch = homeHtml.match(/<section class="hero">([\s\S]*?)<\/section>/);
-      assert.ok(heroMatch, 'Must find .hero container');
+      const heroMatch = homeHtml.match(/<section class="(?:hero|lcm-scene[^"]*)"[^>]*>([\s\S]*?)<\/section>/);
+      assert.ok(heroMatch, 'Must find homepage hero section container');
       const heroHtml = heroMatch[1];
       assert.equal(heroHtml.includes('hero-art'), false, 'Hero must not contain .hero-art container');
       assert.equal(heroHtml.includes('hero-frame'), false, 'Hero must not contain .hero-frame elements');
@@ -51,7 +51,6 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
         'index.html',
         'work/index.html',
         'work/project.html',
-        'start/index.html',
         'privacy/index.html'
       ];
       for (const entry of entrypoints) {
@@ -70,31 +69,34 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
   });
 
   describe('2. Below-the-Fold Lazy Loading Application', () => {
-    it('Homepage #selected-work-grid cards declare loading="lazy"', () => {
+    it('Homepage #selected-work-grid shell is DB-only and dynamic cards declare loading="lazy"', () => {
       const homeHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-      const gridMatch = homeHtml.match(/<div class="work-grid" id="selected-work-grid">([\s\S]*?)<\/div>\s*<\/section>/);
+      const gridMatch = homeHtml.match(/<div class="work-grid" id="selected-work-grid"[^>]*>([\s\S]*?)<\/div>\s*<\/section>/);
       assert.ok(gridMatch, 'Must find #selected-work-grid');
-      const cardImgs = gridMatch[1].match(/<img[^>]+>/g) || [];
-      assert.equal(cardImgs.length, 3, 'Must have 3 cards in #selected-work-grid');
-      for (const tag of cardImgs) {
-        assert.ok(tag.includes('loading="lazy"'), `Card in #selected-work-grid must be loading="lazy": ${tag}`);
+      const staticCardImgs = gridMatch[1].match(/<img[^>]+>/g) || [];
+      assert.equal(staticCardImgs.length, 0, 'Static HTML shell omits hardcoded project cards (DB-only runtime)');
+      for (let i = 0; i < 3; i++) {
+        const cardHtml = renderProjectCard(defaultProjects[i], i, { eager: false });
+        assert.ok(cardHtml.includes('loading="lazy"'), `Dynamic homepage card ${i} must be loading="lazy"`);
       }
     });
 
-    it('Work listing page declares Row 1 eager and Row 2 lazy', () => {
+    it('Work listing page shell is DB-only and dynamic Row 1 is eager while Row 2 is lazy', () => {
       const workHtml = fs.readFileSync(path.join(publicDir, 'work', 'index.html'), 'utf8');
-      const gridMatch = workHtml.match(/<div class="work-grid" id="work-grid">([\s\S]*?)<\/div>\s*<\/section>/);
+      const gridMatch = workHtml.match(/<div class="work-grid" id="work-grid"[^>]*>([\s\S]*?)<\/div>\s*<\/section>/);
       assert.ok(gridMatch, 'Must find #work-grid');
-      const cardImgs = gridMatch[1].match(/<img[^>]+>/g) || [];
-      assert.equal(cardImgs.length, 5, 'Must have 5 cards in #work-grid');
+      const staticCardImgs = gridMatch[1].match(/<img[^>]+>/g) || [];
+      assert.equal(staticCardImgs.length, 0, 'Static HTML shell omits hardcoded project cards (DB-only runtime)');
 
       // Row 1 (cards 0, 1, 2)
       for (let i = 0; i < 3; i++) {
-        assert.ok(cardImgs[i].includes('loading="eager"'), `Row 1 card ${i} must be loading="eager"`);
+        const cardHtml = renderProjectCard(defaultProjects[i], i);
+        assert.ok(cardHtml.includes('loading="eager"'), `Row 1 card ${i} must be loading="eager"`);
       }
       // Row 2 (cards 3, 4)
       for (let i = 3; i < 5; i++) {
-        assert.ok(cardImgs[i].includes('loading="lazy"'), `Row 2 card ${i} must be loading="lazy"`);
+        const cardHtml = renderProjectCard(defaultProjects[i], i);
+        assert.ok(cardHtml.includes('loading="lazy"'), `Row 2 card ${i} must be loading="lazy"`);
       }
     });
 
@@ -121,21 +123,24 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
       }
     });
 
-    it('Footer background logo across all entrypoints declares loading="lazy"', () => {
+    it('Footer brand mark declares loading="lazy" and oversized watermark is absent across all entrypoints', () => {
       const entrypoints = [
         'index.html',
         'work/index.html',
         'work/project.html',
-        'start/index.html',
         'privacy/index.html'
       ];
       for (const entry of entrypoints) {
         const html = fs.readFileSync(path.join(publicDir, entry), 'utf8');
-        const footerMarkMatch = html.match(/<img[^>]+class="[^"]*footer-bg-logo[^"]*"[^>]*>/);
-        assert.ok(footerMarkMatch, `footer-bg-logo must exist in ${entry}`);
+        const footerMatch = html.match(/<footer[^>]*>([\s\S]*?)<\/footer>/);
+        assert.ok(footerMatch, `Footer must exist in ${entry}`);
+        assert.equal(footerMatch[1].includes('footer-bg-logo'), false, `footer-bg-logo must be removed from ${entry}`);
+        assert.equal(footerMatch[1].includes('footer-bg-mark'), false, `footer-bg-mark must be removed from ${entry}`);
+        const brandMarkMatch = footerMatch[1].match(/<img[^>]+class="[^"]*brand-mark[^"]*"[^>]*>/);
+        assert.ok(brandMarkMatch, `Footer brand-mark must exist in ${entry}`);
         assert.ok(
-          footerMarkMatch[0].includes('loading="lazy"'),
-          `footer-bg-logo in ${entry} must declare loading="lazy"`
+          brandMarkMatch[0].includes('loading="lazy"'),
+          `Footer brand-mark in ${entry} must declare loading="lazy"`
         );
       }
     });

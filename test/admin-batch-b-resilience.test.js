@@ -1,18 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { findEnquiries } from '../src/repositories/enquiry.repository.js';
-import { getEnquiries } from '../src/services/enquiry.service.js';
-import { getActivityMetrics } from '../src/services/activity.service.js';
 import sessionHandler from '../api/v1/session.js';
 import { signAdminToken } from '../src/services/auth.service.js';
-import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { getSupabase, _resetSupabaseClientForTesting } from '../src/config/supabase.js';
 
 import { createAdminStore } from '../public/js/features/admin/state.js';
 import { createAdminApp } from '../public/js/features/admin/admin-app.js';
 import { generateDashboardShellHtml } from '../public/js/features/admin/dashboard.js';
-import { generateInboxTabHtml, renderInboxTab } from '../public/js/features/admin/inbox/inbox-tab.js';
 import { generateProjectsTabHtml } from '../public/js/features/admin/projects/projects-tab.js';
 
 // Helper: Lightweight DOM element mock for headless testing
@@ -41,9 +38,6 @@ function createMockElement(tag = 'div') {
       for (const h of handlers) await h({ preventDefault: () => {} });
     },
     querySelector(sel) {
-      if (sel === '#retry-inbox-btn') return this._retryInboxBtn || (this._retryInboxBtn = createMockElement('button'));
-      if (sel === '#lead-search') return this._leadSearch || (this._leadSearch = createMockElement('input'));
-      if (sel === '#lead-status-filter') return this._leadStatusFilter || (this._leadStatusFilter = createMockElement('select'));
       if (sel === '.admin-shell') return this._shell;
       if (sel === '#admin-notices') return this._notices || (this._notices = createMockElement('div'));
       if (sel === '#tab-content') return this._tabContent || (this._tabContent = createMockElement('div'));
@@ -96,87 +90,7 @@ function createMockReqRes(options = {}) {
 }
 
 // =============================================================================
-// 1. ENQUIRY REPOSITORY & SERVICE ERROR RESILIENCE
-// =============================================================================
-
-test('Enquiry Repository: findEnquiries throws controlled 503 when Supabase is unconfigured', async () => {
-  const origUrl = process.env.SUPABASE_URL;
-  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  try {
-    await assert.rejects(
-      async () => {
-        await findEnquiries(50);
-      },
-      (err) => {
-        assert.equal(err.status, 503);
-        assert.equal(err.code, 'UNCONFIGURED');
-        assert.match(err.message, /Database service is not configured/);
-        return true;
-      }
-    );
-  } finally {
-    if (origUrl) process.env.SUPABASE_URL = origUrl;
-    if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
-  }
-});
-
-test('Enquiry Service: getEnquiries throws controlled 503 when Supabase is unconfigured', async () => {
-  const origUrl = process.env.SUPABASE_URL;
-  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  try {
-    await assert.rejects(
-      async () => {
-        await getEnquiries(500);
-      },
-      (err) => {
-        assert.equal(err.status, 503);
-        assert.equal(err.code, 'UNCONFIGURED');
-        assert.match(err.message, /Database service is not configured/);
-        return true;
-      }
-    );
-  } finally {
-    if (origUrl) process.env.SUPABASE_URL = origUrl;
-    if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
-  }
-});
-
-// =============================================================================
-// 2. ACTIVITY SERVICE ERROR RESILIENCE
-// =============================================================================
-
-test('Activity Service: getActivityMetrics throws controlled 503 when Supabase is unconfigured', async () => {
-  const origUrl = process.env.SUPABASE_URL;
-  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  try {
-    await assert.rejects(
-      async () => {
-        await getActivityMetrics();
-      },
-      (err) => {
-        assert.equal(err.status, 503);
-        assert.equal(err.code, 'UNCONFIGURED');
-        assert.match(err.message, /Database service is not configured/);
-        return true;
-      }
-    );
-  } finally {
-    if (origUrl) process.env.SUPABASE_URL = origUrl;
-    if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
-  }
-});
-
-// =============================================================================
-// 3. SESSION ORCHESTRATION & PARTIAL WORKSPACE CONTRACT
+// 1. SESSION ORCHESTRATION & FAIL-CLOSED WORKSPACE CONTRACT
 // =============================================================================
 
 test('Session Handler: unauthenticated request returns 200 with authenticated: false and no workspace data', async () => {
@@ -251,12 +165,6 @@ test('Session Handler: authenticated request with healthy mocked services return
     if (table === 'mondo_settings') {
       return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
     }
-    if (table === 'mondo_enquiries') {
-      return { select: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) };
-    }
-    if (table === 'mondo_events') {
-      return { select: () => Promise.resolve({ data: [], error: null }) };
-    }
     return { select: () => Promise.resolve({ data: [], error: null }) };
   };
 
@@ -269,8 +177,12 @@ test('Session Handler: authenticated request with healthy mocked services return
     const data = res.getData();
     assert.equal(res.getStatusCode(), 200);
     assert.equal(data.authenticated, true);
-    assert.equal(data.availability.projects, 'available');
-    assert.equal(data.availability.settings, 'available');
+    assert.deepEqual(data.availability, {
+      projects: 'available',
+      settings: 'available'
+    });
+    assert.equal(data.enquiries, undefined);
+    assert.equal(data.activity, undefined);
   } finally {
     if (origUrl) process.env.SUPABASE_URL = origUrl;
     else delete process.env.SUPABASE_URL;
@@ -286,159 +198,66 @@ test('Session Handler: authenticated request with healthy mocked services return
 // 4. ADMIN STATE STORE AVAILABILITY SETTERS & CONTRACT
 // =============================================================================
 
-test('Admin Store: correctly tracks availability state and handles null values for degraded services', () => {
+test('Admin Store: tracks Projects/Settings availability without legacy enquiry/activity fields', () => {
   const store = createAdminStore();
   const state = store.getState();
 
   assert.deepEqual(state.availability, {
     projects: 'available',
-    settings: 'available',
-    enquiries: 'available',
-    activity: 'available'
+    settings: 'available'
   });
+  assert.equal(state.enquiries, undefined);
+  assert.equal(state.activity, undefined);
 
   store.setAvailability({
     projects: 'available',
-    settings: 'available',
-    enquiries: 'unavailable',
-    activity: 'unavailable'
+    settings: 'unavailable'
   });
 
-  assert.equal(store.getState().availability.enquiries, 'unavailable');
-  assert.equal(store.getState().availability.activity, 'unavailable');
-
-  // Setting null enquiries when unavailable should preserve null rather than coerce to []
-  store.setEnquiries(null);
-  assert.equal(store.getState().enquiries, null);
-
-  // Setting null activity when unavailable should preserve null rather than coerce to {}
-  store.setActivity(null);
-  assert.equal(store.getState().activity, null);
+  assert.equal(store.getState().availability.settings, 'unavailable');
 });
 
 // =============================================================================
-// 5. DASHBOARD METRICS & NAVIGATION DEGRADED RENDERING
+// 3. DASHBOARD SHELL OMITS INBOX & METRICS STRIP
 // =============================================================================
 
-test('Dashboard Shell: renders "Unavailable" for new enquiries and suppresses lime dot when enquiries are unavailable', () => {
+test('Dashboard Shell: renders only Projects, Packages, Studio without metrics strip or Inbox dot', () => {
   const state = {
     tab: 'Projects',
     projects: defaultProjects,
     settings: defaultSettings,
-    enquiries: null,
-    activity: { project_open: 12, enquiry_submitted: 3 },
     availability: {
       projects: 'available',
-      settings: 'available',
-      enquiries: 'unavailable',
-      activity: 'available'
+      settings: 'available'
     },
     user: { username: 'admin' }
   };
 
   const html = generateDashboardShellHtml(state);
 
-  // Must NOT show 00 or 0
-  assert.ok(html.includes('<span>New enquiries</span>\n            <strong>Unavailable</strong>'));
-  // Must NOT render the lime dot in sidebar navigation
+  assert.ok(html.includes('data-tab="Projects"'));
+  assert.ok(html.includes('data-tab="Packages"'));
+  assert.ok(html.includes('data-tab="Studio"'));
+  assert.ok(!html.includes('data-tab="Inbox"'));
+  assert.ok(!html.includes('class="admin-metrics"'));
+  assert.ok(!html.includes('Published projects'));
+  assert.ok(!html.includes('New enquiries'));
+  assert.ok(!html.includes('Project opens · all time'));
+  assert.ok(!html.includes('Briefs received · all time'));
   assert.ok(!html.includes('class="lime-dot"'));
-  // Available metrics must still render normally
-  assert.ok(html.includes('<span>Project opens · all time</span>\n            <strong>12</strong>'));
-});
-
-test('Dashboard Shell: renders "Unavailable" for project opens and briefs when activity is unavailable', () => {
-  const state = {
-    tab: 'Projects',
-    projects: defaultProjects,
-    settings: defaultSettings,
-    enquiries: [{ id: '1', status: 'New' }],
-    activity: null,
-    availability: {
-      projects: 'available',
-      settings: 'available',
-      enquiries: 'available',
-      activity: 'unavailable'
-    },
-    user: { username: 'admin' }
-  };
-
-  const html = generateDashboardShellHtml(state);
-
-  // Activity counts render "Unavailable"
-  assert.ok(html.includes('<span>Project opens · all time</span>\n            <strong>Unavailable</strong>'));
-  assert.ok(html.includes('<span>Briefs received · all time</span>\n            <strong>Unavailable</strong>'));
-
-  // Enquiries count renders normally since available
-  assert.ok(html.includes('<span>New enquiries</span>\n            <strong>01</strong>'));
-  // Lime dot renders since enquiries has New lead
-  assert.ok(html.includes('class="lime-dot"'));
 });
 
 // =============================================================================
-// 6. INBOX TAB WORKSPACE DEGRADED STATE & RETRY
+// 4. UNAFFECTED TABS REMAIN FULLY FUNCTIONAL
 // =============================================================================
 
-test('Inbox Tab: generateInboxTabHtml renders disabled toolbar and degraded notice with #retry-inbox-btn', () => {
-  const state = {
-    enquiries: null,
-    availability: { enquiries: 'unavailable' }
-  };
-
-  const html = generateInboxTabHtml(state);
-
-  // Search input and status select must be disabled
-  assert.ok(html.includes('id="lead-search" value="" placeholder="Search names, email, or briefs" aria-label="Search enquiries" disabled'));
-  assert.ok(html.includes('id="lead-status-filter" aria-label="Filter enquiry status" disabled'));
-
-  // Must display explicit warning
-  assert.ok(html.includes('Inbox temporarily unavailable.'));
-  assert.ok(html.includes('We couldn’t load client briefs from the database.'));
-
-  // Must NOT display deceptive "Room for your next big project" or "No matching enquiries"
-  assert.ok(!html.includes('Room for your next big project.'));
-  assert.ok(!html.includes('No matching enquiries.'));
-
-  // Must provide #retry-inbox-btn
-  assert.ok(html.includes('id="retry-inbox-btn"'));
-});
-
-test('Inbox Tab: renderInboxTab binds #retry-inbox-btn to refreshSession', async () => {
-  const store = createAdminStore({
-    enquiries: null,
-    availability: { enquiries: 'unavailable' }
-  });
-
-  const mockContainer = createMockElement('div');
-  let refreshCalled = false;
-
-  renderInboxTab(mockContainer, store, {
-    refreshSession: async () => {
-      refreshCalled = true;
-    }
-  });
-
-  const retryBtn = mockContainer.querySelector('#retry-inbox-btn');
-  assert.ok(retryBtn, 'retry button should be present in container');
-
-  await retryBtn.click();
-  assert.equal(refreshCalled, true, 'clicking retry inbox button should trigger refreshSession');
-});
-
-// =============================================================================
-// 7. UNAFFECTED TABS REMAIN FULLY FUNCTIONAL
-// =============================================================================
-
-test('Projects Tab: remains fully functional when enquiries and activity are unavailable', () => {
+test('Projects Tab: remains fully functional cleanly with streamlined state', () => {
   const state = {
     projects: defaultProjects,
     settings: defaultSettings,
-    enquiries: null,
-    activity: null,
     availability: {
       projects: 'available',
-      settings: 'available',
-      enquiries: 'unavailable',
-      activity: 'unavailable'
+      settings: 'available'
     },
     editor: null
   };
@@ -446,14 +265,14 @@ test('Projects Tab: remains fully functional when enquiries and activity are una
   const html = generateProjectsTabHtml(state);
 
   // Projects list is rendered
-  assert.ok(html.includes('Portfolio projects'));
+  assert.ok(html.includes('admin-toolbar'));
   assert.ok(html.includes('id="add-project-btn"'));
   assert.ok(html.includes('admin-project-list'));
   assert.ok(html.includes(defaultProjects[0].title));
 });
 
 // =============================================================================
-// 8. EDITOR STATE & DIRTY FORM PRESERVATION
+// 5. EDITOR STATE & DIRTY FORM PRESERVATION
 // =============================================================================
 
 test('Admin App: preserves active editor and dirty state across session refresh', async () => {
@@ -469,13 +288,9 @@ test('Admin App: preserves active editor and dirty state across session refresh'
       user: { username: 'admin', role: 'admin' },
       projects: defaultProjects,
       settings: defaultSettings,
-      enquiries: null,
-      activity: null,
       availability: {
         projects: 'available',
-        settings: 'available',
-        enquiries: 'unavailable',
-        activity: 'unavailable'
+        settings: 'available'
       }
     })
   };
@@ -491,10 +306,11 @@ test('Admin App: preserves active editor and dirty state across session refresh'
   // Active editor and dirty state must NOT be cleared or overwritten
   assert.deepEqual(store.getState().editor, { id: 'proj-1', title: 'Work In Progress Custom Title' });
   assert.equal(store.getState().dirty, true);
-  assert.equal(store.getState().availability.enquiries, 'unavailable');
+  assert.equal(store.getState().availability.projects, 'available');
+  assert.equal(store.getState().availability.settings, 'available');
 });
 
-test('Admin App: partial availability renders authenticated dashboard and does not trigger server error screen', async () => {
+test('Admin App: healthy session renders authenticated dashboard without inbox or metrics strip', async () => {
   const store = createAdminStore();
   const mockRoot = createMockElement('div');
 
@@ -504,13 +320,9 @@ test('Admin App: partial availability renders authenticated dashboard and does n
       user: { username: 'admin', role: 'admin' },
       projects: defaultProjects,
       settings: defaultSettings,
-      enquiries: null,
-      activity: null,
       availability: {
         projects: 'available',
-        settings: 'available',
-        enquiries: 'unavailable',
-        activity: 'unavailable'
+        settings: 'available'
       }
     })
   };
@@ -527,7 +339,9 @@ test('Admin App: partial availability renders authenticated dashboard and does n
   assert.ok(mockRoot.innerHTML.includes('class="admin-shell"'));
   assert.ok(!mockRoot.innerHTML.includes('admin-server-error'));
   assert.ok(!mockRoot.innerHTML.includes('id="login-form"'));
+  assert.ok(!mockRoot.innerHTML.includes('data-tab="Inbox"'));
+  assert.ok(!mockRoot.innerHTML.includes('admin-metrics'));
   assert.equal(store.getState().user.username, 'admin');
-  assert.equal(store.getState().availability.enquiries, 'unavailable');
+  assert.equal(store.getState().availability.projects, 'available');
 });
 

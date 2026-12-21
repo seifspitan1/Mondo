@@ -1,8 +1,8 @@
 import { escapeHtml } from '../../shared/dom.js';
 import { loadPublicContent } from '../../shared/api.js';
-import { updateFooterSocials } from '../../shared/footer-socials.js';
+import { defaultSettings } from '../../shared/defaults.js';
+import { updateFooterSocials, isValidDiscordStudioUrl } from '../../shared/footer-socials.js';
 import { renderPackages, setupPackageToggle } from '../packages/package-toggle.js';
-import { syncSculptedTotem, unmountSculptedTotem } from '../packages/sculpted-totem.js';
 import {
   initPackagesMotion,
   transitionPackageGroups,
@@ -11,7 +11,12 @@ import {
   whenPackagesEntranceIdle,
   cancelActivePackagesTransition
 } from '../packages/packages-motion.js';
-import { setupWorkFilter, readRenderedProjectCards } from '../work/filter.js';
+import {
+  CATALOG_STATES,
+  setupWorkFilter,
+  renderWorkLoadingState,
+  renderWorkUnavailableState
+} from '../work/filter.js';
 import { cleanupTrailerPreviews } from '../work/trailer-preview.js';
 import { isValidFaqList, renderFaqs } from '../faq/faq-list.js';
 import { createCleanMorphRuntime } from '../film/film-playback-engine.js';
@@ -34,17 +39,7 @@ const DISCORD_CTA_INNER = `
  * @returns {boolean}
  */
 export function isValidDiscordContactUrl(url) {
-  if (typeof url !== 'string') return false;
-  const trimmed = url.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
-    if (!/^(?:www\.)?discord\.(?:gg|com)$/i.test(parsed.hostname)) return false;
-    return parsed.pathname.length > 1;
-  } catch {
-    return false;
-  }
+  return isValidDiscordStudioUrl(url);
 }
 
 const DEFAULT_DISCORD_CONTACT_URL = 'https://discord.com/users/1156746551968923648';
@@ -86,6 +81,30 @@ export function updateCentralDiscordCta(settings, root = document) {
  */
 export function updateHeroTagline(_tagline, _root = document) {
   // Hero tagline permanently removed from homepage
+}
+
+function resolveDisplayedPackageCount(gridEl, fallbackPackages, monthly) {
+  if (gridEl && typeof gridEl.querySelectorAll === 'function') {
+    const nodes = gridEl.querySelectorAll('.package-card');
+    if (nodes && typeof nodes.length === 'number') {
+      return nodes.length;
+    }
+  }
+  if (gridEl && typeof gridEl.innerHTML === 'string' && gridEl.innerHTML.includes('package-card')) {
+    return (gridEl.innerHTML.match(/<article\b[^>]*class="[^"]*\bpackage-card\b/g) || []).length;
+  }
+  return Array.isArray(fallbackPackages)
+    ? fallbackPackages.filter((p) => p.monthly === monthly).length
+    : 0;
+}
+
+function syncPackagesBrandMark(stageEl, cardCount) {
+  if (!stageEl || !stageEl.classList) return;
+  if (cardCount !== 3) {
+    stageEl.classList.add('is-non-orbital-count');
+  } else {
+    stageEl.classList.remove('is-non-orbital-count');
+  }
 }
 
 // Track active async operations for stale request cancellation
@@ -140,15 +159,15 @@ export async function mountHome({
     });
   }
 
-  let currentPackages = [];
+  let currentPackages = Array.isArray(defaultSettings.packages) ? defaultSettings.packages : [];
   let isMonthly = false;
 
   const packagesStage = root.getElementById ? root.getElementById('packages-stage') : (root.querySelector ? root.querySelector('#packages-stage') : null);
   const packagesContainer = root.getElementById ? root.getElementById('packages-grid') : root.querySelector('#packages-grid');
   const faqContainer = root.querySelector ? root.querySelector('.faq-list') : null;
 
-  // Phase 05-R8-R5: mount genuine 3D sculpted totem immediately for default 3-card orbital markup
-  syncSculptedTotem(packagesStage, packagesContainer);
+  // Keep static centerpiece logo aligned to 3-card orbital layout on initial mount
+  syncPackagesBrandMark(packagesStage, resolveDisplayedPackageCount(packagesContainer, currentPackages, isMonthly));
 
   // Align cross-page hash destinations synchronously before first paint / crossfade capture
   const docElInit = root.documentElement || (typeof document !== 'undefined' ? document.documentElement : null);
@@ -179,67 +198,113 @@ export async function mountHome({
           const displayedCount = Array.isArray(currentPackages)
             ? currentPackages.filter((p) => p.monthly === isMonthly).length
             : 0;
-          syncSculptedTotem(packagesStage, packagesContainer, displayedCount);
+          syncPackagesBrandMark(packagesStage, displayedCount);
         }
       });
     }
   });
 
-  // Phase 05-R7: bind Selected Work filters immediately against the cards already in the
-  // markup, so filters work before hydration and on API failure. API data later replaces
-  // this collection via the same idempotent setupWorkFilter call (no duplicate listeners).
+  // Phase 06-FIX-C: Database-only Selected Work lifecycle (LOADING -> LOADED/EMPTY/PARTIAL/UNAVAILABLE).
+  // Bind category filter buttons immediately so clicks during loading are remembered without
+  // rendering a false empty state or seeding from hardcoded DOM cards.
   const workGrid = root.getElementById
     ? root.getElementById('selected-work-grid')
     : (root.querySelector ? root.querySelector('#selected-work-grid') : null);
-  if (workGrid) {
-    const initialCards = readRenderedProjectCards(workGrid);
-    if (initialCards.length > 0) {
-      setupWorkFilter(initialCards, { root });
-    }
-  }
+  let activeHomeFetchSeq = 0;
 
-  try {
-    if (signal && signal.aborted) return;
-    const data = await fetchContent();
-    if (currentOp !== activeHomeOp || (signal && signal.aborted)) {
-      return; // Invalidate stale response
+  const applyHomeProjects = (projects, catalogState) => {
+    if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    setupWorkFilter(projects, {
+      root,
+      catalogState,
+      onRetry: () => loadHomeContent({ fresh: true })
+    });
+  };
+
+  const applyHomeUnavailable = (message) => {
+    if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    setupWorkFilter([], {
+      root,
+      catalogState: CATALOG_STATES.UNAVAILABLE,
+      onRetry: () => loadHomeContent({ fresh: true })
+    });
+    renderWorkUnavailableState(workGrid, {
+      message: message || 'Portfolio projects are temporarily unavailable. Please try again.',
+      onRetry: () => loadHomeContent({ fresh: true })
+    });
+  };
+
+  const applyHomeSettings = (settings) => {
+    if (!settings || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    if (Array.isArray(settings.packages)) {
+      currentPackages = settings.packages;
+      const applyHydratedPackages = () => {
+        if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+        cancelActivePackagesTransition();
+        renderPackages(packagesContainer, currentPackages, isMonthly);
+        const displayedCount = currentPackages.filter((p) => p.monthly === isMonthly).length;
+        syncPackagesBrandMark(packagesStage, displayedCount);
+      };
+      if (isPackagesEntranceAnimating() && !isMonthly) {
+        whenPackagesEntranceIdle().then(applyHydratedPackages);
+      } else {
+        applyHydratedPackages();
+      }
     }
-    if (data && typeof data === 'object' && !Array.isArray(data)) {
-      if (Array.isArray(data.projects)) {
-        setupWorkFilter(data.projects, { root });
+    if (isValidFaqList(settings.faqs)) {
+      renderFaqs(faqContainer, settings.faqs);
+    }
+    // Tagline hydration remains disabled; footer socials restored per P03-FIX-A (LOGIC-002)
+    updateFooterSocials(settings, root);
+    updateCentralDiscordCta(settings, root);
+  };
+
+  const loadHomeContent = async ({ fresh = false } = {}) => {
+    if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    const seq = ++activeHomeFetchSeq;
+    if (workGrid) {
+      setupWorkFilter([], {
+        root,
+        catalogState: CATALOG_STATES.LOADING,
+        onRetry: () => loadHomeContent({ fresh: true })
+      });
+      renderWorkLoadingState(workGrid);
+    }
+
+    try {
+      const data = fresh ? await fetchContent({ fresh: true }) : await fetchContent();
+      if (seq !== activeHomeFetchSeq || currentOp !== activeHomeOp || (signal && signal.aborted)) {
+        return; // Invalidate stale response
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        applyHomeUnavailable('Portfolio projects are temporarily unavailable. Please try again.');
+        return;
       }
       const settings =
         data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
           ? data.settings
           : null;
       if (settings) {
-        if (Array.isArray(settings.packages)) {
-          currentPackages = settings.packages;
-          const applyHydratedPackages = () => {
-            if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
-            cancelActivePackagesTransition();
-            renderPackages(packagesContainer, currentPackages, isMonthly);
-            const displayedCount = currentPackages.filter((p) => p.monthly === isMonthly).length;
-            syncSculptedTotem(packagesStage, packagesContainer, displayedCount);
-          };
-          if (isPackagesEntranceAnimating() && !isMonthly) {
-            whenPackagesEntranceIdle().then(applyHydratedPackages);
-          } else {
-            applyHydratedPackages();
-          }
-        }
-        if (isValidFaqList(settings.faqs)) {
-          renderFaqs(faqContainer, settings.faqs);
-        }
-        // Tagline and footer-social hydration disabled per Phase 05-R6 signature footer specs
-        updateCentralDiscordCta(settings, root);
+        applyHomeSettings(settings);
       }
+      if (!Array.isArray(data.projects)) {
+        applyHomeUnavailable('Portfolio projects are temporarily unavailable. Please try again.');
+        return;
+      }
+      const catalogState =
+        data.projectsStatus === 'partial' ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
+      applyHomeProjects(data.projects, catalogState);
+    } catch (err) {
+      if (seq !== activeHomeFetchSeq || currentOp !== activeHomeOp || (signal && signal.aborted)) {
+        return;
+      }
+      console.warn('Home projects unavailable:', err?.message || err);
+      applyHomeUnavailable(err?.message);
     }
-  } catch (err) {
-    if (currentOp === activeHomeOp) {
-      console.warn('Using server-rendered home defaults:', err.message);
-    }
-  }
+  };
+
+  if (signal && signal.aborted) return;
+  await loadHomeContent({ fresh: false });
 
   // Content readiness: ensure anchor target lands accurately after dynamic content renders
   const docEl = root.documentElement || (typeof document !== 'undefined' ? document.documentElement : null);
@@ -306,8 +371,13 @@ export function unmountHome({ root = document } = {}) {
     delete scopeEl.dataset.homeInitialized;
   }
 
-  // Release sculpted totem centerpiece cleanly for idempotent remount cycles
-  unmountSculptedTotem(root);
+  // Reset static packages brand mark fallback state cleanly for remount cycles
+  const packagesStage = root.getElementById
+    ? root.getElementById('packages-stage')
+    : (root.querySelector ? root.querySelector('#packages-stage') : null);
+  if (packagesStage && packagesStage.classList) {
+    packagesStage.classList.remove('is-non-orbital-count');
+  }
 
   // Release cinematic packages motion observers, watchdogs, and active transitions
   unmountPackagesMotion(root);

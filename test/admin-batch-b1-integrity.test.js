@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getSupabase, _resetSupabaseClientForTesting } from '../src/config/supabase.js';
-import { findAllProjects, upsertProject } from '../src/repositories/project.repository.js';
+import { findAllProjects } from '../src/repositories/project.repository.js';
 import { findStudioSettings, upsertStudioSettings } from '../src/repositories/settings.repository.js';
 import { getProjects, getAdminProjects, saveProject } from '../src/services/project.service.js';
 import { getSettings, getAdminSettings, saveSettings } from '../src/services/settings.service.js';
 import sessionHandler from '../api/v1/session.js';
 import { signAdminToken } from '../src/services/auth.service.js';
-import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { createAdminStore } from '../public/js/features/admin/state.js';
 import { createAdminApp } from '../public/js/features/admin/admin-app.js';
 
@@ -267,9 +268,9 @@ test('4. Database responds with zero overrides: returns defaults with verified d
   });
 
   try {
+    // Post-P06-FIX-C DB-only contract: empty DB returns [] (never seeded defaultProjects)
     const projects = await getAdminProjects();
-    assert.equal(projects.length, defaultProjects.length);
-    assert.equal(projects[0].id, defaultProjects[0].id);
+    assert.deepEqual(projects, []);
 
     const settings = await getAdminSettings();
     assert.deepEqual(settings, defaultSettings);
@@ -422,16 +423,6 @@ test('8. Healthy full Admin session: returns 200 with full workspace and availab
           maybeSingle: () => Promise.resolve({ data: null, error: null })
         })
       })
-    }),
-    mondo_enquiries: () => ({
-      select: () => ({
-        order: () => ({
-          limit: () => Promise.resolve({ data: [], error: null })
-        })
-      })
-    }),
-    mondo_events: () => ({
-      select: () => Promise.resolve({ data: [], error: null })
     })
   });
 
@@ -446,10 +437,10 @@ test('8. Healthy full Admin session: returns 200 with full workspace and availab
     assert.equal(data.authenticated, true);
     assert.deepEqual(data.availability, {
       projects: 'available',
-      settings: 'available',
-      enquiries: 'available',
-      activity: 'available'
+      settings: 'available'
     });
+    assert.equal(data.enquiries, undefined);
+    assert.equal(data.activity, undefined);
   } finally {
     tearDownMockSupabase(origUrl, origKey);
     if (origSecret) process.env.JWT_SECRET = origSecret;
@@ -457,37 +448,39 @@ test('8. Healthy full Admin session: returns 200 with full workspace and availab
 });
 
 // =============================================================================
-// 9. NONCRITICAL ENQUIRIES / ACTIVITY DEGRADATION REMAINS FUNCTIONAL
+// 9. SESSION LOADS WITHOUT ENQUIRY/ACTIVITY TABLES & REJECTS LEGACY QUERIES
 // =============================================================================
 
-test('9. Noncritical Enquiries/Activity failure: session succeeds with partial availability', async () => {
+test('9. Session handler never queries legacy enquiry or activity tables during workspace load', async () => {
   const origUrl = process.env.SUPABASE_URL;
   const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const origSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'test-jwt-secret-b1';
 
+  const queriedTables = [];
   setupMockSupabase({
-    mondo_projects: () => ({
-      select: () => Promise.resolve({ data: [], error: null })
-    }),
-    mondo_settings: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: () => Promise.resolve({ data: null, error: null })
+    mondo_projects: () => {
+      queriedTables.push('mondo_projects');
+      return { select: () => Promise.resolve({ data: [], error: null }) };
+    },
+    mondo_settings: () => {
+      queriedTables.push('mondo_settings');
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve({ data: null, error: null })
+          })
         })
-      })
-    }),
-    // Enquiries and events fail
-    mondo_enquiries: () => ({
-      select: () => ({
-        order: () => ({
-          limit: () => Promise.resolve({ data: null, error: { message: 'Enquiries table locked' } })
-        })
-      })
-    }),
-    mondo_events: () => ({
-      select: () => Promise.resolve({ data: null, error: { message: 'Events connection timeout' } })
-    })
+      };
+    },
+    mondo_enquiries: () => {
+      queriedTables.push('mondo_enquiries');
+      throw new Error('mondo_enquiries must never be queried');
+    },
+    mondo_events: () => {
+      queriedTables.push('mondo_events');
+      throw new Error('mondo_events must never be queried during session load');
+    }
   });
 
   try {
@@ -499,14 +492,13 @@ test('9. Noncritical Enquiries/Activity failure: session succeeds with partial a
     assert.equal(res.getStatusCode(), 200);
     const data = res.getData();
     assert.equal(data.authenticated, true);
-    assert.equal(data.enquiries, null);
-    assert.equal(data.activity, null);
+    assert.equal(data.enquiries, undefined);
+    assert.equal(data.activity, undefined);
     assert.deepEqual(data.availability, {
       projects: 'available',
-      settings: 'available',
-      enquiries: 'unavailable',
-      activity: 'unavailable'
+      settings: 'available'
     });
+    assert.deepEqual(queriedTables.sort(), ['mondo_projects', 'mondo_settings']);
   } finally {
     tearDownMockSupabase(origUrl, origKey);
     if (origSecret) process.env.JWT_SECRET = origSecret;
@@ -523,8 +515,16 @@ test('10. Failed Admin saves: throw errors, do not write to fallbacks, and prese
 
   setupMockSupabase({
     mondo_projects: () => ({
-      select: () => Promise.resolve({ data: [], error: null }),
-      upsert: () => Promise.resolve({ error: { message: 'Database write disk full', code: 'DISK_FULL' } })
+      select: () => ({
+        order: () => ({
+          range: () => Promise.resolve({ data: [], error: null, count: 0 })
+        })
+      }),
+      insert: () => ({
+        select: () => ({
+          single: () => Promise.resolve({ data: null, error: { message: 'Database write disk full', code: 'DISK_FULL' } })
+        })
+      })
     }),
     mondo_settings: () => ({
       select: () => ({
@@ -539,10 +539,10 @@ test('10. Failed Admin saves: throw errors, do not write to fallbacks, and prese
   try {
     // saveProject rejects with 500
     await assert.rejects(
-      async () => await saveProject(defaultProjects[0]),
+      async () => await saveProject(defaultProjects[0], { mode: 'create' }),
       (err) => {
         assert.equal(err.status, 500);
-        assert.match(err.message, /Could not save the project/);
+        assert.match(err.message, /Could not save the project|Could not confirm/);
         return true;
       }
     );
@@ -575,12 +575,16 @@ test('11. Public website: getProjects and getSettings gracefully return defaults
   _resetSupabaseClientForTesting();
 
   try {
-    // Public getProjects(false) returns default published projects without throwing
-    const published = await getProjects(false);
-    assert.equal(published.length, 5);
-    assert.equal(published[0].id, defaultProjects[0].id);
+    // Post-P06-FIX-C DB-only contract: public getProjects(false) fails closed with 503 during DB outages
+    await assert.rejects(
+      async () => await getProjects(false),
+      (err) => {
+        assert.equal(err.status, 503);
+        return true;
+      }
+    );
 
-    // Public getSettings() returns default settings without throwing
+    // Public getSettings() still returns default settings without throwing
     const settings = await getSettings();
     assert.deepEqual(settings, defaultSettings);
   } finally {
@@ -609,13 +613,9 @@ test('12. Batch A & B lifecycle: renders recoverable error on 503/500, recovers 
         user: { username: 'admin', role: 'admin' },
         projects: defaultProjects,
         settings: defaultSettings,
-        enquiries: null,
-        activity: null,
         availability: {
           projects: 'available',
-          settings: 'available',
-          enquiries: 'unavailable',
-          activity: 'unavailable'
+          settings: 'available'
         }
       };
     }
@@ -640,11 +640,11 @@ test('12. Batch A & B lifecycle: renders recoverable error on 503/500, recovers 
   }
   assert.ok(renderedErrorHtml.includes('Database service is temporarily unavailable'));
 
-  // Retry call: succeeds with partial availability
+  // Retry call: succeeds cleanly with projects & settings
   const secondResult = await mockApiClient.checkSession();
   assert.equal(secondResult.authenticated, true);
   assert.equal(secondResult.availability.projects, 'available');
-  assert.equal(secondResult.availability.enquiries, 'unavailable');
+  assert.equal(secondResult.availability.settings, 'available');
 });
 
 test('13. Retry button callback: invokes a NEW refreshSession() and checkSession() request after app is already initialized', async () => {
@@ -663,13 +663,9 @@ test('13. Retry button callback: invokes a NEW refreshSession() and checkSession
         user: { username: 'admin', role: 'admin' },
         projects: defaultProjects,
         settings: defaultSettings,
-        enquiries: [],
-        activity: {},
         availability: {
           projects: 'available',
-          settings: 'available',
-          enquiries: 'available',
-          activity: 'available'
+          settings: 'available'
         }
       };
     }

@@ -17,7 +17,7 @@ import {
   renderProject
 } from '../public/js/features/project/project-page.js';
 
-import { defaultProjects } from '../public/js/shared/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 
 test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
 
@@ -225,9 +225,10 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       const coordinator = await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
+      await new Promise((r) => setTimeout(r, 20));
       assert.ok(coordinator);
       assert.strictEqual(global.window.__MONDO_PROJECT_READY__, false, 'PROJECT_READY must remain false while hero is pending');
       assert.strictEqual(eventDispatched, false, 'mondo:project-ready must NOT be dispatched while hero is pending');
@@ -268,9 +269,10 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       const coordinator = await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
+      await new Promise((r) => setTimeout(r, 10));
       assert.strictEqual(global.window.__MONDO_PROJECT_READY__, false);
       assert.strictEqual(eventDispatched, false);
 
@@ -310,7 +312,7 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
         querySelector: () => ({ addEventListener: () => {} })
       };
       const mockMain = {
-        classList: { add: () => {}, remove: () => {} },
+        classList: { add: () => {}, remove: () => {}, toggle: () => {} },
         querySelector: (sel) => (sel === '#project-error-host' ? mockHost : null),
         insertBefore: () => {}
       };
@@ -333,9 +335,10 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       const coordinator = await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
+      await new Promise((r) => setTimeout(r, 10));
       // Simulate network 404
       if (errCb) errCb(new Error('404 Media Not Found'));
 
@@ -376,7 +379,7 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
       // User navigates away before hero finishes: unmount called
@@ -594,7 +597,7 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       const coordinator = await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
       assert.strictEqual(typeof global.window.__MONDO_ABORT_PROJECT_OPERATION__, 'function', 'Abort hook must be set on window');
@@ -614,7 +617,7 @@ test('Critical Hero Media Readiness (Stage G2.5)', async (t) => {
       await mountProject({
         root: mockDoc,
         slug: 'rainbow-orchard',
-        fallbackProjects: defaultProjects
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       });
 
       assert.strictEqual(typeof global.window.__MONDO_ABORT_PROJECT_OPERATION__, 'function');

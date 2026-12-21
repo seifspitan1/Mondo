@@ -1,6 +1,12 @@
 import { loadPublicContent } from '../../shared/api.js';
-import { renderFilteredProjectsGrid } from './filter.js';
-import { setupTrailerPreviews, cleanupTrailerPreviews } from './trailer-preview.js';
+import { updateFooterSocials } from '../../shared/footer-socials.js';
+import {
+  CATALOG_STATES,
+  renderFilteredProjectsGrid,
+  renderWorkLoadingState,
+  renderWorkUnavailableState
+} from './filter.js';
+import { cleanupTrailerPreviews } from './trailer-preview.js';
 
 /**
  * Pure formatter for total portfolio project count.
@@ -55,6 +61,16 @@ export function setupWorkFilters({ root = document, onFilterChange } = {}) {
   });
 }
 
+function getActiveWorkFilter(root) {
+  const buttons = root && typeof root.querySelectorAll === 'function'
+    ? Array.from(root.querySelectorAll('.filter-list button'))
+    : [];
+  const activeBtn = buttons.find((b) => b && b.classList && b.classList.contains('active'));
+  return (activeBtn && typeof activeBtn.getAttribute === 'function'
+    ? activeBtn.getAttribute('data-filter')
+    : null) || 'All';
+}
+
 // Track active async operations for stale request cancellation
 let activeWorkOp = 0;
 
@@ -87,32 +103,78 @@ export async function mountWork({
 
   const currentOp = operationId || ++activeWorkOp;
 
-  let allProjects = [];
   const grid = root.getElementById ? root.getElementById('work-grid') : root.querySelector('#work-grid');
-  setupTrailerPreviews(grid);
+  let allProjects = [];
+  let catalogState = CATALOG_STATES.LOADING;
+  let activeWorkFetchSeq = 0;
+
+  const loadWorkContent = async ({ fresh = false } = {}) => {
+    if (currentOp !== activeWorkOp || (signal && signal.aborted)) return;
+    const seq = ++activeWorkFetchSeq;
+    catalogState = CATALOG_STATES.LOADING;
+    renderWorkLoadingState(grid);
+
+    try {
+      const data = fresh ? await fetchContent({ fresh: true }) : await fetchContent();
+      if (seq !== activeWorkFetchSeq || currentOp !== activeWorkOp || (signal && signal.aborted)) {
+        return; // Invalidate stale response
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        allProjects = [];
+        catalogState = CATALOG_STATES.UNAVAILABLE;
+        renderWorkUnavailableState(grid, {
+          message: 'Portfolio projects are temporarily unavailable. Please try again.',
+          onRetry: () => loadWorkContent({ fresh: true })
+        });
+        return;
+      }
+      if (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+        updateFooterSocials(data.settings, root);
+      }
+      if (!Array.isArray(data.projects)) {
+        allProjects = [];
+        catalogState = CATALOG_STATES.UNAVAILABLE;
+        renderWorkUnavailableState(grid, {
+          message: 'Portfolio projects are temporarily unavailable. Please try again.',
+          onRetry: () => loadWorkContent({ fresh: true })
+        });
+        return;
+      }
+      allProjects = data.projects;
+      catalogState = data.projectsStatus === 'partial' ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
+      renderFilteredProjectsGrid(grid, allProjects, getActiveWorkFilter(root), null, {
+        catalogState,
+        onRetry: () => loadWorkContent({ fresh: true })
+      });
+    } catch (err) {
+      if (seq !== activeWorkFetchSeq || currentOp !== activeWorkOp || (signal && signal.aborted)) {
+        return;
+      }
+      allProjects = [];
+      catalogState = CATALOG_STATES.UNAVAILABLE;
+      console.warn('Work projects unavailable:', err?.message || err);
+      renderWorkUnavailableState(grid, {
+        message: err?.message || 'Portfolio projects are temporarily unavailable. Please try again.',
+        onRetry: () => loadWorkContent({ fresh: true })
+      });
+    }
+  };
 
   setupWorkFilters({
     root,
     onFilterChange: (filter) => {
-      renderWorkGrid(grid, null, allProjects, filter);
+      if (catalogState === CATALOG_STATES.LOADING || catalogState === CATALOG_STATES.UNAVAILABLE) {
+        return; // Remember active filter without rendering a false empty state
+      }
+      renderFilteredProjectsGrid(grid, allProjects, filter, null, {
+        catalogState,
+        onRetry: () => loadWorkContent({ fresh: true })
+      });
     }
   });
 
-  try {
-    if (signal && signal.aborted) return;
-    const data = await fetchContent();
-    if (currentOp !== activeWorkOp || (signal && signal.aborted)) {
-      return; // Invalidate stale response
-    }
-    if (data && data.projects && Array.isArray(data.projects)) {
-      allProjects = data.projects;
-      renderWorkGrid(grid, null, allProjects, 'All');
-    }
-  } catch (err) {
-    if (currentOp === activeWorkOp) {
-      console.warn('Using pre-rendered work collection:', err.message);
-    }
-  }
+  if (signal && signal.aborted) return;
+  await loadWorkContent({ fresh: false });
 }
 
 /**

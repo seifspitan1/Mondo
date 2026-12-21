@@ -87,6 +87,33 @@ class ProbeRejectError extends Error {
   }
 }
 
+const SAFE_REUSE_BUFFER_AHEAD_SEC = 1.5;
+const SAFE_REUSE_LOOP_WRAP_MIN_SEC = 0.75;
+const LOOP_START_OFFSET_TOLERANCE_SEC = 0.15;
+const LOOP_END_OFFSET_TOLERANCE_SEC = 0.25;
+const RECOVERY_EPISODE_GRADUATE_PLAY_MS = 14000;
+// Bounded recovery play() watchdog derived from light_30 startup watchdog and probe abort timeouts (6500ms)
+const RECOVERY_PLAY_WATCHDOG_MS = 6500;
+const RECOVERY_PROGRESS_GRACE_MS = 3000;
+const RECOVERY_MAX_PLAY_WAIT_MS = RECOVERY_PLAY_WATCHDOG_MS * 3;
+const RECOVERY_MANUAL_SUPERSESSION_STALL_MS = 2500;
+const RECOVERY_MANUAL_PROGRESS_GRACE_MS = 1800;
+
+function resolveComparableMediaUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location && window.location.href
+        ? window.location.href
+        : 'https://mondo.local/';
+    return new URL(trimmed, base).href;
+  } catch {
+    return trimmed;
+  }
+}
+
 function parseContentRangeHeader(rawHeader) {
   if (!rawHeader || typeof rawHeader !== 'string') {
     return { valid: false, reason: 'MISSING_CONTENT_RANGE' };
@@ -154,59 +181,150 @@ async function abortRangeResponseStream(resp, ctrl, abortReason) {
   } catch { /* ignore */ }
 }
 
-function measureRangeProbeTiming(probeUrl, t0, tHeaders, tStreamEnd) {
+function makeProbeAbortError(reason = 'The operation was aborted.') {
+  const err = new Error(typeof reason === 'string' ? reason : 'The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function measureRangeProbeTiming(probeUrl, t0, tHeaders, tStreamEnd, receivedBytes = 0) {
   const resolvedUrl = new URL(probeUrl, window.location.href);
   const isCrossOrigin = resolvedUrl.origin !== window.location.origin;
   const wallTotalMs = Math.max(0.5, tStreamEnd - t0);
   const wallBodyMs = Math.max(0.5, tStreamEnd - tHeaders);
-  const headerLatencyMs = Math.max(0.5, tHeaders - t0);
+  const wallHeaderMs = Math.max(0.5, tHeaders - t0);
 
   let latest = null;
   try {
-    const entries = performance.getEntriesByName(resolvedUrl.href);
-    latest = entries.length ? entries[entries.length - 1] : null;
+    if (typeof performance.getEntriesByName === 'function') {
+      const entries = performance.getEntriesByName(resolvedUrl.href);
+      latest = entries && entries.length ? entries[entries.length - 1] : null;
+    }
   } catch { /* ignore */ }
 
-  const transferSize = latest && typeof latest.transferSize === 'number' ? latest.transferSize : null;
-  const encodedBodySize = latest && typeof latest.encodedBodySize === 'number' ? latest.encodedBodySize : null;
-  const responseStart = latest && typeof latest.responseStart === 'number' ? latest.responseStart : 0;
-  const requestStart = latest && typeof latest.requestStart === 'number' ? latest.requestStart : 0;
-  const responseEnd = latest && typeof latest.responseEnd === 'number' ? latest.responseEnd : 0;
-  const resBodyMs = (responseStart > 0 && responseEnd >= responseStart)
-    ? Math.max(1, responseEnd - responseStart)
+  const hasCompleteEntry = Boolean(
+    latest &&
+    typeof latest.responseEnd === 'number' &&
+    Number.isFinite(latest.responseEnd) &&
+    latest.responseEnd > 0
+  );
+  const transferSize =
+    hasCompleteEntry && typeof latest.transferSize === 'number' && Number.isFinite(latest.transferSize) && latest.transferSize >= 0
+      ? latest.transferSize
+      : null;
+  const encodedBodySize =
+    hasCompleteEntry && typeof latest.encodedBodySize === 'number' && Number.isFinite(latest.encodedBodySize) && latest.encodedBodySize >= 0
+      ? latest.encodedBodySize
+      : null;
+  const startTime =
+    hasCompleteEntry && typeof latest.startTime === 'number' && Number.isFinite(latest.startTime) && latest.startTime >= 0
+      ? latest.startTime
+      : null;
+  const requestStart =
+    hasCompleteEntry && typeof latest.requestStart === 'number' && Number.isFinite(latest.requestStart) && latest.requestStart > 0
+      ? latest.requestStart
+      : 0;
+  const responseStart =
+    hasCompleteEntry && typeof latest.responseStart === 'number' && Number.isFinite(latest.responseStart) && latest.responseStart > 0
+      ? latest.responseStart
+      : 0;
+  const responseEnd = hasCompleteEntry ? latest.responseEnd : 0;
+
+  // Zero-delta (responseEnd === responseStart) indicates timer clamping or memory-cache flush, not wire duration
+  const resBodyMs = (hasCompleteEntry && responseStart > 0 && responseEnd > responseStart)
+    ? (responseEnd - responseStart)
     : null;
-  const measuredRttMs = (requestStart > 0 && responseStart >= requestStart)
-    ? Math.max(0.5, responseStart - requestStart)
-    : headerLatencyMs;
+  const resOriginStart = (startTime !== null && responseStart >= startTime) ? startTime : requestStart;
+  const resHeaderMs =
+    hasCompleteEntry && responseStart > 0 && responseStart >= resOriginStart && (startTime !== null || requestStart > 0)
+      ? Math.max(0.5, responseStart - resOriginStart)
+      : null;
+  const requestLatencyMs = resHeaderMs !== null ? Math.max(wallHeaderMs, resHeaderMs) : wallHeaderMs;
 
-  const isSameOriginCacheHit = !isCrossOrigin && (transferSize === 0 || wallTotalMs < 1.2);
-  const isCorsTaoCacheHit = isCrossOrigin && transferSize === 0 && (encodedBodySize || 0) > 0;
-  if (isSameOriginCacheHit || isCorsTaoCacheHit || (isCrossOrigin && wallTotalMs < 0.6)) {
-    return { cachedReject: true, timingSource: 'CACHED', effectiveMs: wallTotalMs, headerLatencyMs: measuredRttMs };
-  }
+  const minExpectedWireBytes = receivedBytes > 0 ? Math.max(1024, Math.floor(receivedBytes * 0.5)) : 0;
+  const isHeaderOnlyOrPartialCache =
+    hasCompleteEntry &&
+    transferSize !== null &&
+    transferSize > 0 &&
+    minExpectedWireBytes > 0 &&
+    transferSize < minExpectedWireBytes;
+  const isSameOriginCacheHit =
+    !isCrossOrigin &&
+    (wallTotalMs < 1.2 || (hasCompleteEntry && transferSize === 0) || isHeaderOnlyOrPartialCache);
+  const isCorsTaoCacheHit =
+    isCrossOrigin &&
+    (wallTotalMs < 0.6 || (hasCompleteEntry && transferSize === 0 && (encodedBodySize || 0) > 0) || isHeaderOnlyOrPartialCache);
 
-  const corsTaoOmitted = isCrossOrigin && (!latest || (transferSize === 0 && responseStart === 0 && (encodedBodySize || 0) === 0));
-  if (corsTaoOmitted) {
+  if (isSameOriginCacheHit || isCorsTaoCacheHit) {
     return {
-      cachedReject: false,
-      timingSource: 'WALL_CLOCK_CORS',
-      effectiveMs: Math.max(6, wallBodyMs),
-      headerLatencyMs: measuredRttMs
+      cachedReject: true,
+      timingSource: 'CACHED',
+      bodyTransferMs: Math.max(0.5, wallBodyMs),
+      effectiveMs: wallTotalMs,
+      headerLatencyMs: requestLatencyMs,
+      endToEndMs: wallTotalMs
     };
   }
 
+  const corsTaoOmitted =
+    isCrossOrigin &&
+    (!hasCompleteEntry || (transferSize === 0 && responseStart === 0 && (encodedBodySize || 0) === 0));
+  const rawBodyMs = (!corsTaoOmitted && resBodyMs !== null) ? Math.max(resBodyMs, wallBodyMs) : wallBodyMs;
+  const bodyTransferMs = Math.max(6, rawBodyMs);
+  const timingSource = corsTaoOmitted
+    ? 'WALL_CLOCK_CORS'
+    : (resBodyMs !== null ? 'RESOURCE_TIMING' : 'WALL_CLOCK');
+
+  // Separate (A) raw body transfer duration from (C) conservative sustained media delivery window,
+  // discounting high TTFB/queueing latency and short single-window Range bursts.
+  const moderateLatencyPenaltyMs = Math.max(0, Math.min(requestLatencyMs, 120) - 30) * 0.35;
+  const highLatencyPenaltyMs = Math.max(0, requestLatencyMs - 120);
+  const payloadRatio = receivedBytes > 0 ? clamp(receivedBytes / PROBE_MAX_BYTES, 0.25, 1) : 1;
+  const shortWindowPenaltyMs = (1 - payloadRatio) * Math.max(18, requestLatencyMs * 0.5);
+  const sustainedWindowMs = Math.max(
+    bodyTransferMs,
+    bodyTransferMs + moderateLatencyPenaltyMs + highLatencyPenaltyMs + shortWindowPenaltyMs
+  );
+  const endToEndMs = Math.max(wallTotalMs, requestLatencyMs + rawBodyMs);
+
   return {
     cachedReject: false,
-    timingSource: resBodyMs !== null ? 'RESOURCE_TIMING' : 'WALL_CLOCK',
-    effectiveMs: Math.max(6, resBodyMs ?? wallBodyMs),
-    headerLatencyMs: measuredRttMs
+    timingSource,
+    bodyTransferMs,
+    effectiveMs: sustainedWindowMs,
+    headerLatencyMs: requestLatencyMs,
+    endToEndMs
   };
 }
 
-async function waitForResourceTimingEntry(href) {
+async function waitForResourceTimingEntry(href, signal = null) {
   try {
-    if (performance.getEntriesByName(href).length) return;
-    await new Promise((resolve) => window.setTimeout(resolve, 15));
+    if (signal && signal.aborted) return;
+    if (typeof performance.getEntriesByName === 'function' && performance.getEntriesByName(href).length) return;
+    await new Promise((resolve) => {
+      let timerId = 0;
+      const onAbort = () => {
+        if (timerId) {
+          if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+            window.clearTimeout(timerId);
+          } else {
+            clearTimeout(timerId);
+          }
+          timerId = 0;
+        }
+        resolve();
+      };
+      if (signal && typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      timerId = window.setTimeout(() => {
+        timerId = 0;
+        if (signal && typeof signal.removeEventListener === 'function') {
+          signal.removeEventListener('abort', onAbort);
+        }
+        resolve();
+      }, 15);
+    });
   } catch { /* ignore */ }
 }
 
@@ -280,8 +398,11 @@ async function runBoundedRangeProbe({
     });
   }
 
-  await waitForResourceTimingEntry(resolved.href);
-  const timing = measureRangeProbeTiming(resolved.href, t0, tHeaders, tStreamEnd);
+  await waitForResourceTimingEntry(resolved.href, ctrl.signal);
+  if (ctrl.signal.aborted) {
+    throw makeProbeAbortError(ctrl.signal.reason);
+  }
+  const timing = measureRangeProbeTiming(resolved.href, t0, tHeaders, tStreamEnd, receivedBytes);
   if (timing.cachedReject && !allowCachedTiming) {
     throw new ProbeRejectError('PROBE_CACHED_REJECT', 'Cached probe response rejected', {
       httpStatus: resp.status,
@@ -289,13 +410,24 @@ async function runBoundedRangeProbe({
     });
   }
 
-  const estMbps = Number(clamp((receivedBytes * 8) / (timing.effectiveMs / 1000) / 1_000_000, 0.05, 45).toFixed(2));
+  const transferMbps = Number(
+    clamp((receivedBytes * 8) / (timing.bodyTransferMs / 1000) / 1_000_000, 0.05, 45).toFixed(2)
+  );
+  const payloadRatio = receivedBytes > 0 ? clamp(receivedBytes / PROBE_MAX_BYTES, 0.25, 1) : 1;
+  const sampleConfidence = payloadRatio < 1 ? (0.45 + (0.55 * payloadRatio)) : 1;
+  const rawSustainedMbps = (receivedBytes * 8) / (timing.effectiveMs / 1000) / 1_000_000;
+  const sustainedMbps = Number(clamp(rawSustainedMbps * sampleConfidence, 0.05, 45).toFixed(2));
+
   return {
     httpStatus: resp.status,
     bytes: receivedBytes,
-    estMbps,
+    transferMbps,
+    sustainedMbps,
+    estMbps: sustainedMbps,
     headerLatencyMs: Number(timing.headerLatencyMs.toFixed(1)),
+    bodyTransferMs: Number(timing.bodyTransferMs.toFixed(1)),
     effectiveMs: Number(timing.effectiveMs.toFixed(1)),
+    endToEndMs: Number(timing.endToEndMs.toFixed(1)),
     timingSource: timing.timingSource
   };
 }
@@ -420,19 +552,28 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   // STALLED_POSTER bounded recovery state
   let wasUnmutedBeforeStall = false;
   let recoveryProbeCount = 0;
+  let recoveryProbeSeq = 0;
   let recoveryProbeTimer = 0;
+  let recoveryProbeAbortTimer = 0;
   let activeRecoveryAbortCtrl = null;
   let posterEpisodeProbeFailures = 0;
   let posterConsecutiveGoodProbes = 0;
   let posterRestartAttemptsEpisode = 0;
   let lastAutoRestartAtMs = 0;
+  let recoveryHealthyPlayMs = 0;
+  let recoveryHealthSamplePerfMs = 0;
+  let recoveryHealthSampleCt = null;
 
   // Buffered capacity reassessment state
   let capacityProbeCount = 0;
+  let capacityProbeSeq = 0;
   let lastCapacityProbeMbps = null;
+  let lastCapacityProbeTransferMbps = null;
   let lastCapacityProbeLatencyMs = null;
+  let lastCapacityProbeTimingSource = null;
   let lastCapacityProbeAtMs = 0;
   let capacityProbeTimer = 0;
+  let capacityProbeAbortTimer = 0;
   let activeCapacityAbortCtrl = null;
   let capacityProbeBackoffUntil = 0;
   let capacityProbeConsecLow = 0;
@@ -466,30 +607,77 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   let isSwitchingQuality = false;
   let lastSwitchSeq = 0;
   let activeUpgradeAbortFn = null;
+  let activeSwitchCleanup = null;
+  let activeInitSeekCleanup = null;
   let lastSeekTs = -1000;
+  let switchStartedAtMs = 0;
+  let switchProgressAtMs = 0;
+  let switchBufSpanSec = 0;
+  let activeSwitchPlayPendingSeq = 0;
+
+  let recoverySeq = 0;
+  let activeRecoveryPromise = null;
+  let activeRecoveryProfileId = null;
+  let activeRecoveryPlaySeq = 0;
+  let activeRecoveryStartedAtMs = 0;
+  let activeRecoveryProgressAtMs = 0;
+  let activeRecoveryBufSpanSec = 0;
+  let recoveryPlayWatchdogTimer = 0;
+  let recoveryTimedOutAwaitingRetry = false;
+  let playRejectedRequiresManualRetry = false;
+  const pendingPlayCancelWaiters = new Set();
 
   let winStartMs = 0;
   let winStartTotalFrames = 0;
   let winStartDroppedFrames = 0;
   let rvfcTimestamps = [];
   let rvfcHandle = 0;
+  let rvfcSeq = 0;
   let liveMeasuredFps = null;
+
+  function clearWinTimeout(id) {
+    if (!id) return;
+    if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(id);
+    } else {
+      clearTimeout(id);
+    }
+  }
+
+  function clearWinInterval(id) {
+    if (!id) return;
+    if (typeof window !== 'undefined' && typeof window.clearInterval === 'function') {
+      window.clearInterval(id);
+    } else {
+      clearInterval(id);
+    }
+  }
+
+  function clearInitSeekListeners() {
+    if (typeof activeInitSeekCleanup === 'function') {
+      const cleanupFn = activeInitSeekCleanup;
+      activeInitSeekCleanup = null;
+      try { cleanupFn(); } catch { /* ignore */ }
+    }
+  }
 
   function clearAllPendingTimeouts() {
     clearWatchdogs();
-    if (upgradeRollbackTimer) { clearTimeout(upgradeRollbackTimer); upgradeRollbackTimer = 0; }
-    if (startupWaitConfirmTimer) { clearTimeout(startupWaitConfirmTimer); startupWaitConfirmTimer = 0; }
-    if (deferredEvalTimer) { clearTimeout(deferredEvalTimer); deferredEvalTimer = 0; }
-    if (bufferSamplerTimer) { clearInterval(bufferSamplerTimer); bufferSamplerTimer = 0; }
-    if (controllerTimer) { clearInterval(controllerTimer); controllerTimer = 0; }
-    if (deepLinkSettleTimer) { clearTimeout(deepLinkSettleTimer); deepLinkSettleTimer = 0; }
+    clearRecoveryPlayWatchdog();
+    cancelRvfcSample();
+    if (upgradeRollbackTimer) { clearWinTimeout(upgradeRollbackTimer); upgradeRollbackTimer = 0; }
+    if (startupWaitConfirmTimer) { clearWinTimeout(startupWaitConfirmTimer); startupWaitConfirmTimer = 0; }
+    if (deferredEvalTimer) { clearWinTimeout(deferredEvalTimer); deferredEvalTimer = 0; }
+    if (bufferSamplerTimer) { clearWinInterval(bufferSamplerTimer); bufferSamplerTimer = 0; }
+    if (controllerTimer) { clearWinInterval(controllerTimer); controllerTimer = 0; }
+    if (deepLinkSettleTimer) { clearWinTimeout(deepLinkSettleTimer); deepLinkSettleTimer = 0; }
     if (removeDeepLinkListeners) { removeDeepLinkListeners(); removeDeepLinkListeners = null; }
   }
 
   function clearDeepLinkDeferredGuard() {
     awaitingDeepLinkScroll = false;
     if (deepLinkSettleTimer) {
-      clearTimeout(deepLinkSettleTimer);
+      clearWinTimeout(deepLinkSettleTimer);
       deepLinkSettleTimer = 0;
     }
     if (removeDeepLinkListeners) {
@@ -609,10 +797,15 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         if (!isCrossOriginEntry && e.transferSize === 0 && e.encodedBodySize > 4096) {
           continue;
         }
-        if (!e.responseStart || e.responseStart <= 0) continue;
-        const durMs = (e.responseEnd || 0) - e.responseStart;
-        if (e.transferSize >= MIN_RES_BYTES_FOR_TP && durMs >= MIN_RES_DUR_MS && durMs < 20000) {
-          const rawMbps = (e.transferSize * 8) / (durMs / 1000) / 1_000_000;
+        if (!e.responseStart || e.responseStart <= 0 || !Number.isFinite(e.responseEnd) || e.responseEnd <= e.responseStart) continue;
+        const durMs = e.responseEnd - e.responseStart;
+        const reqWaitMs =
+          typeof e.requestStart === 'number' && Number.isFinite(e.requestStart) && e.requestStart > 0 && e.responseStart >= e.requestStart
+            ? (e.responseStart - e.requestStart)
+            : 0;
+        const effDurMs = e.transferSize < 524_288 ? (durMs + Math.max(0, reqWaitMs - 120)) : durMs;
+        if (e.transferSize >= MIN_RES_BYTES_FOR_TP && durMs >= MIN_RES_DUR_MS && effDurMs < 20000) {
+          const rawMbps = (e.transferSize * 8) / (effDurMs / 1000) / 1_000_000;
           if (rawMbps > 0.08 && rawMbps < 250) {
             uncachedSamples.push(Math.min(rawMbps, 45.0));
           }
@@ -628,12 +821,11 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     return observedResourceMbps;
   }
 
-  function getBufferedAheadSec() {
-    if (!videoEl.buffered || !videoEl.buffered.length) return 0;
-    const ct = videoEl.currentTime || 0;
-    for (let i = 0; i < videoEl.buffered.length; i++) {
-      const s = videoEl.buffered.start(i);
-      const e = videoEl.buffered.end(i);
+  function getBufferedAheadSec(ranges = getMergedBufferedRanges()) {
+    if (!ranges.length) return 0;
+    const ct = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
+    for (let i = 0; i < ranges.length; i++) {
+      const [s, e] = ranges[i];
       if (ct >= s - 0.15 && ct <= e + 0.1) {
         return Math.max(0, e - ct);
       }
@@ -641,16 +833,45 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     return 0;
   }
 
+  function isBufferedLoopComplete(ranges, duration) {
+    if (!ranges.length || !Number.isFinite(duration) || duration <= 5) return false;
+    if (ranges.length !== 1) return false;
+    const [start, end] = ranges[0];
+    return (
+      start <= LOOP_START_OFFSET_TOLERANCE_SEC &&
+      end >= duration - LOOP_END_OFFSET_TOLERANCE_SEC &&
+      (end - start) >= duration * 0.9
+    );
+  }
+
   function sampleBufferDynamics() {
-    if (destroyed || !selectedProfileId || videoEl.paused || !videoEl.buffered || !videoEl.buffered.length || isSwitchingQuality) return;
+    if (destroyed || !selectedProfileId) return;
+    if (!isPlaybackVisibilityAllowed() || userPosterPreference || fallbackState !== 'NONE') {
+      const keepPosterCtrl =
+        !userPosterPreference &&
+        isPlaybackVisibilityAllowed() &&
+        canMonitorPosterRecovery() &&
+        navigator.onLine !== false &&
+        !readNetworkHints().saveData;
+      stopAdaptiveMonitoring({ keepController: keepPosterCtrl });
+      cancelRvfcSample();
+      return;
+    }
+    const now = performance.now();
+    const rawDur = Number(videoEl.duration);
+    const ranges = getMergedBufferedRanges();
+    isLoopFullyBuffered = !isSwitchingQuality && isBufferedLoopComplete(ranges, rawDur);
+    if (videoEl.paused || !ranges.length || isSwitchingQuality) {
+      updateRecoveryHealthProgress(now);
+      return;
+    }
     const prof = QUALITY_PROFILES[selectedProfileId];
     if (!prof) return;
-    const now = performance.now();
-    const ct = videoEl.currentTime || 0;
-    const dur = Number.isFinite(videoEl.duration) && videoEl.duration > 5 ? videoEl.duration : 22.95;
-    const bufAhead = getBufferedAheadSec();
-    const maxBufEnd = videoEl.buffered.end(videoEl.buffered.length - 1);
-    isLoopFullyBuffered = maxBufEnd >= dur - 0.65;
+    const ct = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
+    const dur = Number.isFinite(rawDur) && rawDur > 5 ? rawDur : 22.95;
+    const bufAhead = getBufferedAheadSec(ranges);
+    const maxBufEnd = ranges[ranges.length - 1][1];
+    updateRecoveryHealthProgress(now);
 
     if (Math.abs(ct - prevSampledCt) > 2.2 || (lastSeekTs > 0 && now - lastSeekTs < 550)) {
       prevSampledBufAhead = bufAhead;
@@ -735,6 +956,16 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         freshCapMbps !== null &&
         (nqeAdvisoryOverridden || freshCapMbps > Math.max(hints.downlink * 1.45, 2.5))
       ) {
+        if (
+          bufFresh &&
+          observedBufferMbps !== null &&
+          lastBufVelocityTs >= lastCapacityProbeAtMs &&
+          activePlayStartMs > 0 &&
+          now - activePlayStartMs > 1800 &&
+          observedBufferMbps < freshCapMbps * 0.7
+        ) {
+          return Number(((freshCapMbps * 0.35) + (observedBufferMbps * 0.65)).toFixed(2));
+        }
         return Number(freshCapMbps.toFixed(2));
       }
       if (
@@ -762,10 +993,19 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     return observedBufferMbps ?? observedResourceMbps ?? freshCapMbps ?? null;
   }
 
-  function checkCodecSupport(profile) {
+  function checkExactCodecSupport(profile) {
     try {
       const exact = videoEl.canPlayType(profile.mimeCodec);
-      if (exact === 'probably' || exact === 'maybe') return exact;
+      return exact === 'probably' || exact === 'maybe' ? exact : '';
+    } catch {
+      return 'maybe';
+    }
+  }
+
+  function checkCodecSupport(profile) {
+    const exact = checkExactCodecSupport(profile);
+    if (exact) return exact;
+    try {
       const generic = videoEl.canPlayType('video/mp4');
       return generic === 'probably' || generic === 'maybe' ? generic : '';
     } catch {
@@ -802,21 +1042,18 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     mc60Result = r60;
     mc30Result = r30;
 
-    if (!mc60Result) {
-      decoderCap = null;
-      return;
+    const failed60 = Boolean(mc60Result && (mc60Result.supported === false || mc60Result.smooth === false));
+    const failed30 = Boolean(mc30Result && (mc30Result.supported === false || mc30Result.smooth === false));
+    let mcCap = null;
+    if (failed60 && !failed30) {
+      mcCap = 'high_30';
+    } else if (failed30) {
+      const rBal = await queryMediaCapabilities(QUALITY_PROFILES.balanced_30);
+      if (destroyed) return;
+      const failedBal = Boolean(rBal && (rBal.supported === false || rBal.smooth === false));
+      mcCap = failedBal ? 'light_30' : 'balanced_30';
     }
-
-    const explicitlyFailed60 = mc60Result.supported === false || mc60Result.smooth === false;
-    if (explicitlyFailed60) {
-      if (mc30Result && (mc30Result.supported === false || mc30Result.smooth === false)) {
-        decoderCap = minTierId(decoderCap, 'balanced_30');
-      } else {
-        decoderCap = minTierId(decoderCap, 'high_30');
-      }
-    } else {
-      decoderCap = null;
-    }
+    decoderCap = mcCap ? minTierId(decoderCap, mcCap) : decoderCap;
   }
 
   async function selectInitialProfile() {
@@ -850,9 +1087,19 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       return { mode: 'poster_lowbw', profileId: null, reason: `Severe low bandwidth (${hints.effectiveType} ${hints.downlink ?? '?'}Mbps) — poster-first` };
     }
 
-    const can60 = checkCodecSupport(QUALITY_PROFILES.high_60);
-    const can30 = checkCodecSupport(QUALITY_PROFILES.high_30);
-    if (!can60 && !can30) {
+    const orderedTiers = ['high_60', 'high_30', 'balanced_30', 'light_30'];
+    let highestExactSupported = null;
+    for (const id of orderedTiers) {
+      if (checkExactCodecSupport(QUALITY_PROFILES[id])) {
+        highestExactSupported = id;
+        break;
+      }
+    }
+    if (highestExactSupported) {
+      if (highestExactSupported !== 'high_60') {
+        decoderCap = minTierId(decoderCap, highestExactSupported);
+      }
+    } else if (!checkCodecSupport(QUALITY_PROFILES.light_30)) {
       return { mode: 'poster_unsupported', profileId: null, reason: 'No H.264/MP4 codec support' };
     }
 
@@ -972,10 +1219,44 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     return isRecoverablePosterFallbackState(fallbackState);
   }
 
+  function canMonitorPosterRecovery() {
+    return fallbackState === 'LOW_BANDWIDTH_POSTER' || isRecoverablePosterFallback();
+  }
+
+  function stopAdaptiveMonitoring({ keepController = false } = {}) {
+    if (bufferSamplerTimer) {
+      clearWinInterval(bufferSamplerTimer);
+      bufferSamplerTimer = 0;
+    }
+    if (!keepController && controllerTimer) {
+      clearWinInterval(controllerTimer);
+      controllerTimer = 0;
+    }
+  }
+
+  function ensureAdaptiveMonitoring({ posterWatchOnly = false } = {}) {
+    if (destroyed || RM || userPosterPreference || !isPlaybackVisibilityAllowed()) return;
+    if (posterWatchOnly) {
+      if (!canMonitorPosterRecovery()) return;
+      const hints = readNetworkHints();
+      if (hints.saveData || !hints.online) return;
+      if (!controllerTimer) {
+        controllerTimer = window.setInterval(evaluateHealthAndAdaptation, CONTROLLER_INTERVAL_MS);
+      }
+      return;
+    }
+    if (!bufferSamplerTimer) {
+      bufferSamplerTimer = window.setInterval(sampleBufferDynamics, BUFFER_SAMPLE_INTERVAL_MS);
+    }
+    if (!controllerTimer) {
+      controllerTimer = window.setInterval(evaluateHealthAndAdaptation, CONTROLLER_INTERVAL_MS);
+    }
+  }
+
   function cancelPendingOutageCheck(why = '') {
     outageCheckSeq += 1;
     if (outageProbeTimer) {
-      clearTimeout(outageProbeTimer);
+      clearWinTimeout(outageProbeTimer);
       outageProbeTimer = 0;
     }
     if (activeOutageAbortCtrl) {
@@ -987,26 +1268,136 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     }
   }
 
+  function notifyPendingPlayCancelWaiters() {
+    if (!pendingPlayCancelWaiters.size) return;
+    for (const notify of [...pendingPlayCancelWaiters]) {
+      try { notify(); } catch { /* ignore */ }
+    }
+  }
+
+  function clearRecoveryPlayWatchdog() {
+    if (recoveryPlayWatchdogTimer) {
+      clearWinTimeout(recoveryPlayWatchdogTimer);
+      recoveryPlayWatchdogTimer = 0;
+    }
+  }
+
+  function cancelPendingRecovery(_why = '') {
+    recoverySeq += 1;
+    activeRecoveryPromise = null;
+    activeRecoveryProfileId = null;
+    activeRecoveryPlaySeq = 0;
+    activeRecoveryStartedAtMs = 0;
+    activeRecoveryProgressAtMs = 0;
+    activeRecoveryBufSpanSec = 0;
+    clearRecoveryPlayWatchdog();
+    clearInitSeekListeners();
+    notifyPendingPlayCancelWaiters();
+  }
+
   function cancelPendingRecoveryProbe(why = '') {
+    recoveryProbeSeq += 1;
+    posterConsecutiveGoodProbes = 0;
     if (recoveryProbeTimer) {
-      clearTimeout(recoveryProbeTimer);
+      clearWinTimeout(recoveryProbeTimer);
       recoveryProbeTimer = 0;
     }
+    if (recoveryProbeAbortTimer) {
+      clearWinTimeout(recoveryProbeAbortTimer);
+      recoveryProbeAbortTimer = 0;
+    }
     if (activeRecoveryAbortCtrl) {
-      try { activeRecoveryAbortCtrl.abort(why || 'Cancelled'); } catch { /* ignore */ }
+      const ctrl = activeRecoveryAbortCtrl;
       activeRecoveryAbortCtrl = null;
+      try { ctrl.abort(why || 'Cancelled'); } catch { /* ignore */ }
     }
   }
 
   function cancelPendingCapacityProbe(why = '') {
+    capacityProbeSeq += 1;
     if (capacityProbeTimer) {
-      clearTimeout(capacityProbeTimer);
+      clearWinTimeout(capacityProbeTimer);
       capacityProbeTimer = 0;
     }
-    if (activeCapacityAbortCtrl) {
-      try { activeCapacityAbortCtrl.abort(why || 'Cancelled'); } catch { /* ignore */ }
-      activeCapacityAbortCtrl = null;
+    if (capacityProbeAbortTimer) {
+      clearWinTimeout(capacityProbeAbortTimer);
+      capacityProbeAbortTimer = 0;
     }
+    if (activeCapacityAbortCtrl) {
+      const ctrl = activeCapacityAbortCtrl;
+      activeCapacityAbortCtrl = null;
+      try { ctrl.abort(why || 'Cancelled'); } catch { /* ignore */ }
+    }
+  }
+
+  function resetRecoveryHealthyStreak() {
+    recoveryHealthyPlayMs = 0;
+    recoveryHealthSamplePerfMs = 0;
+    recoveryHealthSampleCt = null;
+  }
+
+  function recordPosterEpisodeEntry() {
+    const inRecoveryEpisode =
+      lastAutoRestartAtMs > 0 || posterRestartAttemptsEpisode > 0 || posterEpisodeProbeFailures > 0;
+    posterConsecutiveGoodProbes = 0;
+    if (inRecoveryEpisode) {
+      posterEpisodeProbeFailures += 1;
+    } else {
+      posterEpisodeProbeFailures = 0;
+      posterRestartAttemptsEpisode = 0;
+    }
+    resetRecoveryHealthyStreak();
+  }
+
+  function markAutomaticRecoveryRestart(now = performance.now()) {
+    posterConsecutiveGoodProbes = 0;
+    posterRestartAttemptsEpisode += 1;
+    lastAutoRestartAtMs = now;
+    lastNetworkImproveTs = now;
+    throughputEpochTs = now;
+    resetRecoveryHealthyStreak();
+  }
+
+  function updateRecoveryHealthProgress(now = performance.now()) {
+    const inEpisode = lastAutoRestartAtMs > 0 || posterRestartAttemptsEpisode > 0 || posterEpisodeProbeFailures > 0;
+    const healthy =
+      inEpisode && !destroyed && selectedProfileId !== null && playbackState === 'ACTIVE' &&
+      fallbackState === 'NONE' && !userPosterPreference && !videoEl.paused && !videoEl.error &&
+      hasDecodedFirstFrame && isPlaybackVisibilityAllowed() && activeWaitStartMs === null &&
+      videoEl.readyState >= 3 && healthState !== 'CRITICAL' && !isSwitchingQuality;
+    if (!healthy) {
+      recoveryHealthSamplePerfMs = 0;
+      recoveryHealthSampleCt = null;
+      return;
+    }
+
+    const ct = Number.isFinite(videoEl.currentTime) && videoEl.currentTime >= 0 ? videoEl.currentTime : 0;
+    const dtMs = recoveryHealthSamplePerfMs > 0 ? now - recoveryHealthSamplePerfMs : -1;
+    if (dtMs === 0) return;
+
+    if (recoveryHealthSamplePerfMs > 0 && recoveryHealthSampleCt !== null && dtMs > 0 && dtMs <= 2500) {
+      const rawDur = Number(videoEl.duration);
+      const dur = Number.isFinite(rawDur) && rawDur > 5 ? rawDur : 22.95;
+      const wrapped = recoveryHealthSampleCt > dur * 0.7 && ct < dur * 0.3;
+      const rawDelta = ct >= recoveryHealthSampleCt
+        ? (ct - recoveryHealthSampleCt)
+        : (wrapped ? Math.max(0, (dur - recoveryHealthSampleCt) + ct) : -1);
+      const dtSec = dtMs / 1000;
+      if (rawDelta >= 0.04 && rawDelta <= (dtSec * 2.0) + 0.35) {
+        recoveryHealthyPlayMs += Math.min(dtMs, Math.min(rawDelta, dtSec * 1.25) * 1250);
+        if (recoveryHealthyPlayMs >= RECOVERY_EPISODE_GRADUATE_PLAY_MS) {
+          posterEpisodeProbeFailures = 0;
+          posterConsecutiveGoodProbes = 0;
+          posterRestartAttemptsEpisode = 0;
+          lastAutoRestartAtMs = 0;
+          recoveryHealthyPlayMs = 0;
+        }
+      } else if (rawDelta >= 0 && rawDelta < 0.04 && dtMs < 1000) {
+        return;
+      }
+    }
+    recoveryHealthSamplePerfMs = now;
+    recoveryHealthSampleCt = ct;
   }
 
   function resetOutageSessionActiveFlags() {
@@ -1014,9 +1405,42 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     deferredMediaErrorProfileId = null;
   }
 
+  function clearSwitchProgressState() {
+    switchStartedAtMs = 0;
+    switchProgressAtMs = 0;
+    switchBufSpanSec = 0;
+    activeSwitchPlayPendingSeq = 0;
+  }
+
+  function resetSwitchProgressTracking(now = performance.now()) {
+    switchStartedAtMs = now;
+    switchProgressAtMs = now;
+    switchBufSpanSec = getTotalBufferedSpanSec();
+  }
+
+  function refreshSwitchProgressSample(now = performance.now()) {
+    if (!isSwitchingQuality) return;
+    const span = getTotalBufferedSpanSec();
+    if (span > switchBufSpanSec + 0.04) {
+      switchBufSpanSec = span;
+      switchProgressAtMs = now;
+    }
+  }
+
   function clearWatchdogs() {
-    if (startupWatchdogTimer) { clearTimeout(startupWatchdogTimer); startupWatchdogTimer = 0; }
-    if (rebufferWatchdogTimer) { clearTimeout(rebufferWatchdogTimer); rebufferWatchdogTimer = 0; }
+    if (startupWatchdogTimer) { clearWinTimeout(startupWatchdogTimer); startupWatchdogTimer = 0; }
+    if (rebufferWatchdogTimer) { clearWinTimeout(rebufferWatchdogTimer); rebufferWatchdogTimer = 0; }
+    if (startupWaitConfirmTimer) { clearWinTimeout(startupWaitConfirmTimer); startupWaitConfirmTimer = 0; }
+    if (upgradeRollbackTimer) { clearWinTimeout(upgradeRollbackTimer); upgradeRollbackTimer = 0; }
+    clearSwitchProgressState();
+  }
+
+  function cancelRvfcSample() {
+    rvfcSeq += 1;
+    if (rvfcHandle && typeof videoEl.cancelVideoFrameCallback === 'function') {
+      try { videoEl.cancelVideoFrameCallback(rvfcHandle); } catch { /* ignore */ }
+    }
+    rvfcHandle = 0;
   }
 
   function resetHealthWindow() {
@@ -1026,10 +1450,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     const q = typeof videoEl.getVideoPlaybackQuality === 'function' ? videoEl.getVideoPlaybackQuality() : null;
     winStartTotalFrames = q ? q.totalVideoFrames : 0;
     winStartDroppedFrames = q ? q.droppedVideoFrames : 0;
-    if (rvfcHandle && typeof videoEl.cancelVideoFrameCallback === 'function') {
-      try { videoEl.cancelVideoFrameCallback(rvfcHandle); } catch { /* ignore */ }
-    }
-    rvfcHandle = 0;
+    cancelRvfcSample();
     rvfcTimestamps = [];
     liveMeasuredFps = null;
   }
@@ -1048,6 +1469,18 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         resilienceLabel.textContent = pillLabel;
       }
     }
+    if (active) {
+      cancelRvfcSample();
+      if (!activeRecoveryPromise) {
+        const keepCtrl =
+          (nextFallbackState === 'LOW_BANDWIDTH_POSTER' || isRecoverablePosterFallbackState(nextFallbackState)) &&
+          !userPosterPreference &&
+          isPlaybackVisibilityAllowed() &&
+          navigator.onLine !== false &&
+          !readNetworkHints().saveData;
+        stopAdaptiveMonitoring({ keepController: keepCtrl });
+      }
+    }
     if (!isRecoverablePosterFallbackState(nextFallbackState)) {
       cancelPendingRecoveryProbe(`Exit ${nextFallbackState}`);
     }
@@ -1055,6 +1488,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function captureSwitchBridgeFrame() {
     if (!switchBridgeCanvas || !videoEl) return false;
+    const hasExistingBridgeFrame =
+      !switchBridgeCanvas.hidden &&
+      switchBridgeCanvas.width > 1 &&
+      switchBridgeCanvas.height > 1;
     try {
       if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
         switchBridgeCanvas.width = videoEl.videoWidth;
@@ -1067,6 +1504,9 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         }
       }
     } catch { /* ignore */ }
+    if (hasExistingBridgeFrame) {
+      return true;
+    }
     switchBridgeCanvas.hidden = true;
     return false;
   }
@@ -1100,16 +1540,21 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   function markFirstDecodedFrame() {
-    if (destroyed) return;
+    if (destroyed || isSwitchingQuality || videoEl.seeking || videoEl.error) return;
     if (!hasDecodedFirstFrame) {
       hasDecodedFirstFrame = true;
       clearSwitchBridgeFrame();
       if (startupWatchdogTimer) {
-        clearTimeout(startupWatchdogTimer);
+        clearWinTimeout(startupWatchdogTimer);
         startupWatchdogTimer = 0;
       }
-      if (fallbackState === 'NONE' || isRecoverablePosterFallback()) {
-        resetOutageSessionActiveFlags();
+      // Decoded frames alone cannot dismiss an active fallback poster; recovery confirmation owns poster exit.
+      if (
+        fallbackState === 'NONE' &&
+        !userPosterPreference &&
+        !videoEl.error &&
+        isPlaybackVisibilityAllowed()
+      ) {
         setPosterFallbackMode('NONE');
       }
     }
@@ -1117,21 +1562,59 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function scheduleRvfcSample() {
     if (destroyed || rvfcHandle || typeof videoEl.requestVideoFrameCallback !== 'function') return;
+    if (!isPlaybackVisibilityAllowed() || videoEl.paused || playbackState !== 'ACTIVE' || fallbackState !== 'NONE') return;
+    if (isSwitchingQuality || videoEl.seeking || videoEl.error) return;
+    if (hasDecodedFirstFrame && selectedProfileId !== 'high_60') return;
+
+    const cbSeq = ++rvfcSeq;
+    const expectedProfileId = selectedProfileId;
+    const expectedSwitchSeq = lastSwitchSeq;
+    const expectedRecoverySeq = recoverySeq;
+    const expectedSrcFallback = videoEl.src || videoEl.currentSrc || videoEl.getAttribute?.('src') || '';
+
     const onFrame = (now) => {
-      rvfcHandle = 0;
-      if (destroyed) return;
-      markFirstDecodedFrame();
-      if (!videoEl.paused && playbackState === 'ACTIVE') {
-        rvfcTimestamps.push(now);
-        if (rvfcTimestamps.length > 90) rvfcTimestamps.shift();
-        if (rvfcTimestamps.length >= 12) {
-          const spanMs = rvfcTimestamps[rvfcTimestamps.length - 1] - rvfcTimestamps[0];
-          if (spanMs >= 350) {
-            liveMeasuredFps = Number((((rvfcTimestamps.length - 1) * 1000) / spanMs).toFixed(1));
-          }
-        }
-        rvfcHandle = videoEl.requestVideoFrameCallback(onFrame);
+      if (cbSeq === rvfcSeq) {
+        rvfcHandle = 0;
       }
+      if (
+        destroyed ||
+        cbSeq !== rvfcSeq ||
+        expectedSwitchSeq !== lastSwitchSeq ||
+        expectedRecoverySeq !== recoverySeq ||
+        expectedProfileId !== selectedProfileId ||
+        isSwitchingQuality ||
+        videoEl.seeking ||
+        Boolean(videoEl.error) ||
+        !isPlaybackVisibilityAllowed() ||
+        videoEl.paused ||
+        playbackState !== 'ACTIVE' ||
+        fallbackState !== 'NONE'
+      ) {
+        return;
+      }
+      const expectedProf = expectedProfileId ? QUALITY_PROFILES[expectedProfileId] : null;
+      if (expectedProf && !doesVideoMatchProfileSource(expectedProf)) {
+        return;
+      }
+      if (!expectedProf && expectedSrcFallback) {
+        const curSrc = videoEl.currentSrc || videoEl.src || videoEl.getAttribute?.('src') || '';
+        if (curSrc && curSrc !== expectedSrcFallback) return;
+      }
+      markFirstDecodedFrame();
+      if (selectedProfileId !== 'high_60') {
+        rvfcTimestamps = [];
+        liveMeasuredFps = null;
+        return;
+      }
+      rvfcTimestamps.push(now);
+      if (rvfcTimestamps.length > 90) rvfcTimestamps.shift();
+      if (rvfcTimestamps.length >= 12) {
+        const spanMs = rvfcTimestamps[rvfcTimestamps.length - 1] - rvfcTimestamps[0];
+        if (spanMs >= 350) {
+          liveMeasuredFps = Number((((rvfcTimestamps.length - 1) * 1000) / spanMs).toFixed(1));
+        }
+      }
+      scheduleRvfcSample();
     };
     rvfcHandle = videoEl.requestVideoFrameCallback(onFrame);
   }
@@ -1139,15 +1622,17 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   function computeBestUpgradeCandidate(hints, obsMbps) {
     if (hints.saveData || !hints.online || userPosterPreference || !obsMbps) return selectedProfileId;
     const now = performance.now();
-    const rawRtt = hints.available && hints.rtt !== null ? hints.rtt : 50;
+    const hasFreshProbeLatency = hasFreshCapacityProbe(now) && lastCapacityProbeLatencyMs !== null;
+    const measuredProbeRtt = hasFreshProbeLatency ? Math.max(5, Math.round(lastCapacityProbeLatencyMs)) : null;
+    const rawRtt = hints.available && hints.rtt !== null ? hints.rtt : (measuredProbeRtt ?? 50);
     const rawEffType = hints.available ? hints.effectiveType : null;
     const freshEmpOverride =
       nqeAdvisoryOverridden &&
       networkCapSource !== 'empirical_stall' &&
       hasFreshCapacityProbe(now);
-    const rtt = freshEmpOverride && lastCapacityProbeLatencyMs !== null
-      ? Math.min(rawRtt, Math.max(5, Math.round(lastCapacityProbeLatencyMs)))
-      : rawRtt;
+    const rtt = freshEmpOverride && measuredProbeRtt !== null
+      ? measuredProbeRtt
+      : (measuredProbeRtt !== null ? Math.max(rawRtt, measuredProbeRtt) : rawRtt);
     const effType = freshEmpOverride ? '4g' : rawEffType;
 
     let netTarget = 'light_30';
@@ -1192,8 +1677,11 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function canScheduleRecoveryProbe() {
     if (!isRecoverablePosterFallback()) return { allowed: false, blockReason: 'NOT_RECOVERABLE_POSTER' };
+    if (activeRecoveryPromise) return { allowed: false, blockReason: 'RECOVERY_IN_FLIGHT' };
+    if (playRejectedRequiresManualRetry) return { allowed: false, blockReason: 'PLAY_REJECTED_MANUAL_RETRY' };
     if (RM) return { allowed: false, blockReason: 'REDUCED_MOTION' };
     if (userPosterPreference) return { allowed: false, blockReason: 'USER_OR_MANUAL' };
+    if (fallbackWrap && !fallbackWrap.hidden) return { allowed: false, blockReason: 'AUTOPLAY_USER_GESTURE_REQUIRED' };
     const hints = readNetworkHints();
     if (hints.saveData) return { allowed: false, blockReason: 'SAVE_DATA' };
     if (hints.online === false || navigator.onLine === false) return { allowed: false, blockReason: 'OFFLINE' };
@@ -1225,18 +1713,26 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     const gate = canScheduleRecoveryProbe();
     if (!gate.allowed) return;
 
-    const probeSeq = recoveryProbeCount + 1;
+    const seq = ++recoveryProbeSeq;
+    const probeNum = recoveryProbeCount + 1;
     const baseSrc = QUALITY_PROFILES.light_30.src;
-    const probeUrl = `${baseSrc}?cmfl_probe=${probeSeq}&ts=${Date.now()}`;
+    const probeUrl = `${baseSrc}?cmfl_probe=${probeNum}&ts=${Date.now()}`;
     const ctrl = new AbortController();
     activeRecoveryAbortCtrl = ctrl;
     let timedOut = false;
-    const abortTimer = window.setTimeout(() => {
+    if (recoveryProbeAbortTimer) {
+      clearWinTimeout(recoveryProbeAbortTimer);
+    }
+    recoveryProbeAbortTimer = window.setTimeout(() => {
+      recoveryProbeAbortTimer = 0;
       timedOut = true;
       try { ctrl.abort('Probe timeout'); } catch { /* ignore */ }
     }, 6500);
 
-    recoveryProbeCount = probeSeq;
+    recoveryProbeCount = probeNum;
+
+    let nextScheduleDelayMs = undefined;
+    let shouldStartRecovery = false;
 
     try {
       const res = await runBoundedRangeProbe({
@@ -1246,46 +1742,60 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         minValidBytes: PROBE_MIN_VALID_BYTES
       });
 
-      if (destroyed) return;
-      const postGate = canScheduleRecoveryProbe();
-      if (!postGate.allowed) return;
-
-      const hints = readNetworkHints();
-      if (hints.saveData || !hints.online || res.estMbps < POSTER_PROBE_MIN_MBPS) {
+      if (!destroyed && seq === recoveryProbeSeq && !ctrl.signal.aborted) {
+        const postGate = canScheduleRecoveryProbe();
+        if (!postGate.allowed) {
+          posterConsecutiveGoodProbes = 0;
+        } else {
+          const hints = readNetworkHints();
+          if (hints.saveData || !hints.online || res.estMbps < POSTER_PROBE_MIN_MBPS) {
+            posterConsecutiveGoodProbes = 0;
+            posterEpisodeProbeFailures += 1;
+            nextScheduleDelayMs = null;
+          } else {
+            posterConsecutiveGoodProbes += 1;
+            if (posterConsecutiveGoodProbes < 2) {
+              nextScheduleDelayMs = POSTER_PROBE_CONFIRM_DELAY_MS;
+            } else {
+              markAutomaticRecoveryRestart(performance.now());
+              stallTimestamps = [];
+              if (wasUnmutedBeforeStall && savedSoundPref === null) {
+                savedSoundPref = 'on';
+              }
+              networkCap = 'light_30';
+              networkCapSource = 'poster_recovery';
+              shouldStartRecovery = true;
+            }
+          }
+        }
+      }
+    } catch (err) {
+      const wasExternallyAborted =
+        destroyed ||
+        seq !== recoveryProbeSeq ||
+        (err && err.name === 'AbortError' && !timedOut);
+      if (!wasExternallyAborted) {
         posterConsecutiveGoodProbes = 0;
         posterEpisodeProbeFailures += 1;
-        scheduleNextRecoveryProbe();
-        return;
+        nextScheduleDelayMs = null;
       }
-
-      posterConsecutiveGoodProbes += 1;
-      if (posterConsecutiveGoodProbes < 2) {
-        scheduleNextRecoveryProbe(POSTER_PROBE_CONFIRM_DELAY_MS);
-        return;
-      }
-
-      posterConsecutiveGoodProbes = 0;
-      posterRestartAttemptsEpisode += 1;
-      lastAutoRestartAtMs = performance.now();
-      lastNetworkImproveTs = lastAutoRestartAtMs;
-      throughputEpochTs = lastAutoRestartAtMs;
-      stallTimestamps = [];
-      if (wasUnmutedBeforeStall && savedSoundPref === null) {
-        savedSoundPref = 'on';
-      }
-      networkCap = 'light_30';
-      networkCapSource = 'poster_recovery';
-      await loadAndStartSelectedProfile('light_30', { preserveTime: true });
-    } catch (err) {
-      if (destroyed || (err && err.name === 'AbortError' && !timedOut)) return;
-      posterConsecutiveGoodProbes = 0;
-      posterEpisodeProbeFailures += 1;
-      scheduleNextRecoveryProbe();
     } finally {
-      clearTimeout(abortTimer);
+      if (recoveryProbeAbortTimer) {
+        clearWinTimeout(recoveryProbeAbortTimer);
+        recoveryProbeAbortTimer = 0;
+      }
       if (activeRecoveryAbortCtrl === ctrl) {
         activeRecoveryAbortCtrl = null;
       }
+    }
+
+    if (destroyed || seq !== recoveryProbeSeq) return;
+    if (shouldStartRecovery) {
+      if (!activeRecoveryPromise) {
+        await loadAndStartSelectedProfile('light_30', { preserveTime: true });
+      }
+    } else if (nextScheduleDelayMs !== undefined) {
+      scheduleNextRecoveryProbe(nextScheduleDelayMs);
     }
   }
 
@@ -1330,18 +1840,23 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     const gate = canScheduleCapacityProbe();
     if (!gate.allowed) return;
 
-    const probeSeq = capacityProbeCount + 1;
+    const seq = ++capacityProbeSeq;
+    const probeNum = capacityProbeCount + 1;
     const baseSrc = QUALITY_PROFILES.light_30.src;
-    const probeUrl = `${baseSrc}?cmfl_cap_probe=${probeSeq}&ts=${Date.now()}`;
+    const probeUrl = `${baseSrc}?cmfl_cap_probe=${probeNum}&ts=${Date.now()}`;
     const ctrl = new AbortController();
     activeCapacityAbortCtrl = ctrl;
     let timedOut = false;
-    const abortTimer = window.setTimeout(() => {
+    if (capacityProbeAbortTimer) {
+      clearWinTimeout(capacityProbeAbortTimer);
+    }
+    capacityProbeAbortTimer = window.setTimeout(() => {
+      capacityProbeAbortTimer = 0;
       timedOut = true;
       try { ctrl.abort('Capacity probe timeout'); } catch { /* ignore */ }
     }, 5500);
 
-    capacityProbeCount = probeSeq;
+    capacityProbeCount = probeNum;
     capacityProbeState = 'PROBING';
 
     try {
@@ -1352,13 +1867,15 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         minValidBytes: PROBE_MIN_VALID_BYTES
       });
 
-      if (destroyed) return;
+      if (destroyed || seq !== capacityProbeSeq || ctrl.signal.aborted) return;
       const hints = readNetworkHints();
       const postGate = canScheduleCapacityProbe(hints, performance.now());
       if (!postGate.allowed && postGate.reason !== 'FRESH_CAPACITY_EVIDENCE') return;
 
       lastCapacityProbeMbps = res.estMbps;
+      lastCapacityProbeTransferMbps = res.transferMbps;
       lastCapacityProbeLatencyMs = res.headerLatencyMs;
+      lastCapacityProbeTimingSource = res.timingSource;
       lastCapacityProbeAtMs = performance.now();
 
       const advisoryDown = hints.available && hints.downlink !== null ? hints.downlink : 0;
@@ -1385,36 +1902,109 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         capacityProbeState = capacityProbeCount >= CAPACITY_PROBE_MAX_SESSION ? 'BACKOFF' : 'CONFIRMED_CONSTRAINED';
       }
     } catch (err) {
-      if (destroyed || (err && err.name === 'AbortError' && !timedOut)) return;
+      if (
+        destroyed ||
+        seq !== capacityProbeSeq ||
+        (err && err.name === 'AbortError' && !timedOut)
+      ) {
+        return;
+      }
       capacityProbeConsecLow += 1;
       const boIdx = Math.min(capacityProbeConsecLow - 1, CAPACITY_PROBE_BACKOFF_SCHEDULE_MS.length - 1);
       capacityProbeBackoffUntil = performance.now() + CAPACITY_PROBE_BACKOFF_SCHEDULE_MS[boIdx];
       capacityProbeState = 'REJECTED';
     } finally {
-      clearTimeout(abortTimer);
+      if (capacityProbeAbortTimer) {
+        clearWinTimeout(capacityProbeAbortTimer);
+        capacityProbeAbortTimer = 0;
+      }
       if (activeCapacityAbortCtrl === ctrl) {
         activeCapacityAbortCtrl = null;
       }
     }
   }
 
+  function cancelActiveQualitySwitch(_why = '', { clearBridge = true } = {}) {
+    lastSwitchSeq += 1;
+    activeUpgradeAbortFn = null;
+    clearWatchdogs();
+    if (typeof activeSwitchCleanup === 'function') {
+      const cleanupFn = activeSwitchCleanup;
+      activeSwitchCleanup = null;
+      try { cleanupFn(); } catch { /* ignore */ }
+    }
+    isSwitchingQuality = false;
+    cancelRvfcSample();
+    if (clearBridge) {
+      clearSwitchBridgeFrame();
+    }
+    notifyPendingPlayCancelWaiters();
+  }
+
+  function attachSwitchTransactionListeners(txSeq, { resumeTime, onPlaying }) {
+    if (typeof activeSwitchCleanup === 'function') {
+      const prevCleanup = activeSwitchCleanup;
+      activeSwitchCleanup = null;
+      try { prevCleanup(); } catch { /* ignore */ }
+    }
+
+    let seekApplied = false;
+    let settled = false;
+
+    const cleanup = () => {
+      videoEl.removeEventListener('durationchange', applySeek);
+      videoEl.removeEventListener('loadedmetadata', applySeek);
+      videoEl.removeEventListener('playing', handlePlaying);
+    };
+
+    const applySeek = () => {
+      if (destroyed || lastSwitchSeq !== txSeq || seekApplied) {
+        if (destroyed || lastSwitchSeq !== txSeq) {
+          videoEl.removeEventListener('durationchange', applySeek);
+          videoEl.removeEventListener('loadedmetadata', applySeek);
+        }
+        return;
+      }
+      if (resumeTime > 0.05 && Number.isFinite(videoEl.duration) && resumeTime < videoEl.duration) {
+        seekApplied = true;
+        seekVideoSafely(resumeTime);
+        videoEl.removeEventListener('durationchange', applySeek);
+        videoEl.removeEventListener('loadedmetadata', applySeek);
+      }
+    };
+
+    const handlePlaying = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (activeSwitchCleanup === cleanup) {
+        activeSwitchCleanup = null;
+      }
+      if (destroyed || lastSwitchSeq !== txSeq) return;
+      onPlaying();
+    };
+
+    activeSwitchCleanup = cleanup;
+    videoEl.addEventListener('durationchange', applySeek);
+    videoEl.addEventListener('loadedmetadata', applySeek);
+    videoEl.addEventListener('playing', handlePlaying);
+  }
+
   function enterStalledPosterMode(pillText = 'Retry Film') {
     if (destroyed) return;
+    clearWatchdogs();
+    cancelPendingRecovery('Entered STALLED_POSTER');
     cancelPendingCapacityProbe('Entered STALLED_POSTER');
-    const now = performance.now();
-    wasUnmutedBeforeStall = !videoEl.muted || savedSoundPref === 'on';
-    const failedRecentRestart = lastAutoRestartAtMs > 0 && (now - lastAutoRestartAtMs) < 14000;
-    if (failedRecentRestart) {
-      posterEpisodeProbeFailures += 1;
-      posterConsecutiveGoodProbes = 0;
-    } else {
-      posterEpisodeProbeFailures = 0;
-      posterConsecutiveGoodProbes = 0;
-      posterRestartAttemptsEpisode = 0;
+    cancelActiveQualitySwitch('Entered STALLED_POSTER');
+    if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+      lastPreservedTimestamp = videoEl.currentTime;
     }
+    wasUnmutedBeforeStall = !videoEl.muted || savedSoundPref === 'on';
+    recordPosterEpisodeEntry();
     playbackState = 'STALLED';
     try { videoEl.pause(); } catch { /* ignore */ }
     setPosterFallbackMode('STALLED_POSTER', pillText);
+    ensureAdaptiveMonitoring({ posterWatchOnly: true });
     scheduleNextRecoveryProbe();
   }
 
@@ -1430,8 +2020,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
   function enterMediaErrorOrOfflinePoster(nextState, pillLabel, { outageConfirmed = false } = {}) {
     if (destroyed) return;
+    playRejectedRequiresManualRetry = false;
+    cancelPendingRecovery(`Entered ${nextState}`);
     cancelPendingCapacityProbe(`Entered ${nextState}`);
-    isSwitchingQuality = false;
+    cancelActiveQualitySwitch(`Entered ${nextState}`);
     if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
       lastPreservedTimestamp = Math.max(lastPreservedTimestamp, videoEl.currentTime);
     }
@@ -1442,11 +2034,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     if (outageConfirmed) {
       originOutageRecoveryEligible = true;
       selectedProfileId = null;
-      posterEpisodeProbeFailures = 0;
-      posterConsecutiveGoodProbes = 0;
-      posterRestartAttemptsEpisode = 0;
+      recordPosterEpisodeEntry();
     } else {
       originOutageRecoveryEligible = false;
+      resetRecoveryHealthyStreak();
     }
 
     playbackState = 'POSTER_FALLBACK';
@@ -1462,14 +2053,22 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
     setPosterFallbackMode(nextState, pillLabel);
     if (outageConfirmed) {
+      ensureAdaptiveMonitoring({ posterWatchOnly: true });
       scheduleNextRecoveryProbe();
     }
     updateSoundButtonUi();
   }
 
-  function proceedWithStandardErrorFallback(failedProfileId, reasonText) {
+  function proceedWithStandardErrorFallback(failedProfileId, reasonText, { isDecodeError = false } = {}) {
     if (destroyed) return;
-    isSwitchingQuality = false;
+    cancelActiveQualitySwitch('Proceeding with error fallback', { clearBridge: false });
+    if (isDecodeError && failedProfileId && QUALITY_PROFILES[failedProfileId]) {
+      const nextCpu = QUALITY_PROFILES[failedProfileId].nextLowerCpu;
+      if (nextCpu) {
+        decoderCap = minTierId(decoderCap, nextCpu);
+      }
+      failedUpgradeBackoffUntil[failedProfileId] = performance.now() + FAILED_UPGRADE_BACKOFF_MS;
+    }
     if (failedProfileId && failedProfileId !== 'light_30') {
       const nextNet = QUALITY_PROFILES[failedProfileId]?.nextLowerNet || 'light_30';
       networkCap = nextNet;
@@ -1543,7 +2142,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       };
     } finally {
       if (outageProbeTimer) {
-        clearTimeout(outageProbeTimer);
+        clearWinTimeout(outageProbeTimer);
         outageProbeTimer = 0;
       }
       if (activeOutageAbortCtrl === ctrl) {
@@ -1623,7 +2222,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   function armStartupWatchdog() {
-    if (startupWatchdogTimer) clearTimeout(startupWatchdogTimer);
+    if (startupWatchdogTimer) clearWinTimeout(startupWatchdogTimer);
     if (destroyed || !selectedProfileId || RM) return;
 
     const timeoutMs = selectedProfileId === 'high_60'
@@ -1632,19 +2231,48 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
 
     startupWatchdogTimer = window.setTimeout(() => {
       startupWatchdogTimer = 0;
-      if (destroyed || RM || !isFilmOnScreen || document.hidden || isSwitchingQuality) return;
-      if (!hasDecodedFirstFrame && videoEl.readyState < 2) {
+      if (destroyed || RM || !isFilmOnScreen || document.hidden || pausedByScrollHide || pausedByTabHide || fallbackState !== 'NONE') return;
+      if (isSwitchingQuality && latestSwitchDirection === 'upgrade') return;
+
+      const isSwitchPlayPending = isSwitchingQuality && activeSwitchPlayPendingSeq === lastSwitchSeq;
+      if (isSwitchingQuality && !videoEl.seeking && videoEl.readyState >= 2 && !isSwitchPlayPending) {
+        return;
+      }
+
+      const now = performance.now();
+      if (isSwitchingQuality) {
+        refreshSwitchProgressSample(now);
+        const elapsed = switchStartedAtMs > 0 ? now - switchStartedAtMs : 0;
+        const staleMs = switchProgressAtMs > 0 ? now - switchProgressAtMs : elapsed;
+        const maxSwitchWaitMs = Math.max(RECOVERY_MAX_PLAY_WAIT_MS, timeoutMs * 3);
+        const stillProgressing =
+          !videoEl.error &&
+          elapsed < maxSwitchWaitMs &&
+          staleMs <= RECOVERY_PROGRESS_GRACE_MS &&
+          switchBufSpanSec > 0.04;
+        if (stillProgressing) {
+          armStartupWatchdog();
+          return;
+        }
+      }
+
+      const timedOutOnActiveSwitch =
+        isSwitchingQuality &&
+        (videoEl.readyState < 2 || videoEl.seeking || isSwitchPlayPending);
+      if (timedOutOnActiveSwitch || (!hasDecodedFirstFrame && videoEl.readyState < 2)) {
+        if (timedOutOnActiveSwitch) {
+          cancelActiveQualitySwitch('Startup watchdog timeout on active switch', { clearBridge: false });
+        }
         const curProf = QUALITY_PROFILES[selectedProfileId];
         const nextNet = curProf?.nextLowerNet;
         if (nextNet) {
-          const now = performance.now();
           const hints = readNetworkHints();
           const choice = chooseNetworkDowngradeTarget(curProf, hints, getEffectiveObservedThroughputMbps(hints), true, now, { isStartupTimeout: true });
           networkCap = choice.targetId;
           networkCapSource = 'empirical_stall';
           nqeAdvisoryOverridden = false;
           capacityProbeBackoffUntil = Math.max(capacityProbeBackoffUntil, now + CAPACITY_PROBE_BACKOFF_SCHEDULE_MS[0]);
-          switchProfile('downgrade', choice.targetId, `Startup timeout > ${timeoutMs}ms`);
+          switchProfile('downgrade', choice.targetId, `Startup timeout > ${timeoutMs}ms`, { forceResume: timedOutOnActiveSwitch });
         } else {
           enterStalledPosterMode('Play / Retry Film');
         }
@@ -1652,75 +2280,596 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     }, timeoutMs);
   }
 
-  async function resumePreservedPlayback() {
-    if (destroyed || RM || document.hidden || !isFilmOnScreen || playbackState === 'REDUCED_MOTION_PAUSED') return;
-    if (fallbackState !== 'NONE') return;
-    if (!videoEl.getAttribute('src') && !videoEl.currentSrc) return;
+  function getConfiguredVideoSource() {
+    const hasAttr = typeof videoEl.hasAttribute === 'function' ? videoEl.hasAttribute('src') : null;
+    const attrSrc = typeof videoEl.getAttribute === 'function' ? videoEl.getAttribute('src') : null;
+    const propSrc = typeof videoEl.src === 'string' ? videoEl.src.trim() : '';
+    if (hasAttr === false && !propSrc) return '';
+    if (typeof attrSrc === 'string' && attrSrc.trim()) return attrSrc.trim();
+    return propSrc;
+  }
 
-    videoEl.loop = true;
-    if (!videoEl.muted) {
-      videoEl.volume = BASE_SOUND_VOLUME;
+  function doesVideoMatchProfileSource(prof) {
+    if (!prof || !prof.src) return false;
+    const targetUrl = resolveComparableMediaUrl(prof.src);
+    if (!targetUrl) return false;
+    const configuredSrc = getConfiguredVideoSource();
+    if (!configuredSrc || resolveComparableMediaUrl(configuredSrc) !== targetUrl) {
+      return false;
+    }
+    const curSrc = typeof videoEl.currentSrc === 'string' ? videoEl.currentSrc.trim() : '';
+    if (curSrc && resolveComparableMediaUrl(curSrc) !== targetUrl) {
+      return false;
+    }
+    return true;
+  }
+
+  function getMergedBufferedRanges() {
+    const ranges = [];
+    try {
+      const br = videoEl.buffered;
+      const len = br && typeof br.length === 'number' ? br.length : 0;
+      for (let i = 0; i < len; i += 1) {
+        const start = br.start(i);
+        const end = br.end(i);
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start) {
+          ranges.push([start, end]);
+        }
+      }
+    } catch {
+      return [];
+    }
+    if (ranges.length <= 1) return ranges;
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [ranges[0].slice()];
+    for (let i = 1; i < ranges.length; i += 1) {
+      const prev = merged[merged.length - 1];
+      const cur = ranges[i];
+      if (cur[0] <= prev[1] + 0.05) {
+        prev[1] = Math.max(prev[1], cur[1]);
+      } else {
+        merged.push(cur.slice());
+      }
+    }
+    return merged;
+  }
+
+  function findCoveringBufferedRange(ranges, targetTime) {
+    const allowOriginOffset = targetTime <= LOOP_START_OFFSET_TOLERANCE_SEC;
+    for (let i = 0; i < ranges.length; i += 1) {
+      const [s, e] = ranges[i];
+      const startOk = s <= targetTime + 0.02 || (allowOriginOffset && s <= LOOP_START_OFFSET_TOLERANCE_SEC);
+      if (startOk && e >= targetTime) {
+        return [s, e];
+      }
+    }
+    return null;
+  }
+
+  function isTimeSafelyBuffered(targetTime, duration) {
+    if (!Number.isFinite(duration) || duration <= 0) return false;
+    if (!Number.isFinite(targetTime) || targetTime < 0) return false;
+    const ranges = getMergedBufferedRanges();
+    if (!ranges.length) return false;
+
+    const covering = findCoveringBufferedRange(ranges, targetTime);
+    if (!covering) return false;
+    const [, covEnd] = covering;
+
+    const requiredAhead = Math.min(SAFE_REUSE_BUFFER_AHEAD_SEC, Math.max(0.35, duration * 0.5));
+    if (targetTime + requiredAhead <= duration - 0.15) {
+      return covEnd >= targetTime + requiredAhead;
     }
 
-    if (videoEl.paused && lastPreservedTimestamp > 0.05 && Number.isFinite(videoEl.duration)) {
+    if (covEnd < duration - LOOP_END_OFFSET_TOLERANCE_SEC) {
+      return false;
+    }
+    const wrapRequired = Math.min(SAFE_REUSE_LOOP_WRAP_MIN_SEC, Math.max(0.25, duration * 0.25));
+    const startRange = findCoveringBufferedRange(ranges, 0);
+    return Boolean(startRange && startRange[1] >= wrapRequired);
+  }
+
+  function resolveRecoveryTargetTime(preserveTime, duration) {
+    const rawCurrent = Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0 ? videoEl.currentTime : 0;
+    const rawTarget = preserveTime
+      ? (lastPreservedTimestamp > 0.05 ? lastPreservedTimestamp : rawCurrent)
+      : 0;
+    if (!Number.isFinite(duration) || duration <= 0) return Math.max(0, rawTarget);
+    return clamp(rawTarget, 0, Math.max(0, duration - 0.1));
+  }
+
+  function syncPreservedTimestampFromVideo({ onlyIfUnset = false } = {}) {
+    if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0.05) {
+      if (!onlyIfUnset || lastPreservedTimestamp <= 0.05) {
+        lastPreservedTimestamp = videoEl.currentTime;
+      }
+    }
+    return lastPreservedTimestamp > 0.05;
+  }
+
+  /**
+   * Checks whether the already-loaded media resource can be safely resumed in place
+   * without reassigning `videoEl.src` or calling `videoEl.load()`.
+   */
+  function evaluateReuseEligibility(prof, { preserveTime = false } = {}) {
+    if (destroyed) return { reusable: false, reason: 'DESTROYED' };
+    if (RM || document.hidden || !isFilmOnScreen || pausedByScrollHide || pausedByTabHide) {
+      return { reusable: false, reason: 'VISIBILITY_OR_RM' };
+    }
+    if (isSwitchingQuality) return { reusable: false, reason: 'SWITCHING_QUALITY' };
+    if (originOutageRecoveryEligible || deferredMediaErrorProfileId || fallbackState === 'MEDIA_ERROR_POSTER') {
+      return { reusable: false, reason: 'MEDIA_ERROR_STATE' };
+    }
+    if (videoEl.error) return { reusable: false, reason: 'ACTIVE_MEDIA_ERROR' };
+    if (videoEl.networkState === 3) return { reusable: false, reason: 'NETWORK_NO_SOURCE' };
+    if (!doesVideoMatchProfileSource(prof)) return { reusable: false, reason: 'SOURCE_MISMATCH' };
+
+    const readyState = Number(videoEl.readyState);
+    const duration = Number(videoEl.duration);
+    if (!Number.isFinite(readyState) || readyState < 2) {
+      return { reusable: false, reason: 'INSUFFICIENT_READY_STATE' };
+    }
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return { reusable: false, reason: 'MISSING_DURATION' };
+    }
+    if (typeof videoEl.videoWidth === 'number' && videoEl.videoWidth <= 0) {
+      return { reusable: false, reason: 'MISSING_VIDEO_DIMENSIONS' };
+    }
+    if (typeof videoEl.videoHeight === 'number' && videoEl.videoHeight <= 0) {
+      return { reusable: false, reason: 'MISSING_VIDEO_DIMENSIONS' };
+    }
+
+    const targetTime = resolveRecoveryTargetTime(preserveTime, duration);
+    if (!isTimeSafelyBuffered(targetTime, duration)) {
+      return { reusable: false, reason: 'INSUFFICIENT_BUFFER', targetTime };
+    }
+
+    return { reusable: true, reason: 'REUSABLE', targetTime, duration };
+  }
+
+  function seekVideoSafely(targetTime) {
+    if (!Number.isFinite(targetTime) || targetTime < 0) return false;
+    const prevSeekTs = lastSeekTs;
+    lastSeekTs = performance.now();
+    try {
+      videoEl.currentTime = targetTime;
+      return true;
+    } catch {
+      lastSeekTs = prevSeekTs;
+      return false;
+    }
+  }
+
+  function getTotalBufferedSpanSec(ranges = getMergedBufferedRanges()) {
+    let total = 0;
+    for (let i = 0; i < ranges.length; i += 1) {
+      total += Math.max(0, ranges[i][1] - ranges[i][0]);
+    }
+    return total;
+  }
+
+  function refreshRecoveryProgressSample(now = performance.now()) {
+    if (!activeRecoveryPromise) return;
+    const span = getTotalBufferedSpanSec();
+    if (span > activeRecoveryBufSpanSec + 0.04) {
+      activeRecoveryBufSpanSec = span;
+      activeRecoveryProgressAtMs = now;
+    }
+  }
+
+  function isInFlightRecoveryDemonstrablyStuck(now = performance.now()) {
+    if (!activeRecoveryPromise || hasDecodedFirstFrame || playbackState === 'ACTIVE') {
+      return false;
+    }
+    refreshRecoveryProgressSample(now);
+    const elapsed = activeRecoveryStartedAtMs > 0 ? now - activeRecoveryStartedAtMs : 0;
+    const staleMs = activeRecoveryProgressAtMs > 0 ? now - activeRecoveryProgressAtMs : elapsed;
+    return elapsed >= RECOVERY_MANUAL_SUPERSESSION_STALL_MS && staleMs >= RECOVERY_MANUAL_PROGRESS_GRACE_MS;
+  }
+
+  /** Coalesce onto an active same-tier recovery unless stalled long enough to supersede safely. */
+  function coalesceOrSupersedeSameTierRecovery(tierId, cancelReason) {
+    if (!activeRecoveryPromise || activeRecoveryProfileId !== tierId) {
+      return null;
+    }
+    if (!isInFlightRecoveryDemonstrablyStuck()) {
+      return activeRecoveryPromise;
+    }
+    cancelPendingRecovery(cancelReason);
+    return null;
+  }
+
+  function expireStuckRecovery(seq) {
+    if (destroyed || seq !== recoverySeq || !activeRecoveryPromise) return;
+    if (!isPlaybackVisibilityAllowed() || userPosterPreference) {
+      cancelPendingRecovery('Recovery visibility blocked on timeout');
+      return;
+    }
+    const now = performance.now();
+    refreshRecoveryProgressSample(now);
+    const elapsed = activeRecoveryStartedAtMs > 0 ? now - activeRecoveryStartedAtMs : 0;
+    const staleMs = activeRecoveryProgressAtMs > 0 ? now - activeRecoveryProgressAtMs : elapsed;
+    const stillProgressing =
+      elapsed < RECOVERY_MAX_PLAY_WAIT_MS &&
+      staleMs <= RECOVERY_PROGRESS_GRACE_MS &&
+      activeRecoveryBufSpanSec > 0.04;
+    if (stillProgressing) {
+      scheduleRecoveryPlayWatchdog(seq);
+      return;
+    }
+
+    const keepOutagePoster = fallbackState === 'MEDIA_ERROR_POSTER' && originOutageRecoveryEligible;
+    const nextFallbackState = keepOutagePoster ? 'MEDIA_ERROR_POSTER' : 'STALLED_POSTER';
+    cancelPendingRecovery('Recovery play stalled without progress');
+    clearWatchdogs();
+    recoveryTimedOutAwaitingRetry = true;
+    playbackState = 'STALLED';
+    try { if (!videoEl.paused) videoEl.pause(); } catch { /* ignore */ }
+    if (fallbackWrap) fallbackWrap.hidden = true;
+    recordPosterEpisodeEntry();
+    setPosterFallbackMode(nextFallbackState, 'Retry Film');
+    ensureAdaptiveMonitoring({ posterWatchOnly: true });
+    scheduleNextRecoveryProbe();
+    updateSoundButtonUi();
+  }
+
+  function scheduleRecoveryPlayWatchdog(seq) {
+    clearRecoveryPlayWatchdog();
+    if (destroyed || seq !== recoverySeq || !activeRecoveryPromise) return;
+    recoveryPlayWatchdogTimer = window.setTimeout(() => {
+      recoveryPlayWatchdogTimer = 0;
+      expireStuckRecovery(seq);
+    }, RECOVERY_PLAY_WATCHDOG_MS);
+  }
+
+  function beginRecoveryTransactionState(profileId) {
+    const seq = ++recoverySeq;
+    const now = performance.now();
+    activeRecoveryProfileId = profileId;
+    activeRecoveryPlaySeq = 0;
+    activeRecoveryStartedAtMs = now;
+    activeRecoveryProgressAtMs = now;
+    activeRecoveryBufSpanSec = getTotalBufferedSpanSec();
+    recoveryTimedOutAwaitingRetry = false;
+    return seq;
+  }
+
+  function runRecoveryTransaction(seq, profileId, runWorkFn, isCancelledFn) {
+    let tracked = null;
+    let cancelWaiter = null;
+    let settled = false;
+
+    const releaseOwnership = () => {
+      if (activeRecoveryPromise === tracked) {
+        activeRecoveryPromise = null;
+        if (activeRecoveryProfileId === profileId) {
+          activeRecoveryProfileId = null;
+        }
+        activeRecoveryStartedAtMs = 0;
+        activeRecoveryProgressAtMs = 0;
+        clearRecoveryPlayWatchdog();
+      }
+      if (cancelWaiter) {
+        pendingPlayCancelWaiters.delete(cancelWaiter);
+        cancelWaiter = null;
+      }
+    };
+
+    const workPromise = runWorkFn(releaseOwnership, () => { settled = true; });
+    const cancelPromise = new Promise((resolve) => {
+      cancelWaiter = () => {
+        if (!settled && isCancelledFn()) {
+          releaseOwnership();
+          resolve(false);
+        }
+      };
+      pendingPlayCancelWaiters.add(cancelWaiter);
+    });
+
+    tracked = Promise.race([workPromise, cancelPromise]);
+    if (!settled) {
+      activeRecoveryPromise = tracked;
+      scheduleRecoveryPlayWatchdog(seq);
+    }
+    return tracked;
+  }
+
+  /** Attach a no-op catch directly so superseded native play() rejections never go unhandled without adding an await hop. */
+  function playWithUnmutedGuard(mutedMode) {
+    videoEl.muted = mutedMode;
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
+    return playPromise;
+  }
+
+  function isPlaybackVisibilityAllowed() {
+    return !destroyed && !RM && !document.hidden && isFilmOnScreen && !pausedByScrollHide && !pausedByTabHide;
+  }
+
+  function applyPlaybackFailureState(outcome) {
+    if (destroyed) return;
+    activeRecoveryPlaySeq = 0;
+    if (outcome.reason === 'VISIBILITY_OR_RM' || outcome.reason === 'CANCELLED' || outcome.reason === 'ABORT_ERROR') {
+      if (!isPlaybackVisibilityAllowed()) {
+        try { videoEl.pause(); } catch { /* ignore */ }
+        if (RM) playbackState = 'REDUCED_MOTION_PAUSED';
+        stopAdaptiveMonitoring();
+        cancelRvfcSample();
+      }
+      updateSoundButtonUi();
+      return;
+    }
+    if (playbackState === 'ACTIVE') {
+      playbackState = fallbackState !== 'NONE' ? 'POSTER_FALLBACK' : 'BOOTING';
+    }
+    if (outcome.reason === 'NOT_ALLOWED') {
+      if (fallbackWrap && !RM) fallbackWrap.hidden = false;
+      if (fallbackState === 'OFFLINE_POSTER') {
+        setPosterFallbackMode('STALLED_POSTER', 'Play / Retry Film');
+      }
+      playbackState = fallbackState !== 'NONE' ? 'POSTER_FALLBACK' : 'AUTOPLAY_BLOCKED';
+      if (videoEl.paused && (fallbackState === 'NONE' || !isRecoverablePosterFallback())) {
+        stopAdaptiveMonitoring();
+        cancelRvfcSample();
+      }
+    } else if (outcome.reason === 'PLAY_REJECTED' && !videoEl.error) {
+      clearWatchdogs();
+      playRejectedRequiresManualRetry = true;
+      syncPreservedTimestampFromVideo({ onlyIfUnset: true });
+      try { videoEl.pause(); } catch { /* ignore */ }
+      if (fallbackWrap) fallbackWrap.hidden = true;
+      if (fallbackState === 'OFFLINE_POSTER' || fallbackState === 'NONE') {
+        setPosterFallbackMode('STALLED_POSTER', 'Retry Film');
+      }
+      playbackState = 'STALLED';
+    }
+    updateSoundButtonUi();
+  }
+
+  async function attemptPlayWithSoundPolicy({ shouldTrySoundFirst, preservedVol, seq = null, switchSeq = null }) {
+    const isCancelled = () =>
+      destroyed ||
+      (seq !== null && seq !== recoverySeq) ||
+      (switchSeq !== null && switchSeq !== lastSwitchSeq);
+    if (isCancelled() || !isPlaybackVisibilityAllowed()) {
+      return { ok: false, reason: isCancelled() ? 'CANCELLED' : 'VISIBILITY_OR_RM' };
+    }
+
+    const isRecoveryCall = seq !== null;
+    const clearRecoveryPlayAuthorization = () => {
+      if (isRecoveryCall && activeRecoveryPlaySeq === seq) {
+        activeRecoveryPlaySeq = 0;
+      }
+    };
+    const confirmActiveAfterPlay = () => {
+      if (isCancelled()) {
+        clearRecoveryPlayAuthorization();
+        if (
+          destroyed ||
+          userPosterPreference ||
+          !isPlaybackVisibilityAllowed() ||
+          (!activeRecoveryPromise && !isSwitchingQuality && fallbackState !== 'NONE')
+        ) {
+          try { videoEl.pause(); } catch { /* ignore */ }
+        }
+        return false;
+      }
+      if (
+        userPosterPreference ||
+        !isPlaybackVisibilityAllowed() ||
+        (!isRecoveryCall && fallbackState !== 'NONE')
+      ) {
+        clearRecoveryPlayAuthorization();
+        try { videoEl.pause(); } catch { /* ignore */ }
+        return false;
+      }
+      if (videoEl.error) {
+        clearRecoveryPlayAuthorization();
+        return false;
+      }
+      return true;
+    };
+
+    if (!videoEl.paused) {
+      if (shouldTrySoundFirst) {
+        if (!videoEl.muted) {
+          if (preservedVol > 0) videoEl.volume = preservedVol;
+          if (isRecoveryCall) activeRecoveryPlaySeq = seq;
+          if (!confirmActiveAfterPlay()) {
+            return { ok: false, reason: isCancelled() ? 'CANCELLED' : 'VISIBILITY_OR_RM' };
+          }
+          return { ok: true };
+        }
+        // Unmuting an active element falls through to the unified play() + NotAllowedError path
+      } else {
+        videoEl.muted = true;
+        if (preservedVol > 0) videoEl.volume = preservedVol;
+        if (isRecoveryCall) activeRecoveryPlaySeq = seq;
+        if (!confirmActiveAfterPlay()) {
+          return { ok: false, reason: isCancelled() ? 'CANCELLED' : 'VISIBILITY_OR_RM' };
+        }
+        return { ok: true };
+      }
+    }
+
+    if (shouldTrySoundFirst) {
+      try {
+        videoEl.volume = preservedVol;
+        if (isRecoveryCall && !isCancelled()) activeRecoveryPlaySeq = seq;
+        await playWithUnmutedGuard(false);
+        if (!confirmActiveAfterPlay()) {
+          return { ok: false, reason: isCancelled() ? 'CANCELLED' : 'VISIBILITY_OR_RM' };
+        }
+        return { ok: true };
+      } catch (err) {
+        clearRecoveryPlayAuthorization();
+        if (isCancelled()) return { ok: false, reason: 'CANCELLED', err };
+        if (err && err.name === 'AbortError') return { ok: false, reason: 'ABORT_ERROR', err };
+        if (!err || err.name !== 'NotAllowedError') {
+          return { ok: false, reason: 'PLAY_REJECTED', err };
+        }
+        videoEl.muted = true;
+      }
+    } else {
+      videoEl.muted = true;
+      if (preservedVol > 0) videoEl.volume = preservedVol;
+    }
+
+    try {
+      if (isRecoveryCall && !isCancelled()) activeRecoveryPlaySeq = seq;
+      await playWithUnmutedGuard(videoEl.muted);
+      if (!confirmActiveAfterPlay()) {
+        return { ok: false, reason: isCancelled() ? 'CANCELLED' : 'VISIBILITY_OR_RM' };
+      }
+      return { ok: true };
+    } catch (err) {
+      clearRecoveryPlayAuthorization();
+      if (isCancelled()) return { ok: false, reason: 'CANCELLED', err };
+      if (err && err.name === 'AbortError') return { ok: false, reason: 'ABORT_ERROR', err };
+      if (err && err.name === 'NotAllowedError') return { ok: false, reason: 'NOT_ALLOWED', err };
+      return { ok: false, reason: 'PLAY_REJECTED', err };
+    }
+  }
+
+  function confirmPlaybackStarted() {
+    if (destroyed || RM || userPosterPreference || videoEl.error || !isPlaybackVisibilityAllowed()) return;
+    playRejectedRequiresManualRetry = false;
+    recoveryTimedOutAwaitingRetry = false;
+    activeRecoveryPlaySeq = 0;
+    clearRecoveryPlayWatchdog();
+    if (videoEl.readyState >= 2) {
+      hasDecodedFirstFrame = true;
+    }
+    clearSwitchBridgeFrame();
+    activeWaitStartMs = null;
+    if (rebufferWatchdogTimer) {
+      clearWinTimeout(rebufferWatchdogTimer);
+      rebufferWatchdogTimer = 0;
+    }
+    if (fallbackWrap) fallbackWrap.hidden = true;
+    if (fallbackState !== 'NONE') {
+      resetOutageSessionActiveFlags();
+    }
+    setPosterFallbackMode('NONE');
+    playbackState = 'ACTIVE';
+    ensureAdaptiveMonitoring();
+    const now = performance.now();
+    if (firstPlayingMs === null) firstPlayingMs = now;
+    activePlayStartMs = now;
+    resetHealthWindow();
+    scheduleRvfcSample();
+    updateRecoveryHealthProgress(now);
+    updateSoundButtonUi();
+  }
+
+  async function resumePreservedPlayback({ switchSeq = null, skipTimestampSeek = false } = {}) {
+    const isSwitchCancelled = () => destroyed || (switchSeq !== null && switchSeq !== lastSwitchSeq);
+    if (isSwitchCancelled() || RM || document.hidden || !isFilmOnScreen || playbackState === 'REDUCED_MOTION_PAUSED') return false;
+    if (pausedByScrollHide || pausedByTabHide) return false;
+    if (fallbackState !== 'NONE') return false;
+    if (videoEl.error) return false;
+    if (!getConfiguredVideoSource() && !videoEl.currentSrc) return false;
+
+    videoEl.loop = true;
+    const preservedVol = videoEl.volume > 0 ? videoEl.volume : BASE_SOUND_VOLUME;
+    if (!videoEl.muted) {
+      videoEl.volume = preservedVol;
+    }
+
+    if (!skipTimestampSeek && videoEl.paused && lastPreservedTimestamp > 0.05 && Number.isFinite(videoEl.duration)) {
       if (Math.abs((videoEl.currentTime || 0) - lastPreservedTimestamp) > 0.25) {
-        try { videoEl.currentTime = clamp(lastPreservedTimestamp, 0, Math.max(0, videoEl.duration - 0.1)); } catch { /* ignore */ }
+        seekVideoSafely(clamp(lastPreservedTimestamp, 0, Math.max(0, videoEl.duration - 0.1)));
       }
     }
 
     if (!videoEl.paused) {
       playbackState = 'ACTIVE';
+      ensureAdaptiveMonitoring();
       scheduleRvfcSample();
       updateSoundButtonUi();
-      return;
+      return true;
     }
 
-    try {
-      await videoEl.play();
-      if (destroyed) return;
-      playbackState = 'ACTIVE';
-      scheduleRvfcSample();
-      if (fallbackWrap) fallbackWrap.hidden = true;
-      if (fallbackState === 'STALLED_POSTER' && hasDecodedFirstFrame) {
-        setPosterFallbackMode('NONE');
-      }
-    } catch (err) {
-      if (destroyed || (err && err.name === 'AbortError')) return;
-      if (!videoEl.muted && err && err.name === 'NotAllowedError') {
-        videoEl.muted = true;
-        try {
-          await videoEl.play();
-          if (destroyed) return;
-          playbackState = 'ACTIVE';
-          scheduleRvfcSample();
-          if (fallbackWrap) fallbackWrap.hidden = true;
-        } catch (err2) {
-          if (err2 && err2.name === 'NotAllowedError' && fallbackWrap && !RM) {
-            fallbackWrap.hidden = false;
+    let playOutcomePromise = attemptPlayWithSoundPolicy({
+      shouldTrySoundFirst: !videoEl.muted,
+      preservedVol,
+      switchSeq
+    });
+    let switchCancelWaiter = null;
+    if (switchSeq !== null) {
+      let settled = false;
+      const markedWork = playOutcomePromise.then(
+        (res) => { settled = true; return res; },
+        (err) => { settled = true; throw err; }
+      );
+      const cancelPromise = new Promise((resolve) => {
+        switchCancelWaiter = () => {
+          if (!settled && isSwitchCancelled()) {
+            resolve({ ok: false, reason: 'CANCELLED' });
           }
-        }
-      } else if (err && err.name === 'NotAllowedError' && fallbackWrap && !RM) {
-        fallbackWrap.hidden = false;
+        };
+        pendingPlayCancelWaiters.add(switchCancelWaiter);
+      });
+      playOutcomePromise = Promise.race([markedWork, cancelPromise]);
+    }
+    let outcome;
+    try {
+      outcome = await playOutcomePromise;
+    } finally {
+      if (switchCancelWaiter) {
+        pendingPlayCancelWaiters.delete(switchCancelWaiter);
+        switchCancelWaiter = null;
       }
     }
-    if (!destroyed) updateSoundButtonUi();
+    if (isSwitchCancelled()) return false;
+    if (outcome.ok) {
+      if (fallbackState !== 'NONE') return false;
+      playbackState = 'ACTIVE';
+      ensureAdaptiveMonitoring();
+      scheduleRvfcSample();
+      if (fallbackWrap) fallbackWrap.hidden = true;
+      updateSoundButtonUi();
+      return true;
+    }
+    if (outcome.reason === 'CANCELLED') return false;
+    applyPlaybackFailureState(outcome);
+    return false;
   }
 
   async function switchProfile(direction, targetProfileId, _reasonText, options = {}) {
     if (destroyed) return false;
     const nextProf = QUALITY_PROFILES[targetProfileId];
     if (!nextProf || selectedProfileId === targetProfileId) return false;
+    if (isSwitchingQuality) {
+      if (direction === 'upgrade') {
+        return false;
+      }
+      if (latestSwitchDirection !== 'upgrade') {
+        return false;
+      }
+      const abortedUpgradeId = selectedProfileId;
+      cancelActiveQualitySwitch('Preempted by critical downgrade', { clearBridge: false });
+      if (abortedUpgradeId) {
+        const rbUntil = performance.now() + FAILED_UPGRADE_BACKOFF_MS;
+        failedUpgradeBackoffUntil[abortedUpgradeId] = rbUntil;
+      }
+    }
     const rollbackSourceId = selectedProfileId;
     const rollbackProf = rollbackSourceId ? QUALITY_PROFILES[rollbackSourceId] : null;
     if (!rollbackProf) return false;
 
     const seq = ++lastSwitchSeq;
+    playRejectedRequiresManualRetry = false;
+    cancelPendingRecovery(`Quality switch ${rollbackProf.code} -> ${nextProf.code}`);
     const now = performance.now();
     const tSwitchStart = now;
 
     const resumeTime = Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0
       ? videoEl.currentTime
       : lastPreservedTimestamp;
+    lastPreservedTimestamp = resumeTime;
     const wantUnmuted = !videoEl.muted;
     const savedVol = videoEl.volume > 0 ? videoEl.volume : BASE_SOUND_VOLUME;
     const wasPlaying = !videoEl.paused || Boolean(options && options.forceResume);
@@ -1747,11 +2896,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     stallTimestamps = [];
     activeWaitStartMs = null;
     clearWatchdogs();
-    if (upgradeRollbackTimer) {
-      clearTimeout(upgradeRollbackTimer);
-      upgradeRollbackTimer = 0;
-    }
+    cancelRvfcSample();
+    resetSwitchProgressTracking(now);
     hasDecodedFirstFrame = false;
+    isLoopFullyBuffered = false;
     lastBufEnd = 0;
     lastBufSampleTs = 0;
     lastBufVelocityTs = 0;
@@ -1762,15 +2910,6 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     lastBufGrowthPerfMs = now;
     observedBufferMbps = null;
     bufferSampleCount = 0;
-
-    let seekApplied = false;
-    const applySwitchSeek = () => {
-      if (destroyed || lastSwitchSeq !== seq || seekApplied) return;
-      if (resumeTime > 0.05 && Number.isFinite(videoEl.duration) && resumeTime < videoEl.duration) {
-        seekApplied = true;
-        try { videoEl.currentTime = resumeTime; } catch { /* ignore */ }
-      }
-    };
 
     cancelPendingOutageCheck(`Quality switch ${rollbackProf.code} -> ${nextProf.code}`);
     cancelPendingCapacityProbe(`Quality switch ${rollbackProf.code} -> ${nextProf.code}`);
@@ -1783,214 +2922,406 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     const abortUpgradeToRollback = (_failReason, { recordBackoff = true } = {}) => {
       if (destroyed || lastSwitchSeq !== seq || direction !== 'upgrade') return;
       activeUpgradeAbortFn = null;
-      if (upgradeRollbackTimer) {
-        clearTimeout(upgradeRollbackTimer);
-        upgradeRollbackTimer = 0;
-      }
+      clearWatchdogs();
+      cancelRvfcSample();
+
+      let targetRollbackProf = rollbackProf;
       if (recordBackoff) {
-        const rbUntil = performance.now() + FAILED_UPGRADE_BACKOFF_MS;
+        const rbNow = performance.now();
+        const rbUntil = rbNow + FAILED_UPGRADE_BACKOFF_MS;
         failedUpgradeBackoffUntil[targetProfileId] = rbUntil;
         capacityProbeBackoffUntil = Math.max(capacityProbeBackoffUntil, rbUntil);
         networkCapSource = 'empirical_stall';
         nqeAdvisoryOverridden = false;
+
+        const hints = readNetworkHints();
+        const obsMbps = getEffectiveObservedThroughputMbps(hints);
+        if (
+          hints.available &&
+          rollbackProf.id !== 'light_30' &&
+          (hints.effectiveType === '2g' ||
+            hints.effectiveType === 'slow-2g' ||
+            hints.effectiveType === '3g' ||
+            (hints.downlink !== null && hints.downlink < (rollbackProf.bitratebps / 1_000_000) * 0.75))
+        ) {
+          const choice = chooseNetworkDowngradeTarget(rollbackProf, hints, obsMbps, true, rbNow, { isStartupTimeout: true });
+          const chosenId = minTierId(rollbackProf.id, choice.targetId);
+          if (chosenId && QUALITY_PROFILES[chosenId]) {
+            targetRollbackProf = QUALITY_PROFILES[chosenId];
+            if (chosenId !== rollbackProf.id) {
+              networkCap = chosenId;
+            }
+          }
+        }
       }
-      latestSwitchDirection = 'rollback';
-      selectedProfileId = rollbackProf.id;
+
+      const rbSeq = ++lastSwitchSeq;
+      notifyPendingPlayCancelWaiters();
+      latestSwitchDirection = targetRollbackProf.id === rollbackProf.id ? 'rollback' : 'downgrade';
+      if (targetRollbackProf.id !== rollbackProf.id) {
+        lastSwitchKind = 'downgrade';
+      }
+      selectedProfileId = targetRollbackProf.id;
+      targetCandidateId = targetRollbackProf.id;
+      hasDecodedFirstFrame = false;
+      isLoopFullyBuffered = false;
       isSwitchingQuality = true;
       captureSwitchBridgeFrame();
-      let rbSeekDone = false;
-      const applyRbSeek = () => {
-        if (destroyed || rbSeekDone) return;
-        if (resumeTime > 0.05 && Number.isFinite(videoEl.duration) && resumeTime < videoEl.duration) {
-          rbSeekDone = true;
-          try { videoEl.currentTime = resumeTime; } catch { /* ignore */ }
+
+      const rbWantUnmuted = !videoEl.muted;
+      const rbSavedVol = videoEl.volume > 0 ? videoEl.volume : savedVol;
+
+      attachSwitchTransactionListeners(rbSeq, {
+        resumeTime,
+        onPlaying: () => {
+          activeUpgradeAbortFn = null;
+          clearWatchdogs();
+          isSwitchingQuality = false;
+          markFirstDecodedFrame();
+          clearSwitchBridgeFrame();
+          activePlayStartMs = performance.now();
+          resetHealthWindow();
+          scheduleRvfcSample();
+          updateSoundButtonUi();
         }
-      };
-      videoEl.src = rollbackProf.src;
+      });
+
+      videoEl.preload = 'auto';
+      videoEl.src = targetRollbackProf.src;
       videoEl.loop = true;
-      videoEl.muted = !wantUnmuted;
-      if (wantUnmuted) videoEl.volume = savedVol;
-      videoEl.addEventListener('durationchange', applyRbSeek, { once: true });
-      videoEl.addEventListener('loadedmetadata', applyRbSeek, { once: true });
-      videoEl.addEventListener('playing', () => {
-        if (destroyed) return;
-        clearSwitchBridgeFrame();
-        isSwitchingQuality = false;
-        activePlayStartMs = performance.now();
-        resetHealthWindow();
-      }, { once: true });
+      videoEl.muted = !rbWantUnmuted;
+      if (rbWantUnmuted) videoEl.volume = rbSavedVol;
       videoEl.load();
-      if (!pausedByScrollHide && isFilmOnScreen && !document.hidden) {
-        videoEl.play().catch(() => {});
+
+      if (destroyed || lastSwitchSeq !== rbSeq) return;
+      resetSwitchProgressTracking(performance.now());
+
+      if (wasPlaying && isPlaybackVisibilityAllowed() && !userPosterPreference && fallbackState === 'NONE' && navigator.onLine !== false) {
+        activeSwitchPlayPendingSeq = rbSeq;
+        armStartupWatchdog();
+        resumePreservedPlayback({ switchSeq: rbSeq, skipTimestampSeek: true })
+          .then((ok) => {
+            if (activeSwitchPlayPendingSeq === rbSeq) activeSwitchPlayPendingSeq = 0;
+            if (!ok && !destroyed && lastSwitchSeq === rbSeq) {
+              cancelActiveQualitySwitch('Rollback play failed');
+            }
+          })
+          .catch(() => {
+            if (activeSwitchPlayPendingSeq === rbSeq) activeSwitchPlayPendingSeq = 0;
+            if (!destroyed && lastSwitchSeq === rbSeq) {
+              cancelActiveQualitySwitch('Rollback play rejected');
+            }
+          });
       } else {
-        clearSwitchBridgeFrame();
-        isSwitchingQuality = false;
+        cancelActiveQualitySwitch('Rollback paused or hidden');
       }
     };
 
     activeUpgradeAbortFn = direction === 'upgrade' ? abortUpgradeToRollback : null;
 
-    if (direction === 'upgrade') {
+    const armUpgradeRollbackWatchdog = () => {
+      if (upgradeRollbackTimer) clearWinTimeout(upgradeRollbackTimer);
+      if (destroyed || lastSwitchSeq !== seq || !isSwitchingQuality || direction !== 'upgrade') return;
       upgradeRollbackTimer = window.setTimeout(() => {
         upgradeRollbackTimer = 0;
-        if (!destroyed && lastSwitchSeq === seq && isSwitchingQuality && videoEl.readyState < 2) {
-          abortUpgradeToRollback('Startup timeout > 2800ms');
+        if (destroyed || lastSwitchSeq !== seq || !isSwitchingQuality) return;
+        const isSwitchPlayPending = activeSwitchPlayPendingSeq === seq;
+        if (hasDecodedFirstFrame || (videoEl.readyState >= 2 && !videoEl.seeking && !isSwitchPlayPending)) {
+          return;
         }
+        const nowRb = performance.now();
+        refreshSwitchProgressSample(nowRb);
+        const elapsed = switchStartedAtMs > 0 ? nowRb - switchStartedAtMs : 0;
+        const staleMs = switchProgressAtMs > 0 ? nowRb - switchProgressAtMs : elapsed;
+        const stillProgressing =
+          !videoEl.error &&
+          elapsed < 8400 &&
+          staleMs <= 2000 &&
+          switchBufSpanSec > 0.04;
+        if (stillProgressing) {
+          armUpgradeRollbackWatchdog();
+          return;
+        }
+        abortUpgradeToRollback('Startup timeout > 2800ms');
       }, 2800);
+    };
+
+    attachSwitchTransactionListeners(seq, {
+      resumeTime,
+      onPlaying: () => {
+        activeUpgradeAbortFn = null;
+        clearWatchdogs();
+        const doneNow = performance.now();
+        const switchDelayMs = Math.round(doneNow - tSwitchStart);
+        avgSwitchDelaySec = Number(lerp(avgSwitchDelaySec, clamp(switchDelayMs / 1000, 0.15, 2.0), 0.5).toFixed(3));
+        isSwitchingQuality = false;
+        markFirstDecodedFrame();
+        clearSwitchBridgeFrame();
+        activePlayStartMs = doneNow;
+        resetHealthWindow();
+        scheduleRvfcSample();
+        updateSoundButtonUi();
+      }
+    });
+
+    videoEl.load();
+    if (destroyed || lastSwitchSeq !== seq) return false;
+    resetSwitchProgressTracking(performance.now());
+
+    if (direction === 'upgrade') {
+      armUpgradeRollbackWatchdog();
     } else {
       armStartupWatchdog();
     }
 
-    videoEl.addEventListener('durationchange', applySwitchSeek, { once: true });
-    videoEl.addEventListener('loadedmetadata', applySwitchSeek, { once: true });
-
-    videoEl.addEventListener('playing', () => {
-      if (destroyed || lastSwitchSeq !== seq) return;
-      activeUpgradeAbortFn = null;
-      if (upgradeRollbackTimer) {
-        clearTimeout(upgradeRollbackTimer);
-        upgradeRollbackTimer = 0;
+    if (wasPlaying && isPlaybackVisibilityAllowed() && !userPosterPreference && fallbackState === 'NONE') {
+      activeSwitchPlayPendingSeq = seq;
+      let ok = false;
+      try {
+        ok = await resumePreservedPlayback({ switchSeq: seq, skipTimestampSeek: true });
+      } finally {
+        if (activeSwitchPlayPendingSeq === seq) activeSwitchPlayPendingSeq = 0;
       }
-      const doneNow = performance.now();
-      const switchDelayMs = Math.round(doneNow - tSwitchStart);
-      avgSwitchDelaySec = Number(lerp(avgSwitchDelaySec, clamp(switchDelayMs / 1000, 0.15, 2.0), 0.5).toFixed(3));
-      clearSwitchBridgeFrame();
-      isSwitchingQuality = false;
-      activePlayStartMs = doneNow;
-      resetHealthWindow();
-      updateSoundButtonUi();
-    }, { once: true });
-
-    videoEl.load();
-    if (wasPlaying && !RM && !document.hidden && isFilmOnScreen && !pausedByScrollHide && !pausedByTabHide && !userPosterPreference) {
-      await resumePreservedPlayback();
+      if (!ok && !destroyed && lastSwitchSeq === seq) {
+        cancelActiveQualitySwitch('Switch play failed');
+        return false;
+      }
+      if (destroyed || lastSwitchSeq !== seq) return false;
     } else {
-      clearSwitchBridgeFrame();
-      isSwitchingQuality = false;
+      cancelActiveQualitySwitch('Switch paused or hidden');
     }
     return true;
   }
 
-  async function loadAndStartSelectedProfile(profileId, { preserveTime = false } = {}) {
-    if (destroyed) return;
+  async function loadAndStartSelectedProfile(profileId, { preserveTime = false, userPlayGesture = false } = {}) {
+    if (destroyed) return false;
     const prof = QUALITY_PROFILES[profileId];
-    if (!prof) return;
-
-    clearWatchdogs();
-    cancelPendingOutageCheck('Loading new profile');
-    cancelPendingCapacityProbe('Loading new profile');
-    resetOutageSessionActiveFlags();
-    selectedProfileId = profileId;
-    targetCandidateId = profileId;
-    setPosterFallbackMode('NONE');
-
-    const resumeTime = preserveTime ? lastPreservedTimestamp : 0;
-    hasDecodedFirstFrame = false;
-    lastBufEnd = 0;
-    lastBufSampleTs = 0;
-    lastBufVelocityTs = 0;
-    bufVelWindowEnd = 0;
-    bufVelWindowTs = 0;
-    loadStartPerfMs = performance.now();
-    lastProgressPerfMs = loadStartPerfMs;
-    lastBufGrowthPerfMs = loadStartPerfMs;
-    prevSampledBufAhead = null;
-    prevSampleTs = 0;
-    negativeSlopeStreak = 0;
-    bufferSampleCount = 0;
-    throughputEpochTs = loadStartPerfMs;
-    if (preserveTime) {
-      captureSwitchBridgeFrame();
-    } else if (posterUnderlayEl) {
-      posterUnderlayEl.style.opacity = '1';
-    }
-
-    const wasUnmutedNow = !videoEl.muted;
-    videoEl.loop = true;
-    videoEl.preload = 'auto';
-    videoEl.src = prof.src;
-
-    if (resumeTime > 0.05) {
-      let initSeekDone = false;
-      const applyInitSeek = () => {
-        if (destroyed || initSeekDone) return;
-        if (Number.isFinite(videoEl.duration) && resumeTime < videoEl.duration) {
-          initSeekDone = true;
-          try { videoEl.currentTime = resumeTime; } catch { /* ignore */ }
-        }
-      };
-      videoEl.addEventListener('durationchange', applyInitSeek, { once: true });
-      videoEl.addEventListener('loadedmetadata', applyInitSeek, { once: true });
-    }
-
-    videoEl.load();
+    if (!prof) return false;
 
     if (RM) {
       playbackState = 'REDUCED_MOTION_PAUSED';
-      videoEl.pause();
+      try { videoEl.pause(); } catch { /* ignore */ }
       clearSwitchBridgeFrame();
       updateSoundButtonUi();
-      return;
+      return false;
     }
 
-    if (!isFilmOnScreen) {
-      pausedByScrollHide = true;
-      playbackState = 'HIDDEN_PAUSED';
-      videoEl.pause();
-      clearSwitchBridgeFrame();
-      updateSoundButtonUi();
-      return;
+    if (activeRecoveryPromise) {
+      if (activeRecoveryProfileId === profileId) {
+        return activeRecoveryPromise;
+      }
+      cancelPendingRecovery('Superseded by profile change');
     }
 
-    armStartupWatchdog();
+    const seq = beginRecoveryTransactionState(profileId);
 
-    const shouldTrySoundFirst = wasUnmutedNow || savedSoundPref === 'on' || (preserveTime && wasUnmutedBeforeStall) || (savedSoundPref === null && Boolean(navigator.userActivation && navigator.userActivation.hasBeenActive));
+    return runRecoveryTransaction(
+      seq,
+      profileId,
+      async (releaseOwnership, markSettled) => {
+        try {
+          const reuse = evaluateReuseEligibility(prof, { preserveTime });
+          const wasUnmutedNow = !videoEl.muted;
+          const shouldTrySoundFirst =
+            wasUnmutedNow ||
+            savedSoundPref === 'on' ||
+            (preserveTime && wasUnmutedBeforeStall) ||
+            (savedSoundPref !== 'muted' && (
+              Boolean(userPlayGesture) ||
+              (savedSoundPref === null && Boolean(navigator.userActivation && navigator.userActivation.hasBeenActive))
+            ));
+          const preservedVol = videoEl.volume > 0 ? videoEl.volume : BASE_SOUND_VOLUME;
 
-    if (shouldTrySoundFirst) {
-      try {
-        videoEl.muted = false;
-        videoEl.volume = BASE_SOUND_VOLUME;
-        await videoEl.play();
-        if (destroyed) return;
-        playbackState = 'ACTIVE';
-        scheduleRvfcSample();
-        if (fallbackWrap) fallbackWrap.hidden = true;
-        updateSoundButtonUi();
-        return;
-      } catch (err) {
-        if (destroyed || (err && err.name === 'AbortError')) {
-          if (!destroyed) updateSoundButtonUi();
-          return;
+          if (reuse.reusable) {
+            if (navigator.onLine !== false) ensureAdaptiveMonitoring();
+            clearWatchdogs();
+            cancelPendingOutageCheck('Reusing buffered resource');
+            cancelPendingRecoveryProbe('Reusing buffered resource');
+            cancelPendingCapacityProbe('Reusing buffered resource');
+            cancelActiveQualitySwitch('Reusing buffered resource', { clearBridge: !preserveTime });
+            resetOutageSessionActiveFlags();
+            selectedProfileId = profileId;
+            targetCandidateId = profileId;
+
+            videoEl.loop = true;
+            if (preserveTime) {
+              if (reuse.targetTime > 0.05 && Math.abs((videoEl.currentTime || 0) - reuse.targetTime) > 0.25) {
+                seekVideoSafely(reuse.targetTime);
+              }
+            } else if ((videoEl.currentTime || 0) > 0.25) {
+              seekVideoSafely(0);
+            }
+
+            const outcome = await attemptPlayWithSoundPolicy({
+              shouldTrySoundFirst,
+              preservedVol,
+              seq
+            });
+            if (destroyed || seq !== recoverySeq) return false;
+
+            if (outcome.ok) {
+              if (userPlayGesture && !videoEl.muted) {
+                savedSoundPref = 'on';
+                saveSoundPreference('on');
+                wasUnmutedBeforeStall = true;
+              }
+              stallTimestamps = [];
+              confirmPlaybackStarted();
+              return true;
+            }
+            if (wasUnmutedNow && outcome.reason === 'PLAY_REJECTED') {
+              wasUnmutedBeforeStall = true;
+            }
+            applyPlaybackFailureState(outcome);
+            return false;
+          }
+
+          if (document.hidden || !isFilmOnScreen || pausedByScrollHide || pausedByTabHide) {
+            cancelActiveQualitySwitch('Profile load paused while hidden');
+            if (!selectedProfileId && fallbackState === 'NONE' && !getConfiguredVideoSource()) {
+              pendingBootOnVisible = true;
+              bootInitiated = false;
+            }
+            if (document.hidden || pausedByTabHide) {
+              pausedByTabHide = true;
+              if (fallbackState === 'NONE') playbackState = 'TAB_PAUSED';
+            } else {
+              pausedByScrollHide = true;
+              if (fallbackState === 'NONE') playbackState = 'HIDDEN_PAUSED';
+            }
+            try { videoEl.pause(); } catch { /* ignore */ }
+            clearSwitchBridgeFrame();
+            updateSoundButtonUi();
+            return false;
+          }
+
+          if (navigator.onLine !== false) ensureAdaptiveMonitoring();
+          clearWatchdogs();
+          cancelRvfcSample();
+          cancelPendingOutageCheck('Loading new profile');
+          cancelPendingRecoveryProbe('Loading new profile');
+          cancelPendingCapacityProbe('Loading new profile');
+          cancelActiveQualitySwitch('Superseded by profile load', { clearBridge: !preserveTime });
+          resetOutageSessionActiveFlags();
+          selectedProfileId = profileId;
+          targetCandidateId = profileId;
+
+          const resumeTime = preserveTime ? lastPreservedTimestamp : 0;
+          hasDecodedFirstFrame = false;
+          isLoopFullyBuffered = false;
+          lastBufEnd = 0;
+          lastBufSampleTs = 0;
+          lastBufVelocityTs = 0;
+          bufVelWindowEnd = 0;
+          bufVelWindowTs = 0;
+          loadStartPerfMs = performance.now();
+          lastProgressPerfMs = loadStartPerfMs;
+          lastBufGrowthPerfMs = loadStartPerfMs;
+          prevSampledBufAhead = null;
+          prevSampleTs = 0;
+          negativeSlopeStreak = 0;
+          bufferSampleCount = 0;
+          throughputEpochTs = loadStartPerfMs;
+          if (preserveTime) {
+            captureSwitchBridgeFrame();
+          } else if (posterUnderlayEl) {
+            posterUnderlayEl.style.opacity = '1';
+          }
+
+          videoEl.loop = true;
+          videoEl.preload = 'auto';
+          videoEl.src = prof.src;
+
+          clearInitSeekListeners();
+          if (resumeTime > 0.05) {
+            let initSeekDone = false;
+            const detachInitSeek = () => {
+              videoEl.removeEventListener('durationchange', applyInitSeek);
+              videoEl.removeEventListener('loadedmetadata', applyInitSeek);
+              if (activeInitSeekCleanup === detachInitSeek) {
+                activeInitSeekCleanup = null;
+              }
+            };
+            const applyInitSeek = () => {
+              if (destroyed || seq !== recoverySeq || initSeekDone) {
+                if (destroyed || seq !== recoverySeq) detachInitSeek();
+                return;
+              }
+              if (Number.isFinite(videoEl.duration) && resumeTime < videoEl.duration) {
+                initSeekDone = true;
+                seekVideoSafely(resumeTime);
+                detachInitSeek();
+              }
+            };
+            activeInitSeekCleanup = detachInitSeek;
+            videoEl.addEventListener('durationchange', applyInitSeek);
+            videoEl.addEventListener('loadedmetadata', applyInitSeek);
+          }
+
+          videoEl.load();
+          activeRecoveryBufSpanSec = getTotalBufferedSpanSec();
+          activeRecoveryProgressAtMs = performance.now();
+
+          if (RM) {
+            playbackState = 'REDUCED_MOTION_PAUSED';
+            videoEl.pause();
+            clearSwitchBridgeFrame();
+            updateSoundButtonUi();
+            return false;
+          }
+
+          if (!isFilmOnScreen || document.hidden || pausedByScrollHide || pausedByTabHide) {
+            pausedByScrollHide = !isFilmOnScreen || pausedByScrollHide;
+            pausedByTabHide = document.hidden || pausedByTabHide;
+            if (fallbackState === 'NONE') {
+              playbackState = pausedByTabHide ? 'TAB_PAUSED' : 'HIDDEN_PAUSED';
+            }
+            videoEl.pause();
+            clearSwitchBridgeFrame();
+            updateSoundButtonUi();
+            return false;
+          }
+
+          armStartupWatchdog();
+
+          const reloadVol = preserveTime && videoEl.volume > 0 ? videoEl.volume : BASE_SOUND_VOLUME;
+          const outcome = await attemptPlayWithSoundPolicy({
+            shouldTrySoundFirst,
+            preservedVol: reloadVol,
+            seq
+          });
+          if (destroyed || seq !== recoverySeq) return false;
+
+          if (outcome.ok) {
+            if (userPlayGesture && !videoEl.muted) {
+              savedSoundPref = 'on';
+              saveSoundPreference('on');
+              wasUnmutedBeforeStall = true;
+            }
+            confirmPlaybackStarted();
+            return true;
+          }
+
+          if (wasUnmutedNow && outcome.reason === 'PLAY_REJECTED') {
+            wasUnmutedBeforeStall = true;
+          }
+          applyPlaybackFailureState(outcome);
+          return false;
+        } finally {
+          markSettled();
+          releaseOwnership();
         }
-        videoEl.muted = true;
-      }
-    } else {
-      videoEl.muted = true;
-    }
-
-    try {
-      await videoEl.play();
-      if (destroyed) return;
-      playbackState = 'ACTIVE';
-      scheduleRvfcSample();
-      if (fallbackWrap) fallbackWrap.hidden = true;
-    } catch (err) {
-      if (!destroyed && err && err.name === 'NotAllowedError' && fallbackWrap && !RM) {
-        fallbackWrap.hidden = false;
-      }
-    }
-    if (!destroyed) updateSoundButtonUi();
+      },
+      () => destroyed || seq !== recoverySeq
+    );
   }
 
   function evaluateHealthAndAdaptation() {
     if (destroyed) return;
-    sampleBufferDynamics();
-    const hints = readNetworkHints();
-    const obsMbps = getEffectiveObservedThroughputMbps(hints);
-    const now = performance.now();
 
-    if (RM || !isFilmOnScreen || document.hidden || pausedByScrollHide) {
+    if (RM || !isFilmOnScreen || document.hidden || pausedByScrollHide || pausedByTabHide) {
       upgradeStableCount = 0;
+      posterRecoverStableCount = 0;
       pendingUpgradeDeferredAt = 0;
       cancelPendingOutageCheck('Film off-screen or document hidden');
       cancelPendingRecoveryProbe('Film off-screen or document hidden');
@@ -1998,27 +3329,44 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
         activeUpgradeAbortFn('Hidden film pause', { recordBackoff: false });
       }
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
       return;
     }
 
     if (userPosterPreference) {
       cancelPendingOutageCheck('User poster');
+      cancelPendingRecoveryProbe('User poster');
       cancelPendingCapacityProbe('User poster');
       targetCandidateId = selectedProfileId;
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
       return;
     }
 
+    const hints = readNetworkHints();
     if (hints.saveData) {
       cancelPendingOutageCheck('Save-Data active');
+      cancelPendingRecoveryProbe('Save-Data active');
       cancelPendingCapacityProbe('Save-Data active');
+      if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
+        activeUpgradeAbortFn('Save-Data active mid-upgrade', { recordBackoff: false });
+      }
       upgradeStableCount = 0;
       posterRecoverStableCount = 0;
       targetCandidateId = null;
+      if (fallbackState !== 'NONE' || !selectedProfileId || videoEl.paused) {
+        stopAdaptiveMonitoring();
+        cancelRvfcSample();
+      }
       return;
     }
 
-    if (outageCheckInFlight) return;
-
+    const now = performance.now();
+    if (activeRecoveryPromise) {
+      refreshRecoveryProgressSample(now);
+    }
+    if (outageCheckInFlight || activeRecoveryPromise) return;
     if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
       const tProf = selectedProfileId ? QUALITY_PROFILES[selectedProfileId] : null;
       const allowNqeAbort = !nqeAdvisoryOverridden;
@@ -2028,17 +3376,35 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       }
     }
 
-    if ((fallbackState === 'LOW_BANDWIDTH_POSTER' || isRecoverablePosterFallback()) && (!selectedProfileId || isRecoverablePosterFallback())) {
+    if (canMonitorPosterRecovery()) {
+      cancelRvfcSample();
+      if (!hints.online) {
+        posterRecoverStableCount = 0;
+        stopAdaptiveMonitoring();
+        return;
+      }
+      stopAdaptiveMonitoring({ keepController: true });
       targetCandidateId = 'light_30';
-      const allowNetInfoRecovery = fallbackState !== 'MEDIA_ERROR_POSTER';
+      const allowNetInfoRecovery =
+        fallbackState !== 'MEDIA_ERROR_POSTER' &&
+        !playRejectedRequiresManualRetry &&
+        (!fallbackWrap || fallbackWrap.hidden);
       const recoveredNetInfo = allowNetInfoRecovery && hints.online && hints.available && hints.effectiveType === '4g' && hints.downlink !== null && hints.downlink >= 3.0 && (hints.rtt === null || hints.rtt <= 180);
       if (recoveredNetInfo) {
         if (lastNetworkImproveTs < 0) lastNetworkImproveTs = now;
         posterRecoverStableCount += 1;
         if (posterRecoverStableCount >= UPGRADE_STABLE_SAMPLES_REQUIRED && totalSwitchCount < MAX_AUTO_SWITCHES_PER_SESSION) {
+          if (isRecoverablePosterFallback() && posterRestartAttemptsEpisode >= POSTER_MAX_AUTO_RESTARTS_EPISODE) {
+            posterRecoverStableCount = 0;
+            return;
+          }
           posterRecoverStableCount = 0;
           cancelPendingRecoveryProbe('NetInfo recovery promoted');
-          lastNetworkImproveTs = performance.now();
+          if (isRecoverablePosterFallback()) {
+            markAutomaticRecoveryRestart(now);
+          } else {
+            lastNetworkImproveTs = performance.now();
+          }
           networkCap = 'light_30';
           networkCapSource = 'poster_recovery';
           stallTimestamps = [];
@@ -2056,13 +3422,21 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       return;
     }
 
-    if (!selectedProfileId || fallbackState !== 'NONE' || isSwitchingQuality || videoEl.paused) return;
+    if (!selectedProfileId || fallbackState !== 'NONE' || isSwitchingQuality || videoEl.paused) {
+      if (fallbackState !== 'NONE' || playbackState === 'AUTOPLAY_BLOCKED' || !selectedProfileId) {
+        stopAdaptiveMonitoring();
+        cancelRvfcSample();
+      }
+      return;
+    }
+
+    sampleBufferDynamics();
+    const obsMbps = getEffectiveObservedThroughputMbps(hints);
 
     const prof = QUALITY_PROFILES[selectedProfileId];
-    const dur = Number.isFinite(videoEl.duration) && videoEl.duration > 5 ? videoEl.duration : 22.95;
-    const maxBufEnd = videoEl.buffered && videoEl.buffered.length ? videoEl.buffered.end(videoEl.buffered.length - 1) : 0;
-    isLoopFullyBuffered = maxBufEnd >= dur - 0.65;
-    const bufAhead = getBufferedAheadSec();
+    const ranges = getMergedBufferedRanges();
+    isLoopFullyBuffered = isBufferedLoopComplete(ranges, Number(videoEl.duration));
+    const bufAhead = getBufferedAheadSec(ranges);
 
     stallTimestamps = stallTimestamps.filter((ts) => now - ts < REBUFFER_WINDOW_MS);
     const recentActiveOrPostStalls = stallTimestamps.filter((ts) => {
@@ -2160,9 +3534,11 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     else healthState = 'HEALTHY';
 
     if ((healthState === 'AT_RISK' || healthState === 'CRITICAL') && prof.nextLowerNet && now - lastSwitchTs >= DOWNGRADE_COOLDOWN_MS) {
+      if (decoderAlert && prof.nextLowerCpu) {
+        decoderCap = minTierId(decoderCap, prof.nextLowerCpu);
+      }
       if (decoderAlert && !isPredictiveDepletionAtRisk && !isCriticalStall) {
         const nextCpu = prof.nextLowerCpu;
-        decoderCap = minTierId(decoderCap, nextCpu);
         switchProfile('downgrade', nextCpu, decoderAlertReason, { capKind: 'decoder' });
         return;
       }
@@ -2270,14 +3646,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       selectedProfileId = null;
       const [state, pill] = posterMap[decision.mode];
       setPosterFallbackMode(state, pill);
+      if (state === 'LOW_BANDWIDTH_POSTER') {
+        ensureAdaptiveMonitoring({ posterWatchOnly: true });
+      }
       return;
-    }
-
-    if (!bufferSamplerTimer) {
-      bufferSamplerTimer = window.setInterval(sampleBufferDynamics, BUFFER_SAMPLE_INTERVAL_MS);
-    }
-    if (!controllerTimer) {
-      controllerTimer = window.setInterval(evaluateHealthAndAdaptation, CONTROLLER_INTERVAL_MS);
     }
 
     await loadAndStartSelectedProfile(decision.profileId);
@@ -2300,6 +3672,8 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       isFilmOnScreen = false;
       if (!videoEl.paused) videoEl.pause();
       playbackState = 'REDUCED_MOTION_PAUSED';
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
       return;
     }
 
@@ -2307,16 +3681,27 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     isFilmOnScreen = Boolean(m && m.onScreen);
 
     if (!isFilmOnScreen) {
+      updateRecoveryHealthProgress(performance.now());
       clearDeepLinkDeferredGuard();
       upgradeStableCount = 0;
+      cancelPendingRecovery('Rendered film rect off-viewport');
       cancelPendingOutageCheck('Rendered film rect off-viewport');
       cancelPendingRecoveryProbe('Rendered film rect off-viewport');
       cancelPendingCapacityProbe('Rendered film rect off-viewport');
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
+      const wasActiveOrSwitching =
+        !videoEl.paused ||
+        (isSwitchingQuality && !pausedByScrollHide && !pausedByTabHide && fallbackState === 'NONE' && !userPosterPreference);
       if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
         activeUpgradeAbortFn('Rendered film rect off-viewport', { recordBackoff: false });
+      } else if (isSwitchingQuality) {
+        cancelActiveQualitySwitch('Rendered film rect off-viewport mid-switch');
       }
-      if (!videoEl.paused) {
-        lastPreservedTimestamp = videoEl.currentTime || lastPreservedTimestamp;
+      if (wasActiveOrSwitching) {
+        if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+          lastPreservedTimestamp = videoEl.currentTime;
+        }
         pausedByScrollHide = true;
         playbackState = 'HIDDEN_PAUSED';
         videoEl.pause();
@@ -2343,8 +3728,11 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
           const savedFailedId = deferredMediaErrorProfileId;
           deferredMediaErrorProfileId = null;
           runOutageConfirmationAndFallback(savedFailedId);
-        } else if (isRecoverablePosterFallback() && !pausedByTabHide && !userPosterPreference) {
-          scheduleNextRecoveryProbe();
+        } else if (canMonitorPosterRecovery() && !pausedByTabHide && !userPosterPreference) {
+          ensureAdaptiveMonitoring({ posterWatchOnly: true });
+          if (isRecoverablePosterFallback()) {
+            scheduleNextRecoveryProbe();
+          }
           scheduleDeferredEvaluation();
         } else if (fallbackState === 'NONE' && selectedProfileId && !userPosterPreference) {
           resumePreservedPlayback();
@@ -2354,11 +3742,17 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
         const savedFailedId = deferredMediaErrorProfileId;
         deferredMediaErrorProfileId = null;
         runOutageConfirmationAndFallback(savedFailedId);
-      } else if (isRecoverablePosterFallback() && !pausedByTabHide && !userPosterPreference) {
-        scheduleNextRecoveryProbe();
+      } else if (canMonitorPosterRecovery() && !pausedByTabHide && !userPosterPreference) {
+        ensureAdaptiveMonitoring({ posterWatchOnly: true });
+        if (isRecoverablePosterFallback()) {
+          scheduleNextRecoveryProbe();
+        }
         scheduleDeferredEvaluation();
       } else if (bootInitiated && fallbackState === 'NONE' && selectedProfileId && videoEl.paused && !pausedByTabHide && !userPosterPreference) {
         resumePreservedPlayback();
+      } else if (bootInitiated && fallbackState === 'NONE' && selectedProfileId && !videoEl.paused && !pausedByTabHide && !pausedByScrollHide && !userPosterPreference) {
+        ensureAdaptiveMonitoring();
+        scheduleRvfcSample();
       }
     }
   }
@@ -2369,14 +3763,13 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       savedSoundPref = 'on';
       saveSoundPreference('on');
       userPosterPreference = false;
-      if (!bufferSamplerTimer) bufferSamplerTimer = window.setInterval(sampleBufferDynamics, BUFFER_SAMPLE_INTERVAL_MS);
-      if (!controllerTimer) controllerTimer = window.setInterval(evaluateHealthAndAdaptation, CONTROLLER_INTERVAL_MS);
       bootInitiated = true;
-      await loadAndStartSelectedProfile('light_30');
-      if (destroyed) return;
+      const started = await loadAndStartSelectedProfile('light_30');
+      if (destroyed || !started) return;
       videoEl.muted = false;
       videoEl.volume = BASE_SOUND_VOLUME;
       await resumePreservedPlayback();
+      if (destroyed) return;
       updateSoundButtonUi();
       return;
     }
@@ -2398,38 +3791,97 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   async function onFallbackBtnClick() {
-    if (destroyed) return;
-    if (!selectedProfileId) {
+    if (destroyed || RM || userPosterPreference) return false;
+    if (!isPlaybackVisibilityAllowed() || isSwitchingQuality) return false;
+
+    const retryTier = selectedProfileId || 'light_30';
+    const existingRecovery = coalesceOrSupersedeSameTierRecovery(retryTier, 'Fallback Play superseded stuck recovery');
+    if (existingRecovery) {
+      return existingRecovery;
+    }
+    if (activeRecoveryPromise) {
+      return false;
+    }
+
+    const currentProf = selectedProfileId ? QUALITY_PROFILES[selectedProfileId] : null;
+    const hasLoadedSource = Boolean(
+      currentProf &&
+      !videoEl.error &&
+      videoEl.networkState !== 3 &&
+      doesVideoMatchProfileSource(currentProf)
+    );
+
+    if (!hasLoadedSource) {
+      const preserveTime = syncPreservedTimestampFromVideo({ onlyIfUnset: true });
       bootInitiated = true;
-      await loadAndStartSelectedProfile('light_30');
-      if (destroyed) return;
+      return loadAndStartSelectedProfile(retryTier, { preserveTime, userPlayGesture: true });
     }
-    try {
-      videoEl.muted = false;
-      videoEl.volume = BASE_SOUND_VOLUME;
-      savedSoundPref = 'on';
-      saveSoundPreference('on');
-      await videoEl.play();
-      if (destroyed) return;
-      playbackState = 'ACTIVE';
-      scheduleRvfcSample();
-      if (fallbackWrap) fallbackWrap.hidden = true;
-    } catch {
-      if (destroyed) return;
-      videoEl.muted = true;
-      try {
-        await videoEl.play();
-        if (destroyed) return;
-        playbackState = 'ACTIVE';
-        scheduleRvfcSample();
-        if (fallbackWrap) fallbackWrap.hidden = true;
-      } catch { /* keep fallback */ }
-    }
-    if (!destroyed) updateSoundButtonUi();
+
+    const switchSeqEpoch = lastSwitchSeq;
+    const seq = beginRecoveryTransactionState(retryTier);
+
+    return runRecoveryTransaction(
+      seq,
+      retryTier,
+      async (releaseOwnership, markSettled) => {
+        try {
+          playRejectedRequiresManualRetry = false;
+          if (navigator.onLine !== false) ensureAdaptiveMonitoring();
+          videoEl.loop = true;
+
+          const wantsMuted = savedSoundPref === 'muted';
+          const preservedVol = videoEl.volume > 0 ? videoEl.volume : BASE_SOUND_VOLUME;
+          if (!wantsMuted) {
+            videoEl.volume = preservedVol;
+          }
+
+          if (videoEl.paused && lastPreservedTimestamp > 0.05 && Number.isFinite(videoEl.duration)) {
+            if (Math.abs((videoEl.currentTime || 0) - lastPreservedTimestamp) > 0.25) {
+              seekVideoSafely(clamp(lastPreservedTimestamp, 0, Math.max(0, videoEl.duration - 0.1)));
+            }
+          }
+
+          const outcome = await attemptPlayWithSoundPolicy({
+            shouldTrySoundFirst: !wantsMuted,
+            preservedVol,
+            seq,
+            switchSeq: switchSeqEpoch
+          });
+          if (destroyed || seq !== recoverySeq || switchSeqEpoch !== lastSwitchSeq) return false;
+
+          if (outcome.ok) {
+            if (!videoEl.muted) {
+              savedSoundPref = 'on';
+              saveSoundPreference('on');
+              wasUnmutedBeforeStall = true;
+            } else {
+              wasUnmutedBeforeStall = false;
+            }
+            confirmPlaybackStarted();
+            return true;
+          }
+
+          applyPlaybackFailureState(outcome);
+          return false;
+        } finally {
+          markSettled();
+          releaseOwnership();
+        }
+      },
+      () => destroyed || seq !== recoverySeq || switchSeqEpoch !== lastSwitchSeq
+    );
   }
 
   async function onResilienceBtnClick() {
-    if (destroyed) return;
+    if (destroyed || RM) return;
+    const retryTier = selectedProfileId || 'light_30';
+    const existingRecovery = coalesceOrSupersedeSameTierRecovery(retryTier, 'Manual Retry superseded stuck recovery');
+    if (existingRecovery) {
+      return existingRecovery;
+    }
+    if (document.hidden || !isFilmOnScreen || pausedByScrollHide || pausedByTabHide) {
+      return false;
+    }
     cancelPendingOutageCheck('User manual Retry Film');
     cancelPendingRecoveryProbe('User manual Retry Film');
     cancelPendingCapacityProbe('User manual Retry Film');
@@ -2438,10 +3890,13 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     posterEpisodeProbeFailures = 0;
     posterConsecutiveGoodProbes = 0;
     posterRestartAttemptsEpisode = 0;
+    lastAutoRestartAtMs = 0;
+    resetRecoveryHealthyStreak();
+    playRejectedRequiresManualRetry = false;
     stallTimestamps = [];
-    const retryTier = selectedProfileId || 'light_30';
+    const preserveTime = syncPreservedTimestampFromVideo({ onlyIfUnset: true });
     bootInitiated = true;
-    await loadAndStartSelectedProfile(retryTier, { preserveTime: lastPreservedTimestamp > 0.05 });
+    return loadAndStartSelectedProfile(retryTier, { preserveTime });
   }
 
   function onVideoProgress() {
@@ -2452,19 +3907,80 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       const end = videoEl.buffered.end(videoEl.buffered.length - 1);
       if (end > lastBufEnd + 0.08) lastBufGrowthPerfMs = now;
     }
+    refreshRecoveryProgressSample(now);
+    refreshSwitchProgressSample(now);
+  }
+
+  /** Permit loadeddata first-frame fade only when no fallback poster or stall/pause gate holds the poster. */
+  function canDismissPosterOnLoadedData() {
+    if (destroyed || RM || userPosterPreference || videoEl.error) return false;
+    if (!isPlaybackVisibilityAllowed()) return false;
+    if (fallbackState !== 'NONE' || recoveryTimedOutAwaitingRetry) return false;
+    if (isSwitchingQuality || videoEl.seeking) return false;
+    if (
+      playbackState === 'STALLED' ||
+      playbackState === 'POSTER_FALLBACK' ||
+      playbackState === 'AUTOPLAY_BLOCKED' ||
+      playbackState === 'REDUCED_MOTION_PAUSED' ||
+      playbackState === 'TAB_PAUSED' ||
+      playbackState === 'HIDDEN_PAUSED'
+    ) {
+      return false;
+    }
+    if (videoEl.paused && !activeRecoveryPromise) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Permit native playing to dismiss an active fallback poster only for a currently playing recovery transaction. */
+  function canPlayingTransitionToActive() {
+    if (destroyed || RM || videoEl.paused || videoEl.error || userPosterPreference) return false;
+    if (!isPlaybackVisibilityAllowed()) return false;
+    if (fallbackState !== 'NONE') {
+      return Boolean(
+        activeRecoveryPromise &&
+        !recoveryTimedOutAwaitingRetry &&
+        !playRejectedRequiresManualRetry &&
+        activeRecoveryPlaySeq === recoverySeq &&
+        !(fallbackWrap && !fallbackWrap.hidden)
+      );
+    }
+    if (
+      !activeRecoveryPromise &&
+      !isSwitchingQuality &&
+      (playbackState === 'STALLED' ||
+        playbackState === 'POSTER_FALLBACK' ||
+        playbackState === 'AUTOPLAY_BLOCKED' ||
+        playbackState === 'REDUCED_MOTION_PAUSED')
+    ) {
+      return false;
+    }
+    return true;
   }
 
   function onVideoLoadedData() {
-    if (!destroyed && videoEl.readyState >= 2) markFirstDecodedFrame();
+    if (!canDismissPosterOnLoadedData()) return;
+    if (videoEl.readyState >= 2) markFirstDecodedFrame();
   }
 
   function onVideoPlaying() {
     if (destroyed) return;
+    if (!canPlayingTransitionToActive()) {
+      try { if (!videoEl.paused) videoEl.pause(); } catch { /* ignore */ }
+      if (RM) playbackState = 'REDUCED_MOTION_PAUSED';
+      updateSoundButtonUi();
+      return;
+    }
     markFirstDecodedFrame();
-    clearSwitchBridgeFrame();
+    if (!isSwitchingQuality && !videoEl.seeking) {
+      clearSwitchBridgeFrame();
+    }
+    recoveryTimedOutAwaitingRetry = false;
+    playRejectedRequiresManualRetry = false;
     const now = performance.now();
     if (startupWaitConfirmTimer) {
-      clearTimeout(startupWaitConfirmTimer);
+      clearWinTimeout(startupWaitConfirmTimer);
       startupWaitConfirmTimer = 0;
     }
     if (firstPlayingMs === null) firstPlayingMs = now;
@@ -2478,7 +3994,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       activeWaitStartMs = null;
     }
     if (rebufferWatchdogTimer) {
-      clearTimeout(rebufferWatchdogTimer);
+      clearWinTimeout(rebufferWatchdogTimer);
       rebufferWatchdogTimer = 0;
     }
     if (fallbackWrap) fallbackWrap.hidden = true;
@@ -2486,22 +4002,47 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       resetOutageSessionActiveFlags();
       setPosterFallbackMode('NONE');
     }
-    if (!document.hidden && isFilmOnScreen) {
-      playbackState = 'ACTIVE';
-      scheduleRvfcSample();
-    }
+    playbackState = 'ACTIVE';
+    ensureAdaptiveMonitoring();
+    scheduleRvfcSample();
+    updateRecoveryHealthProgress(now);
     updateSoundButtonUi();
   }
 
   function onVideoWaiting() {
-    if (destroyed || isSwitchingQuality || videoEl.seeking || (performance.now() - lastSeekTs < 450)) return;
+    if (
+      destroyed ||
+      RM ||
+      document.hidden ||
+      !isFilmOnScreen ||
+      pausedByScrollHide ||
+      pausedByTabHide ||
+      fallbackState !== 'NONE' ||
+      isSwitchingQuality ||
+      activeRecoveryPromise ||
+      videoEl.seeking ||
+      (performance.now() - lastSeekTs < 450)
+    ) return;
     if (firstPlayingMs !== null && activeWaitStartMs === null && !videoEl.paused && isFilmOnScreen) {
       const now = performance.now();
       const isInitialRangeFill = (videoEl.currentTime || 0) < 0.45 && activePlayStartMs > 0 && (now - activePlayStartMs) < 1100;
       const recordStallEvent = (eventNow) => {
-        if (destroyed || activeWaitStartMs !== null || videoEl.paused || !isFilmOnScreen) return;
+        if (
+          destroyed ||
+          RM ||
+          document.hidden ||
+          !isFilmOnScreen ||
+          pausedByScrollHide ||
+          pausedByTabHide ||
+          fallbackState !== 'NONE' ||
+          isSwitchingQuality ||
+          activeRecoveryPromise ||
+          activeWaitStartMs !== null ||
+          videoEl.paused
+        ) return;
         rebufferCount += 1;
         activeWaitStartMs = eventNow;
+        resetRecoveryHealthyStreak();
         upgradeStableCount = 0;
         stallTimestamps = stallTimestamps.filter((ts) => eventNow - ts < REBUFFER_WINDOW_MS);
         stallTimestamps.push(eventNow);
@@ -2526,7 +4067,20 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
           } else if (!rebufferWatchdogTimer) {
             rebufferWatchdogTimer = window.setTimeout(() => {
               rebufferWatchdogTimer = 0;
-              if (!destroyed && activeWaitStartMs !== null && selectedProfileId && QUALITY_PROFILES[selectedProfileId]?.nextLowerNet) {
+              if (
+                !destroyed &&
+                !RM &&
+                !document.hidden &&
+                isFilmOnScreen &&
+                !pausedByScrollHide &&
+                !pausedByTabHide &&
+                fallbackState === 'NONE' &&
+                !isSwitchingQuality &&
+                !activeRecoveryPromise &&
+                activeWaitStartMs !== null &&
+                selectedProfileId &&
+                QUALITY_PROFILES[selectedProfileId]?.nextLowerNet
+              ) {
                 const nowCb = performance.now();
                 const hints = readNetworkHints();
                 const choice = chooseNetworkDowngradeTarget(QUALITY_PROFILES[selectedProfileId], hints, getEffectiveObservedThroughputMbps(hints), true, nowCb, { isStartupTimeout: false });
@@ -2558,15 +4112,12 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       if (isInitialRangeFill) {
         if (!startupWaitConfirmTimer) {
           const waitStartAt = now;
-          const onResumeEarly = () => {};
           startupWaitConfirmTimer = window.setTimeout(() => {
             startupWaitConfirmTimer = 0;
-            videoEl.removeEventListener('playing', onResumeEarly);
-            if (!destroyed && videoEl.readyState < 3 && !videoEl.paused && activeWaitStartMs === null) {
+            if (!destroyed && !isSwitchingQuality && videoEl.readyState < 3 && !videoEl.paused && activeWaitStartMs === null) {
               recordStallEvent(waitStartAt);
             }
           }, 980);
-          videoEl.addEventListener('playing', onResumeEarly, { once: true });
         }
       } else {
         recordStallEvent(now);
@@ -2575,9 +4126,20 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   }
 
   function onVideoStalled() {
-    if (destroyed) return;
-    if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
-      activeUpgradeAbortFn('Stalled during upgrade load');
+    if (
+      destroyed ||
+      RM ||
+      document.hidden ||
+      !isFilmOnScreen ||
+      pausedByScrollHide ||
+      pausedByTabHide ||
+      userPosterPreference ||
+      fallbackState !== 'NONE'
+    ) return;
+    if (isSwitchingQuality) {
+      if (latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
+        activeUpgradeAbortFn('Stalled during upgrade load');
+      }
       return;
     }
     if (!hasDecodedFirstFrame && selectedProfileId && QUALITY_PROFILES[selectedProfileId]?.nextLowerNet) {
@@ -2597,7 +4159,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   function onVideoError() {
     if (destroyed) return;
     clearWatchdogs();
-    clearSwitchBridgeFrame();
+    cancelPendingRecovery('Video element error');
     if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
       lastPreservedTimestamp = Math.max(lastPreservedTimestamp, videoEl.currentTime);
     }
@@ -2605,7 +4167,10 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       activeUpgradeAbortFn('Media load error on upgrade');
       return;
     }
+    cancelActiveQualitySwitch('Video element error');
     activeWaitStartMs = null;
+    isLoopFullyBuffered = false;
+    resetRecoveryHealthyStreak();
 
     if (navigator.onLine === false || readNetworkHints().online === false) {
       enterMediaErrorOrOfflinePoster('OFFLINE_POSTER', 'Offline · Retry Film', { outageConfirmed: false });
@@ -2621,7 +4186,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     const mediaErrCode = videoEl.error ? videoEl.error.code : 0;
 
     if (mediaErrCode === 3) {
-      proceedWithStandardErrorFallback(failedProfileId, 'Media decode error on higher tier');
+      proceedWithStandardErrorFallback(failedProfileId, 'Media decode error on higher tier', { isDecodeError: true });
       return;
     }
 
@@ -2651,6 +4216,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     if (!videoEl.paused && Number.isFinite(ct)) {
       lastPreservedTimestamp = ct;
     }
+    updateRecoveryHealthProgress(performance.now());
   }
 
   function onVideoEnded() {
@@ -2681,63 +4247,136 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
         activeUpgradeAbortFn('Save-Data activated mid-upgrade', { recordBackoff: false });
       }
+      if (fallbackState !== 'NONE' || !selectedProfileId || videoEl.paused) {
+        stopAdaptiveMonitoring();
+        cancelRvfcSample();
+      }
     } else if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
       const targetProf = selectedProfileId ? QUALITY_PROFILES[selectedProfileId] : null;
       const allowNqeAbort = !nqeAdvisoryOverridden;
-      if (allowNqeAbort && targetProf && (h.effectiveType === '2g' || (h.downlink !== null && h.downlink < (targetProf.bitratebps / 1_000_000) * 0.75))) {
+      if (
+        allowNqeAbort &&
+        targetProf &&
+        (h.effectiveType === '2g' ||
+          h.effectiveType === 'slow-2g' ||
+          (h.effectiveType === '3g' && (h.downlink === null || h.downlink < (targetProf.bitratebps / 1_000_000) * 0.75)) ||
+          (h.downlink !== null && h.downlink < (targetProf.bitratebps / 1_000_000) * 0.75))
+      ) {
         activeUpgradeAbortFn(`Mid-upgrade network drop (${h.effectiveType} ${h.downlink ?? '?'}Mbps)`);
       }
     } else if (selectedProfileId && h.downlink !== null && h.downlink >= (QUALITY_PROFILES[selectedProfileId].bitratebps / 1e6) * UPGRADE_BITRATE_HEADROOM) {
       lastNetworkImproveTs = now;
     }
+    if (!h.saveData && canMonitorPosterRecovery()) {
+      ensureAdaptiveMonitoring({ posterWatchOnly: true });
+      if (isRecoverablePosterFallback()) {
+        scheduleNextRecoveryProbe();
+      }
+    }
   }
 
   function onOffline() {
     if (destroyed) return;
+    updateRecoveryHealthProgress(performance.now());
     upgradeStableCount = 0;
     posterRecoverStableCount = 0;
+    cancelPendingRecovery('Device offline');
     cancelPendingOutageCheck('Device offline');
     cancelPendingRecoveryProbe('Device offline');
     cancelPendingCapacityProbe('Device offline');
     if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
       activeUpgradeAbortFn('Device went offline mid-upgrade', { recordBackoff: false });
+    } else if (isSwitchingQuality) {
+      cancelActiveQualitySwitch('Device went offline mid-switch');
     }
     if (videoEl.readyState < 3 && isFilmOnScreen) {
+      cancelActiveQualitySwitch('Entered OFFLINE_POSTER');
+      syncPreservedTimestampFromVideo();
       resetOutageSessionActiveFlags();
       playbackState = 'POSTER_FALLBACK';
       setPosterFallbackMode('OFFLINE_POSTER', 'Offline · Retry Film');
+    } else if (fallbackState !== 'NONE') {
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
     }
   }
 
   function onOnline() {
     if (destroyed) return;
-    lastNetworkImproveTs = performance.now();
-    throughputEpochTs = lastNetworkImproveTs;
-    posterEpisodeProbeFailures = 0;
-    posterRestartAttemptsEpisode = 0;
-    if ((fallbackState === 'OFFLINE_POSTER' || fallbackState === 'MEDIA_ERROR_POSTER' || fallbackState === 'STALLED_POSTER') && !RM && isFilmOnScreen && !document.hidden) {
+    const now = performance.now();
+    lastNetworkImproveTs = now;
+    throughputEpochTs = now;
+    const episodeExhausted = posterRestartAttemptsEpisode >= POSTER_MAX_AUTO_RESTARTS_EPISODE;
+    if (!episodeExhausted) {
+      posterEpisodeProbeFailures = 0;
+    }
+    if (fallbackState === 'LOW_BANDWIDTH_POSTER') {
+      ensureAdaptiveMonitoring({ posterWatchOnly: true });
+      return;
+    }
+    if (episodeExhausted) {
+      if (fallbackState === 'OFFLINE_POSTER' && !RM && isFilmOnScreen) {
+        setPosterFallbackMode(
+          originOutageRecoveryEligible ? 'MEDIA_ERROR_POSTER' : 'STALLED_POSTER',
+          'Retry Film'
+        );
+      }
+      return;
+    }
+    if (
+      (fallbackState === 'OFFLINE_POSTER' || fallbackState === 'MEDIA_ERROR_POSTER' || fallbackState === 'STALLED_POSTER') &&
+      !RM &&
+      !userPosterPreference &&
+      isFilmOnScreen &&
+      !document.hidden &&
+      !pausedByScrollHide &&
+      !pausedByTabHide
+    ) {
+      if (readNetworkHints().saveData) {
+        if (!selectedProfileId && fallbackState === 'OFFLINE_POSTER') {
+          setPosterFallbackMode('SAVE_DATA_POSTER', 'Play Film (2.7 MiB)');
+        }
+        return;
+      }
       const tier = selectedProfileId || 'light_30';
+      if (coalesceOrSupersedeSameTierRecovery(tier, 'Online event superseded stuck recovery')) {
+        return;
+      }
       cancelPendingOutageCheck('Online event triggered');
       cancelPendingRecoveryProbe('Online event triggered');
-      resetOutageSessionActiveFlags();
-      setPosterFallbackMode('NONE');
+      if (selectedProfileId !== null || originOutageRecoveryEligible) {
+        markAutomaticRecoveryRestart(now);
+      }
+      playRejectedRequiresManualRetry = false;
+      const preserveTime = syncPreservedTimestampFromVideo({ onlyIfUnset: true });
       bootInitiated = true;
-      loadAndStartSelectedProfile(tier, { preserveTime: lastPreservedTimestamp > 0.05 });
+      loadAndStartSelectedProfile(tier, { preserveTime });
     }
   }
 
   function onVisibilityChange() {
     if (destroyed || RM) return;
     if (document.hidden) {
+      updateRecoveryHealthProgress(performance.now());
       upgradeStableCount = 0;
+      cancelPendingRecovery('Document hidden');
       cancelPendingOutageCheck('Document hidden');
       cancelPendingRecoveryProbe('Document hidden');
       cancelPendingCapacityProbe('Document hidden');
+      stopAdaptiveMonitoring();
+      cancelRvfcSample();
+      const wasActiveOrSwitching =
+        !videoEl.paused ||
+        (isSwitchingQuality && !pausedByTabHide && !pausedByScrollHide && fallbackState === 'NONE' && !userPosterPreference);
       if (isSwitchingQuality && latestSwitchDirection === 'upgrade' && typeof activeUpgradeAbortFn === 'function') {
         activeUpgradeAbortFn('Tab hidden', { recordBackoff: false });
+      } else if (isSwitchingQuality) {
+        cancelActiveQualitySwitch('Tab hidden mid-switch');
       }
-      if (!videoEl.paused) {
-        lastPreservedTimestamp = videoEl.currentTime || lastPreservedTimestamp;
+      if (wasActiveOrSwitching) {
+        if (Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0) {
+          lastPreservedTimestamp = videoEl.currentTime;
+        }
         pausedByTabHide = true;
         playbackState = 'TAB_PAUSED';
         videoEl.pause();
@@ -2751,13 +4390,20 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
           resumePreservedPlayback();
           scheduleDeferredEvaluation();
         }
+      } else if (isFilmOnScreen && !pausedByScrollHide && fallbackState === 'NONE' && selectedProfileId && !videoEl.paused && !userPosterPreference) {
+        ensureAdaptiveMonitoring();
+        scheduleRvfcSample();
       }
       if (deferredMediaErrorProfileId && isFilmOnScreen && !pausedByScrollHide && !userPosterPreference) {
         const savedFailedId = deferredMediaErrorProfileId;
         deferredMediaErrorProfileId = null;
         runOutageConfirmationAndFallback(savedFailedId);
-      } else if (isRecoverablePosterFallback() && isFilmOnScreen && !pausedByScrollHide) {
-        scheduleNextRecoveryProbe();
+      } else if (canMonitorPosterRecovery() && isFilmOnScreen && !pausedByScrollHide && !userPosterPreference) {
+        ensureAdaptiveMonitoring({ posterWatchOnly: true });
+        if (isRecoverablePosterFallback()) {
+          scheduleNextRecoveryProbe();
+        }
+        scheduleDeferredEvaluation();
       }
     }
   }
@@ -2771,6 +4417,12 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     onVisibilityChange: handleVisibilityChangeMetrics
   });
 
+  function onVideoPause() {
+    if (destroyed) return;
+    cancelRvfcSample();
+    updateSoundButtonUi();
+  }
+
   soundBtn?.addEventListener('click', onSoundBtnClick);
   fallbackBtn?.addEventListener('click', onFallbackBtnClick);
   resilienceBtn?.addEventListener('click', onResilienceBtnClick);
@@ -2781,7 +4433,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   videoEl.addEventListener('waiting', onVideoWaiting);
   videoEl.addEventListener('stalled', onVideoStalled);
   videoEl.addEventListener('error', onVideoError);
-  videoEl.addEventListener('pause', updateSoundButtonUi);
+  videoEl.addEventListener('pause', onVideoPause);
   videoEl.addEventListener('volumechange', updateSoundButtonUi);
   videoEl.addEventListener('timeupdate', onVideoTimeUpdate);
   videoEl.addEventListener('ended', onVideoEnded);
@@ -2831,7 +4483,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
     };
 
     const scheduleDeepLinkSettle = (delayMs) => {
-      if (deepLinkSettleTimer) clearTimeout(deepLinkSettleTimer);
+      if (deepLinkSettleTimer) clearWinTimeout(deepLinkSettleTimer);
       deepLinkSettleTimer = window.setTimeout(() => {
         deepLinkSettleTimer = 0;
         releaseAndCheckVisibility();
@@ -2893,12 +4545,43 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
   return {
     mounted: true,
     active: true,
+    getState() {
+      return {
+        destroyed,
+        playbackState,
+        fallbackState,
+        healthState,
+        selectedProfileId,
+        targetCandidateId,
+        isFilmOnScreen,
+        pausedByScrollHide,
+        pausedByTabHide,
+        lastPreservedTimestamp,
+        totalSwitchCount,
+        networkCap,
+        networkCapSource,
+        decoderCap,
+        observedBufferMbps,
+        observedResourceMbps,
+        lastCapacityProbeTransferMbps,
+        lastCapacityProbeSustainedMbps: lastCapacityProbeMbps,
+        lastCapacityProbeLatencyMs,
+        lastCapacityProbeTimingSource,
+        bufferSampleCount,
+        isSwitchingQuality,
+        latestSwitchDirection,
+        recoveryInFlight: Boolean(activeRecoveryPromise),
+        outageCheckInFlight
+      };
+    },
     refresh() {
       if (!destroyed) morphController.refresh();
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      cancelPendingRecovery('Runtime unmounted');
+      cancelActiveQualitySwitch('Runtime unmounted');
       if (introObserver) {
         introObserver.disconnect();
         introObserver = null;
@@ -2908,11 +4591,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       cancelPendingRecoveryProbe('Runtime unmounted');
       cancelPendingCapacityProbe('Runtime unmounted');
       clearAllPendingTimeouts();
-
-      if (rvfcHandle && typeof videoEl.cancelVideoFrameCallback === 'function') {
-        try { videoEl.cancelVideoFrameCallback(rvfcHandle); } catch { /* ignore */ }
-        rvfcHandle = 0;
-      }
+      cancelRvfcSample();
 
       soundBtn?.removeEventListener('click', onSoundBtnClick);
       fallbackBtn?.removeEventListener('click', onFallbackBtnClick);
@@ -2924,7 +4603,7 @@ export function createCleanMorphRuntime({ root = typeof document !== 'undefined'
       videoEl.removeEventListener('waiting', onVideoWaiting);
       videoEl.removeEventListener('stalled', onVideoStalled);
       videoEl.removeEventListener('error', onVideoError);
-      videoEl.removeEventListener('pause', updateSoundButtonUi);
+      videoEl.removeEventListener('pause', onVideoPause);
       videoEl.removeEventListener('volumechange', updateSoundButtonUi);
       videoEl.removeEventListener('timeupdate', onVideoTimeUpdate);
       videoEl.removeEventListener('ended', onVideoEnded);

@@ -273,20 +273,13 @@ describe('MONDO — SCROLL REFINEMENT 01-R4: Match ShatormFX Scroll Experience',
   });
 
   describe('4. Production Bundling & Manifest Constraints', () => {
-    it('site.bundle.js is compiled and stays under the 40,000-byte budget', () => {
+    it('site.bundle.js is compiled and matches manifest declared size (size budgets enforced in test/bundle-budgets.test.js)', () => {
       const manifestPath = path.join(publicDir, 'dist', 'manifest.json');
       assert.ok(fs.existsSync(manifestPath), 'manifest.json must exist');
 
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
       const siteBundle = manifest.bundles['js/site.js'];
       assert.ok(siteBundle, 'js/site.js entry must exist in manifest');
-
-      const SITE_BUNDLE_BUDGET = 40_000;
-
-      assert.ok(
-        siteBundle.size < SITE_BUNDLE_BUDGET,
-        `site.bundle.js (${siteBundle.size} B) must remain strictly under ${SITE_BUNDLE_BUDGET} bytes`
-      );
 
       const onDiskPath = path.join(publicDir, 'dist', 'js', 'site.bundle.js');
       const stat = fs.statSync(onDiskPath);

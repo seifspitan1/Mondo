@@ -6,4 +6,25 @@ docs/
 archive/
 prototypes/
 MONDO_Visual_Correction_Kit/
+experiments/
+screenshots/
+reports/
 *.md
+
+# Defense-in-depth exclusion for local environment files and VCS/build dirs
+/.env*
+.vercel/
+.git/
+node_modules/
+
+# Exclude unused legacy server modules, historical SQL, local server & credential helper (scripts/build.mjs retained)
+supabase/
+lib/
+server.js
+scripts/hash-admin-password.mjs
+
+# Exclude stray root debug screenshots and terminal output debris
+/current-mondo.png
+/target-mondo.png
+/no
+/t Exit code*

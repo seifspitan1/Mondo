@@ -16,7 +16,6 @@ const HTML_ENTRYPOINTS = [
   'index.html',
   'work/index.html',
   'work/project.html',
-  'start/index.html',
   'privacy/index.html',
   'admin/index.html'
 ];
@@ -153,16 +152,14 @@ describe('MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimiz
       );
     });
 
-    it('public/work/project.html preserves critical CSS, FOUC guard, and main stylesheet onload contract', () => {
+    it('public/work/project.html preserves critical CSS and main stylesheet contract (retired is-project-css-pending removed)', () => {
       const projectPath = path.join(publicDir, 'work', 'project.html');
       const html = fs.readFileSync(projectPath, 'utf8');
 
-      // Critical CSS and FOUC guards must remain intact
+      // Critical CSS and active stylesheet link must remain intact
       assert.ok(html.includes('id="mondo-pilot-critical-css"'), 'Must preserve #mondo-pilot-critical-css');
-      assert.ok(html.includes('html.is-project-css-pending'), 'Must preserve html.is-project-css-pending in critical CSS');
-      assert.ok(html.includes('window.__MONDO_MARK_CSS_READY__'), 'Must preserve __MONDO_MARK_CSS_READY__ function');
       assert.ok(html.includes('id="mondo-main-stylesheet"'), 'Must preserve #mondo-main-stylesheet link');
-      assert.ok(html.includes('onload="this.media=\'all\';'), 'Must preserve stylesheet onload activation');
+      assert.equal(html.includes('html.is-project-css-pending'), false, 'Retired html.is-project-css-pending FOUC guard must remain absent');
     });
   });
 
@@ -186,12 +183,12 @@ describe('MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimiz
   });
 
   describe('5. Production Build & Distribution Integrity', () => {
-    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 7 JS canonical + 7 JS hashed', () => {
+    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 6 JS canonical + 6 JS hashed', () => {
       const cssFiles = fs.readdirSync(path.join(distDir, 'css'));
       const jsFiles = fs.readdirSync(path.join(distDir, 'js'));
 
       assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS files (canonical + hashed)');
-      assert.equal(jsFiles.length, 14, 'Must have exactly 14 JS files (7 canonical + 7 hashed)');
+      assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS files (6 canonical + 6 hashed)');
     });
 
     it('manifest.json reflects valid style.bundle.css matching on-disk size', () => {

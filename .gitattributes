@@ -1,0 +1,3 @@
+# Preserve exact raw bytes (CRLF/LF) of SHA-256-pinned non-executable retired test archives
+# so scripts/run-isolated-tests.mjs manifest validation passes identically on Windows and Linux.
+reports/preproduction-quality/phase-08/retired-tests/*.txt -text

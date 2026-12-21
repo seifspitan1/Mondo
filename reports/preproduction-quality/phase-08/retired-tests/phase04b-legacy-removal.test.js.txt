@@ -1,0 +1,374 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import app from '../server.js';
+import sessionHandler from '../api/v1/session.js';
+import * as contentFacade from '../lib/content.js';
+import * as validationFacade from '../lib/validation.js';
+import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import { getSupabase, _resetSupabaseClientForTesting } from '../src/config/supabase.js';
+import { signAdminToken } from '../src/services/auth.service.js';
+import { recordEvent } from '../src/services/activity.service.js';
+import { eventSchema } from '../src/schemas/event.schema.js';
+import { projectSchema } from '../src/schemas/project.schema.js';
+import { settingsSchema } from '../src/schemas/settings.schema.js';
+import { createAdminStore, normalizeAdminTab } from '../public/js/features/admin/state.js';
+import { createAdminApp } from '../public/js/features/admin/admin-app.js';
+import { TAB_HEADERS, generateDashboardShellHtml } from '../public/js/features/admin/dashboard.js';
+import { generateProjectsTabHtml } from '../public/js/features/admin/projects/projects-tab.js';
+import { generateProjectEditorHtml } from '../public/js/features/admin/projects/project-editor.js';
+import { generatePackagesTabHtml } from '../public/js/features/admin/packages/packages-tab.js';
+import { generateStudioTabHtml } from '../public/js/features/admin/studio/studio-tab.js';
+import { renderPackagesHtml } from '../public/js/features/packages/package-toggle.js';
+import { renderProject } from '../public/js/features/project/project-page.js';
+import { renderWorkEmptyState } from '../public/js/features/work/filter.js';
+import { renderFaqsHtml } from '../public/js/features/faq/faq-list.js';
+import * as publicApi from '../public/js/api.js';
+import * as adminEntry from '../public/js/admin.js';
+
+const ROOT_DIR = process.cwd();
+
+describe('MONDO Phase 04B — Complete Legacy Enquiry & Inbox Removal Verification', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('1-3. Admin sidebar keeps only Projects, Packages, Studio with zero Inbox or metrics strip', () => {
+    assert.deepEqual(Object.keys(TAB_HEADERS), ['Projects', 'Packages', 'Studio']);
+    assert.equal(normalizeAdminTab('Inbox'), 'Projects');
+
+    const store = createAdminStore({
+      tab: 'Inbox',
+      projects: defaultProjects,
+      settings: defaultSettings,
+      user: { username: 'admin' }
+    });
+    assert.equal(store.getState().tab, 'Projects');
+
+    for (const tab of ['Projects', 'Packages', 'Studio']) {
+      const html = generateDashboardShellHtml({ ...store.getState(), tab });
+      const navButtons = html.match(/<button type="button" data-tab="[^"]+"/g) || [];
+      assert.equal(navButtons.length, 3, `${tab} must render exactly 3 nav buttons`);
+      assert.match(html, /data-tab="Projects"/);
+      assert.match(html, /data-tab="Packages"/);
+      assert.match(html, /data-tab="Studio"/);
+      assert.doesNotMatch(html, /data-tab="Inbox"|>Inbox<|Enquiry Inbox/);
+      assert.doesNotMatch(html, /admin-metrics|Workspace summary|Published projects|New enquiries|Project opens|Briefs received/);
+      assert.doesNotMatch(html, /class="lime-dot"/);
+    }
+
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    assert.match(overridesCss, /\.admin-page\s+\.admin-nav\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+    assert.doesNotMatch(overridesCss, /\.admin-metrics|\.inbox-toolbar|\.enquiry-summary|\.start-layout|\.enquiry-form/);
+  });
+
+  it('4-5. Admin session loads cleanly without enquiry/activity queries and preserves Projects/Settings failure recovery', async () => {
+    const origUrl = process.env.SUPABASE_URL;
+    const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const origSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = 'phase04b-session-test-secret-32chars';
+
+    // Unconfigured DB returns controlled 503 for recovery UI
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
+
+    let status503 = 200;
+    let payload503 = null;
+    await sessionHandler(
+      { method: 'GET', headers: { cookie: `mondo_admin_token=${signAdminToken('admin')}` }, socket: { remoteAddress: '127.0.0.1' } },
+      {
+        setHeader() {},
+        status(code) { status503 = code; return this; },
+        json(data) { payload503 = data; return this; }
+      }
+    );
+    assert.equal(status503, 503);
+    assert.match(payload503.error, /Database service is temporarily unavailable/);
+
+    // Configured DB queries only mondo_projects and mondo_settings
+    process.env.SUPABASE_URL = 'https://mock-phase04b.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-key-12345';
+    _resetSupabaseClientForTesting();
+    const queried = [];
+    getSupabase().from = (table) => {
+      queried.push(table);
+      if (table === 'mondo_projects') {
+        return { select: () => Promise.resolve({ data: [], error: null }) };
+      }
+      if (table === 'mondo_settings') {
+        return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
+      }
+      throw new Error(`Unexpected query to ${table}`);
+    };
+
+    try {
+      let okStatus = 0;
+      let okPayload = null;
+      await sessionHandler(
+        { method: 'GET', headers: { cookie: `mondo_admin_token=${signAdminToken('admin')}` }, socket: { remoteAddress: '127.0.0.1' } },
+        {
+          setHeader() {},
+          status(code) { okStatus = code; return this; },
+          json(data) { okPayload = data; return this; }
+        }
+      );
+      assert.equal(okStatus, 200);
+      assert.equal(okPayload.authenticated, true);
+      assert.equal(okPayload.enquiries, undefined);
+      assert.equal(okPayload.activity, undefined);
+      assert.deepEqual(okPayload.availability, { projects: 'available', settings: 'available' });
+      assert.deepEqual(queried.sort(), ['mondo_projects', 'mondo_settings']);
+    } finally {
+      if (origUrl) process.env.SUPABASE_URL = origUrl;
+      else delete process.env.SUPABASE_URL;
+      if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+      else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (origSecret) process.env.JWT_SECRET = origSecret;
+      else delete process.env.JWT_SECRET;
+      _resetSupabaseClientForTesting();
+    }
+
+    // Admin app recovery triggers retry screen cleanly on failure
+    let attempts = 0;
+    const store = createAdminStore();
+    const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const appInstance = createAdminApp({
+      store,
+      getRoot: () => root,
+      apiClient: {
+        async checkSession() {
+          attempts++;
+          const err = new Error('Database service is temporarily unavailable.');
+          err.status = 503;
+          throw err;
+        }
+      }
+    });
+    await appInstance.init();
+    assert.equal(attempts, 1);
+    assert.match(root.innerHTML, /id="admin-retry-btn"/);
+  });
+
+  it('6-8. /start routes and /api/v1/enquiries return HTTP 404 without redirects, HTML, or obsolete files', async () => {
+    const removedPaths = [
+      'public/start',
+      'public/start/index.html',
+      'public/js/start.js',
+      'public/js/features/enquiry',
+      'public/js/features/admin/inbox',
+      'public/css/pages/start.css',
+      'api/v1/enquiries.js',
+      'src/services/enquiry.service.js',
+      'src/repositories/enquiry.repository.js',
+      'src/repositories/rate-limit.repository.js',
+      'src/schemas/enquiry.schema.js'
+    ];
+    for (const rel of removedPaths) {
+      assert.equal(fs.existsSync(path.join(ROOT_DIR, rel)), false, `${rel} must be deleted`);
+    }
+
+    assert.equal(contentFacade.submitEnquiry, undefined);
+    assert.equal(contentFacade.getEnquiries, undefined);
+    assert.equal(contentFacade.getActivityMetrics, undefined);
+    assert.equal(validationFacade.enquirySchema, undefined);
+    assert.equal(publicApi.submitEnquiry, undefined);
+    assert.equal(adminEntry.updateEnquiryStatus, undefined);
+    assert.equal(adminEntry.deleteEnquiry, undefined);
+
+    const startVariants = [
+      '/start',
+      '/start/',
+      '/start/index.html',
+      '/start?service=Game%20Thumbnails&package=MONDO%20LAB',
+      '/js/start.js',
+      '/dist/js/start.bundle.js'
+    ];
+    for (const u of startVariants) {
+      const res = await fetch(`${baseUrl}${u}`, { redirect: 'manual' });
+      assert.equal(res.status, 404, `Expected 404 for GET ${u}`);
+      assert.equal(res.headers.get('location'), null, `${u} must not redirect`);
+      const text = await res.text();
+      assert.doesNotMatch(text, /<!doctype html>|<form\b|id="enquiry-form"|Good games deserve/i);
+    }
+
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
+        method,
+        headers: method === 'GET' ? {} : { origin: baseUrl, 'Content-Type': 'application/json' },
+        body: method === 'GET' ? undefined : JSON.stringify({ id: 'test' })
+      });
+      assert.equal(res.status, 404, `Expected 404 for ${method} /api/v1/enquiries`);
+    }
+
+    const vercel = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
+    assert.equal(vercel.rewrites.some((r) => r.source.includes('start')), false);
+    assert.equal(vercel.headers.some((h) => h.source === '/start'), false);
+  });
+
+  it('9, 17. Legacy form_start and enquiry_submitted tracking is retired while project_open and trailer_play remain live', async () => {
+    assert.equal(eventSchema.safeParse({ type: 'project_open', slug: 'cat-battle' }).success, true);
+    assert.equal(eventSchema.safeParse({ type: 'trailer_play', slug: 'cat-battle' }).success, true);
+    assert.equal(eventSchema.safeParse({ type: 'form_start', slug: '' }).success, false);
+    assert.equal(eventSchema.safeParse({ type: 'enquiry_submitted', slug: '' }).success, false);
+
+    await assert.rejects(() => recordEvent('form_start', ''), { status: 400 });
+    await assert.rejects(() => recordEvent('enquiry_submitted', ''), { status: 400 });
+
+    for (const validType of ['project_open', 'trailer_play']) {
+      const res = await fetch(`${baseUrl}/api/v1/events`, {
+        method: 'POST',
+        headers: { origin: baseUrl, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: validType, slug: 'rainbow-orchard' })
+      });
+      assert.equal(res.status, 204);
+    }
+
+    for (const retiredType of ['form_start', 'enquiry_submitted']) {
+      const res = await fetch(`${baseUrl}/api/v1/events`, {
+        method: 'POST',
+        headers: { origin: baseUrl, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: retiredType, slug: '' })
+      });
+      assert.equal(res.status, 400);
+    }
+  });
+
+  it('10, 20. Database schemas and unapplied cleanup SQL preserve mondo_events and isolate Production', () => {
+    const schemaSql = fs.readFileSync(path.join(ROOT_DIR, 'supabase/schema.sql'), 'utf8');
+    assert.doesNotMatch(schemaSql, /mondo_enquiries|mondo_rate_limits/);
+    assert.match(schemaSql, /CREATE TABLE IF NOT EXISTS public\.mondo_projects/);
+    assert.match(schemaSql, /CREATE TABLE IF NOT EXISTS public\.mondo_settings/);
+    assert.match(schemaSql, /CREATE TABLE IF NOT EXISTS public\.mondo_events/);
+
+    const cleanupSql = fs.readFileSync(path.join(ROOT_DIR, 'supabase/phase04b_unapplied_legacy_enquiry_cleanup.sql'), 'utf8');
+    assert.match(cleanupSql, /UNAPPLIED/);
+    assert.match(cleanupSql, /DELETE FROM public\.mondo_events\s+WHERE type IN \('form_start', 'enquiry_submitted'\)/);
+    assert.match(cleanupSql, /DROP TABLE IF EXISTS public\.mondo_enquiries/);
+    assert.match(cleanupSql, /DROP TABLE IF EXISTS public\.mondo_rate_limits/);
+    assert.doesNotMatch(cleanupSql, /DROP TABLE[^;]*mondo_events/i);
+
+    const previewSrc = fs.readFileSync(path.join(ROOT_DIR, 'scripts/local-admin-preview.mjs'), 'utf8');
+    assert.match(previewSrc, /delete process\.env\.SUPABASE_URL/);
+    assert.match(previewSrc, /delete process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
+    assert.doesNotMatch(previewSrc, /createSeedEnquiries|degradedInbox|\/api\/v1\/enquiries/);
+  });
+
+  it('11, 15, 16. Public CTAs route to #contact-mondo and Privacy, FAQ integration, and public pages render accurately', async () => {
+    const privacyHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/privacy/index.html'), 'utf8');
+    assert.doesNotMatch(privacyHtml, /our project form|form starts|successfully received briefs|privacy-inline-control/i);
+    assert.match(privacyHtml, /previous online project form has been retired/i);
+    assert.match(privacyHtml, /count project opens and trailer plays/i);
+    assert.match(privacyHtml, /<a class="footer-privacy-link" href="\/privacy">Privacy<\/a>/);
+
+    for (const rel of ['public/index.html', 'public/work/index.html', 'public/work/project.html', 'public/privacy/index.html']) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      assert.doesNotMatch(html, /href="#"|href=["'][^"']*\/start\b|data-cta-inert/, `${rel} must have no /start, # hrefs, or inert CTAs`);
+      if (rel !== 'public/privacy/index.html') {
+        assert.match(html, /contact-mondo/, `${rel} must route CTAs to #contact-mondo`);
+      }
+    }
+
+    const pkgHtml = renderPackagesHtml(defaultSettings.packages, false);
+    assert.match(pkgHtml, /href="#contact-mondo"/);
+    assert.doesNotMatch(pkgHtml, /href="#"|href="\/start|data-cta-inert/);
+
+    const introEl = { innerHTML: '' };
+    renderProject(defaultProjects[0], defaultProjects, {
+      root: {
+        title: '',
+        getElementById: (id) => (id === 'project-intro-wrap' ? introEl : { innerHTML: '', firstElementChild: null, querySelector: () => null }),
+        querySelector: () => null
+      },
+      trackEvent: () => {}
+    });
+    assert.match(introEl.innerHTML, /href="\/#contact-mondo"/);
+    assert.doesNotMatch(introEl.innerHTML, /data-cta-inert/);
+    assert.doesNotMatch(renderWorkEmptyState('All'), /href="#"|href="\/start|data-cta-inert/);
+
+    const faqsHtml = renderFaqsHtml(defaultSettings.faqs);
+    assert.ok(faqsHtml.includes(defaultSettings.faqs[0].question));
+
+    for (const route of ['/', '/work', '/work/rainbow-orchard', '/privacy', '/admin']) {
+      const res = await fetch(`${baseUrl}${route}`);
+      assert.equal(res.status, 200, `${route} must return 200`);
+    }
+  });
+
+  it('12-14. Projects editing/ordering, Packages editing, and Studio contacts/FAQs remain intact', () => {
+    assert.equal(projectSchema.safeParse(defaultProjects[0]).success, true);
+    assert.equal(settingsSchema.safeParse(defaultSettings).success, true);
+
+    const state = { projects: defaultProjects, settings: defaultSettings, editor: defaultProjects[0] };
+    const projTabHtml = generateProjectsTabHtml(state);
+    assert.match(projTabHtml, /id="add-project-btn"/);
+    assert.match(projTabHtml, /admin-reorder-btn/);
+    assert.match(projTabHtml, /data-reorder-dir="up"/);
+    assert.match(projTabHtml, /data-reorder-dir="down"/);
+
+    const editorHtml = generateProjectEditorHtml(defaultProjects[0], false);
+    assert.match(editorHtml, /id="proj-title"/);
+    assert.match(editorHtml, /id="save-proj-btn"/);
+
+    const pkgTabHtml = generatePackagesTabHtml(state);
+    assert.match(pkgTabHtml, /One-off/);
+    assert.match(pkgTabHtml, /Monthly/);
+    assert.match(pkgTabHtml, /MONDO LAB/);
+
+    const studioTabHtml = generateStudioTabHtml(state);
+    assert.match(studioTabHtml, /id="studio-email"/);
+    assert.match(studioTabHtml, /id="studio-discord"/);
+    assert.match(studioTabHtml, /id="studio-x"/);
+    assert.match(studioTabHtml, /id="add-faq-btn"/);
+    assert.match(studioTabHtml, /class="[^"]*remove-faq-btn/);
+  });
+
+  it('18-19. Compiled bundles and service worker exclude all removed modules and stay consistent', async () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/dist/manifest.json'), 'utf8'));
+    assert.equal(manifest.bundles['js/start.js'], undefined);
+    assert.deepEqual(
+      Object.keys(manifest.bundles).sort(),
+      ['css/style.css', 'js/admin.js', 'js/home.js', 'js/intro.js', 'js/project.js', 'js/site.js', 'js/work.js']
+    );
+
+    const adminBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/js/admin.bundle.js'), 'utf8');
+    for (const forbidden of ['Enquiry Inbox', 'Briefs received', 'New enquiries', 'admin-metrics', 'confirmDeleteEnquiry', 'updateEnquiryStatus', 'deleteEnquiry', 'renderInboxTab']) {
+      assert.equal(adminBundle.includes(forbidden), false, `admin.bundle.js must not contain ${forbidden}`);
+    }
+
+    const siteBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/js/site.bundle.js'), 'utf8');
+    assert.equal(siteBundle.includes('/api/v1/enquiries'), false);
+
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+    for (const forbiddenCss of ['.admin-metrics', '.inbox-toolbar', '.enquiry-summary', '.start-layout', '.enquiry-form']) {
+      assert.equal(styleBundle.includes(forbiddenCss), false, `style.bundle.css must not contain ${forbiddenCss}`);
+    }
+
+    const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
+    assert.doesNotMatch(swSrc, /start\.js|start\.bundle|\/start|enquir|inbox/i);
+
+    // Every allowlisted SW asset must serve 200 OK
+    const allowlistMatch = swSrc.match(/const TRANSITION_ALLOWLIST = Object\.freeze\(\[([\s\S]*?)\]\);/);
+    assert.ok(allowlistMatch);
+    const urls = [...allowlistMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    for (const u of urls) {
+      const res = await fetch(`${baseUrl}${u}`);
+      assert.equal(res.status, 200, `SW asset ${u} must return 200`);
+    }
+  });
+});

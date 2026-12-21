@@ -4,12 +4,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    (function () {
+      if (typeof fetch !== 'function' || window.__MONDO_EARLY_LOAD__) return;
+      var CARD_SIZES = '(max-width: 639px) calc(100vw - 40px), (max-width: 1023px) calc(50vw - 36px), 411px';
+      function isSafeUrl(u) {
+        if (typeof u !== 'string') return false;
+        var s = u.trim();
+        if (!s || s.length > 1000 || s.indexOf('\\') !== -1 || /%2e|%2f/i.test(s) || s.indexOf('?') !== -1 || s.indexOf('#') !== -1) return false;
+        if (s.indexOf('/assets/') === 0) {
+          var rest = s.slice(8);
+          if (!rest) return false;
+          var parts = rest.split('/');
+          for (var i = 0; i < parts.length; i++) {
+            if (!parts[i] || parts[i] === '.' || parts[i] === '..' || !/^[a-zA-Z0-9_.-]+$/.test(parts[i])) return false;
+          }
+          return true;
+        }
+        if (s.indexOf('/media/') === 0) {
+          var key = s.slice(7);
+          return key.length > 0 && key.indexOf('/') === -1 && key !== '.' && key !== '..' && /^[a-zA-Z0-9_.-]+$/.test(key);
+        }
+        try {
+          var parsed = new URL(s);
+          return Boolean(parsed.hostname && !parsed.username && !parsed.password && parsed.protocol === 'https:');
+        } catch (_) {
+          return false;
+        }
+      }
+      function preloadFirstCard(resClone) {
+        resClone.json().then(function (d) {
+          if (!d || d.ok === false || !Array.isArray(d.projects)) return;
+          if (d.projectsStatus !== undefined && d.projectsStatus !== 'complete') return;
+          var p0 = null;
+          for (var i = 0; i < d.projects.length; i++) {
+            if (d.projects[i] && d.projects[i].published !== false) { p0 = d.projects[i]; break; }
+          }
+          if (!p0 || typeof p0.image !== 'string') return;
+          var primary = p0.image.trim();
+          if (!isSafeUrl(primary)) return;
+          var secondary = typeof p0.imageSmall === 'string' ? p0.imageSmall.trim() : '';
+          var hasPair = Boolean(
+            secondary &&
+            secondary !== primary &&
+            isSafeUrl(secondary) &&
+            !/[\s,]/.test(primary) && !/[\s,]/.test(secondary) &&
+            Number.isInteger(p0.imageWidth) && p0.imageWidth > 0 && p0.imageWidth <= 8192 &&
+            Number.isInteger(p0.imageHeight) && p0.imageHeight > 0 && p0.imageHeight <= 8192 &&
+            Number.isInteger(p0.imageSmallWidth) && p0.imageSmallWidth > 0 && p0.imageSmallWidth <= 800 &&
+            p0.imageSmallWidth <= p0.imageWidth
+          );
+          var link = document.createElement('link');
+          link.rel = 'preload';
+          link.as = 'image';
+          if (hasPair) {
+            link.setAttribute('imagesrcset', secondary + ' ' + p0.imageSmallWidth + 'w, ' + primary + ' ' + p0.imageWidth + 'w');
+            link.setAttribute('imagesizes', CARD_SIZES);
+          } else {
+            link.href = primary;
+          }
+          link.setAttribute('fetchpriority', 'high');
+          document.head.appendChild(link);
+        }).catch(function () {});
+      }
+      try {
+        var raw = fetch('/api/v1/load', { priority: 'high' });
+        var p = raw.then(function (r) {
+          try {
+            if (r && r.ok && typeof r.clone === 'function') {
+              var copy = r.clone();
+              Promise.resolve().then(function () { preloadFirstCard(copy); });
+            }
+          } catch (_) {}
+          return r;
+        });
+        p.catch(function () {});
+        window.__MONDO_EARLY_LOAD__ = { url: '/api/v1/load', promise: p };
+      } catch (_) {}
+    })();
+  </script>
   <title>Our work — MONDO</title>
   <meta name="description" content="Explore game thumbnails, trailer projects, and creative concepts from MONDO." />
   <meta property="og:title" content="Our work — MONDO" />
   <meta property="og:description"
     content="Explore game thumbnails, trailer projects, and creative concepts from MONDO." />
-  <meta property="og:image" content="/assets/rainbow-orchard.webp" />
+  <meta property="og:image" content="/assets/film/poster-brand-mark.webp" />
   <meta name="robots" content="noindex, nofollow" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
@@ -74,113 +153,10 @@
         </div>
       </div>
 
-      <div class="work-grid" id="work-grid">
-        <!-- Rainbow Orchard -->
-        <a class="project-card" href="/work/rainbow-orchard">
-          <div class="project-cover">
-            <img src="/assets/rainbow-orchard.webp"
-              srcset="/assets/rainbow-orchard-small.webp 800w, /assets/rainbow-orchard.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="Rainbow Orchard — thumbnails creative" width="1600" height="900" loading="eager" decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Rainbow Orchard</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <!-- Cat Battles -->
-        <a class="project-card" href="/work/cat-battle">
-          <div class="project-cover">
-            <img src="/assets/cat-battle.webp"
-              srcset="/assets/cat-battle-small.webp 800w, /assets/cat-battle.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw" alt="Cat Battles — thumbnails creative"
-              width="1600" height="900" loading="eager" decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Cat Battles</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <!-- Cosmic Upgrade -->
-        <a class="project-card" href="/work/cosmic-egg">
-          <div class="project-cover">
-            <img src="/assets/cosmic-egg.webp"
-              srcset="/assets/cosmic-egg-small.webp 800w, /assets/cosmic-egg.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="The Cosmic Upgrade — thumbnails creative" width="1600" height="900" loading="eager"
-              decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>The Cosmic Upgrade</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <!-- Dragon Egg Escape -->
-        <a class="project-card" href="/work/dragon-escape">
-          <div class="project-cover">
-            <img src="/assets/dragon-escape.webp"
-              srcset="/assets/dragon-escape-small.webp 800w, /assets/dragon-escape.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="Dragon Egg Escape — thumbnails creative" width="1600" height="900" loading="lazy" decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Dragon Egg Escape</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <!-- Grow Something Legendary -->
-        <a class="project-card" href="/work/legendary-orchard">
-          <div class="project-cover">
-            <img src="/assets/orchard-upgrade.webp"
-              srcset="/assets/orchard-upgrade-small.webp 800w, /assets/orchard-upgrade.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="Grow Something Legendary — thumbnails creative" width="1600" height="900" loading="lazy"
-              decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Grow Something Legendary</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
+      <div class="work-grid" id="work-grid" data-catalog-state="loading" aria-busy="true" aria-label="Loading projects">
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
       </div>
     </section>
 

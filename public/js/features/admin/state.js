@@ -27,8 +27,14 @@ export function createInitialState() {
     },
     user: null,
     editor: null,
+    editorMode: null,
     busy: false,
     reordering: false,
+    deleting: false,
+    deleteConfirmId: null,
+    editorOpenSeq: 0,
+    sessionResetSeq: 0,
+    deletedProjectIds: [],
     uploading: '',
     uploadProgress: null,
     message: '',
@@ -45,9 +51,17 @@ export function createInitialState() {
 
 export function createAdminStore(initialState = {}) {
   const base = createInitialState();
+  const initialEditor = initialState?.editor ?? base.editor;
+  const initialProjects = Array.isArray(initialState?.projects) ? initialState.projects : base.projects;
+  const initialEditorMode = !initialEditor
+    ? null
+    : (initialState?.editorMode === 'create' || initialState?.editorMode === 'update'
+        ? initialState.editorMode
+        : (initialProjects.some((p) => p && p.id === initialEditor.id) ? 'update' : 'create'));
   let state = {
     ...base,
     ...initialState,
+    editorMode: initialEditorMode,
     tab: normalizeAdminTab(initialState?.tab ?? base.tab),
     projectCategoryTab: normalizeProjectCategoryTab(initialState?.projectCategoryTab ?? base.projectCategoryTab)
   };
@@ -119,11 +133,24 @@ export function createAdminStore(initialState = {}) {
       notify();
     },
 
-    setEditor(editor) {
+    setEditor(editor, options = {}) {
       state.editor = editor ? { ...editor } : null;
       if (!editor) {
+        state.editorMode = null;
         state.uploadProgress = null;
+      } else if (options.mode === 'create' || options.mode === 'update') {
+        state.editorMode = options.mode;
+      } else {
+        const exists = Array.isArray(state.projects) && state.projects.some((p) => p && p.id === editor.id);
+        state.editorMode = exists ? 'update' : 'create';
       }
+      state.editorOpenSeq = (state.editorOpenSeq || 0) + 1;
+      state.deleteConfirmId = null;
+      notify();
+    },
+
+    setEditorMode(mode) {
+      state.editorMode = mode === 'create' || mode === 'update' ? mode : null;
       notify();
     },
 
@@ -141,6 +168,25 @@ export function createAdminStore(initialState = {}) {
     setReordering(reordering) {
       state.reordering = Boolean(reordering);
       notify();
+    },
+
+    setDeleting(deleting) {
+      state.deleting = Boolean(deleting);
+      notify();
+    },
+
+    setDeleteConfirmId(id) {
+      state.deleteConfirmId = typeof id === 'string' && id ? id : null;
+      notify();
+    },
+
+    recordDeletedProjectId(id) {
+      if (typeof id !== 'string' || !id) return;
+      const existing = Array.isArray(state.deletedProjectIds) ? state.deletedProjectIds : [];
+      if (!existing.includes(id)) {
+        state.deletedProjectIds = [...existing, id];
+        notify();
+      }
     },
 
     setUploading(uploading) {
@@ -198,7 +244,8 @@ export function createAdminStore(initialState = {}) {
     },
 
     reset() {
-      state = createInitialState();
+      const nextResetSeq = (state.sessionResetSeq || 0) + 1;
+      state = { ...createInitialState(), sessionResetSeq: nextResetSeq };
       notify();
     }
   };

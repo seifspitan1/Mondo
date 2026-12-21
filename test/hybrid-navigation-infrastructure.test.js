@@ -1194,7 +1194,6 @@ describe('Group E: Historical Regression & Dormancy Verification', () => {
       'public/js/work.js',
       'public/js/project.js',
       'public/js/home.js',
-      'public/js/start.js',
       'public/js/admin.js',
       'public/js/features/navigation/navigation.js',
       'public/js/features/transitions/quiet-mark.js'

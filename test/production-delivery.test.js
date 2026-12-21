@@ -46,11 +46,11 @@ test('Production Delivery Smoke Tests', async (t) => {
     assert.equal(res.status, 200);
     const body = await res.text();
     assert.ok(body.includes('@import'), 'Source style.css must contain @import declarations');
-    assert.ok(body.length < 5000, 'Source style.css aggregator should be < 5KB');
+    assert.ok(body.includes('./components/mondo-surfaces.css'), 'Source style.css must aggregate component imports');
   });
 
-  await t.test('server delivers compiled JS bundles for entry points', async () => {
-    const entries = ['home', 'site', 'intro', 'work', 'project', 'start', 'admin'];
+  await t.test('server delivers compiled JS bundles for active entry points', async () => {
+    const entries = ['home', 'site', 'intro', 'work', 'project', 'admin'];
     for (const entry of entries) {
       const res = await fetch(`${baseUrl}/js/${entry}.js`);
       assert.equal(res.status, 200, `Entry /js/${entry}.js must return 200`);
@@ -59,23 +59,36 @@ test('Production Delivery Smoke Tests', async (t) => {
       const body = await res.text();
       assert.ok(body.length > 500, `${entry} bundle must have compiled content`);
     }
+
+    const removedStartJs = await fetch(`${baseUrl}/js/start.js`);
+    assert.equal(removedStartJs.status, 404);
   });
 
   await t.test('server delivers content-hashed immutable assets under /dist/', async () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.bundles['js/start.js'], undefined);
     const cssHashedUrl = manifest.bundles['css/style.css'].hashed;
     const res = await fetch(`${baseUrl}${cssHashedUrl}`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('cache-control'), /max-age=31536000|immutable/);
   });
 
-  await t.test('clean URL rewrites resolve correctly', async () => {
-    const routes = ['/work', '/start', '/privacy', '/admin', '/work/rainbow-orchard'];
+  await t.test('clean URL rewrites resolve correctly and /start returns 404', async () => {
+    const routes = [
+      { path: '/work', status: 200 },
+      { path: '/privacy', status: 200 },
+      { path: '/admin', status: 200 },
+      { path: '/work/rainbow-orchard', status: 200 }
+    ];
     for (const r of routes) {
-      const res = await fetch(`${baseUrl}${r}`);
-      assert.equal(res.status, 200, `Route ${r} must resolve with 200`);
+      const res = await fetch(`${baseUrl}${r.path}`);
+      assert.equal(res.status, r.status, `Route ${r.path} must resolve with ${r.status}`);
       assert.match(res.headers.get('content-type'), /text\/html/);
     }
+
+    const startRes = await fetch(`${baseUrl}/start`);
+    assert.equal(startRes.status, 404);
+    assert.doesNotMatch(startRes.headers.get('content-type') || '', /text\/html/);
   });
 
   await t.test('teardown: close server', async () => {

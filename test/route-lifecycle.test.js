@@ -33,14 +33,13 @@ import {
 // Route Modules
 import * as homeEntry from '../public/js/home.js';
 import * as workEntry from '../public/js/work.js';
-import * as startEntry from '../public/js/start.js';
 import * as projectEntry from '../public/js/project.js';
 
 import { mountHome, unmountHome } from '../public/js/features/home/home-page.js';
 import { mountWork, unmountWork } from '../public/js/features/work/work-page.js';
-import { mountEnquiry, unmountEnquiry } from '../public/js/features/enquiry/enquiry-form.js';
 import { mountProject, unmountProject } from '../public/js/features/project/project-page.js';
-import { defaultProjects, defaultSettings } from '../public/js/shared/defaults.js';
+import { defaultSettings } from '../public/js/shared/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 
 const ROOT = resolve('.');
 const PUBLIC = join(ROOT, 'public');
@@ -186,7 +185,7 @@ function createMockElement(tagName, attrs = {}) {
       handlers.forEach((h) => h(evt));
     },
     click() {
-      this.dispatchEvent({ type: 'click', target: this, preventDefault() {} });
+      this.dispatchEvent({ type: 'click', target: this, preventDefault() { } });
     },
     appendChild(child) {
       child.parentNode = this;
@@ -231,7 +230,7 @@ function createMockElement(tagName, attrs = {}) {
       return querySelectorAllDeep(this, selector);
     },
     focus() { this._focused = true; },
-    scrollIntoView() {}
+    scrollIntoView() { }
   };
 
   if (attrs.id) el.id = attrs.id;
@@ -315,15 +314,6 @@ describe('Route Lifecycle Contract Exports & Aliases', () => {
     assert.equal(workEntry.unmount, workEntry.unmountWork);
   });
 
-  it('Start/Enquiry entry and feature module export canonical mount and unmount', () => {
-    assert.equal(typeof startEntry.mountEnquiry, 'function');
-    assert.equal(typeof startEntry.unmountEnquiry, 'function');
-    assert.equal(typeof startEntry.mount, 'function');
-    assert.equal(typeof startEntry.unmount, 'function');
-    assert.equal(startEntry.mount, startEntry.mountEnquiry);
-    assert.equal(startEntry.unmount, startEntry.unmountEnquiry);
-  });
-
   it('Project entry and feature module export canonical mount and unmount', () => {
     assert.equal(typeof projectEntry.mountProject, 'function');
     assert.equal(typeof projectEntry.unmountProject, 'function');
@@ -344,12 +334,12 @@ describe('Central Readiness Extensions & Contracts', () => {
     assert.equal(DEP_STATES.CANCELLED, 'cancelled');
   });
 
-  it('ROUTE_READINESS_CONTRACTS covers all independent public routes', () => {
+  it('ROUTE_READINESS_CONTRACTS covers active public routes without retired /start', () => {
     const routes = Object.keys(ROUTE_READINESS_CONTRACTS);
     assert.ok(routes.includes('/'), 'Missing / contract');
     assert.ok(routes.includes('/work'), 'Missing /work contract');
     assert.ok(routes.includes('/work/:slug'), 'Missing /work/:slug contract');
-    assert.ok(routes.includes('/start'), 'Missing /start contract');
+    assert.equal(routes.includes('/start'), false, '/start contract must be removed');
     assert.ok(routes.includes('/privacy'), 'Missing /privacy contract');
 
     for (const route of routes) {
@@ -365,7 +355,7 @@ describe('Central Readiness Extensions & Contracts', () => {
     assert.equal(getRouteReadinessContract('/work').id, 'work');
     assert.equal(getRouteReadinessContract('/work/rainbow-orchard').id, 'project');
     assert.equal(getRouteReadinessContract('/work/cat-battle').id, 'project');
-    assert.equal(getRouteReadinessContract('/start').id, 'enquiry');
+    assert.equal(getRouteReadinessContract('/start'), null);
     assert.equal(getRouteReadinessContract('/privacy').id, 'privacy');
     assert.equal(getRouteReadinessContract('/unknown-page'), null);
   });
@@ -390,7 +380,7 @@ describe('Central Readiness Extensions & Contracts', () => {
       addEventListener(evt, fn) {
         if (evt === 'load') fn();
       }
-      removeEventListener() {}
+      removeEventListener() { }
     };
 
     try {
@@ -432,7 +422,7 @@ describe('Central Readiness Extensions & Contracts', () => {
       addEventListener(evt, fn) {
         if (evt === 'load') fn();
       }
-      removeEventListener() {}
+      removeEventListener() { }
     };
 
     try {
@@ -512,64 +502,6 @@ describe('Group A: Basic Initialization & Idempotency', () => {
     // Remount
     await mountWork({ root: doc, fetchContent: async () => ({ projects: defaultProjects }) });
     assert.equal(doc.body.dataset.workMounted, 'true');
-  });
-
-  it('mountEnquiry initializes form, sets up prefill, and handles remount cleanly', async () => {
-    const doc = createMockDocument();
-    const enquiryWrap = createMockElement('div', { id: 'enquiry-wrap' });
-    const selectedPkgWrap = createMockElement('div', { id: 'selected-package-wrap' });
-    const form = createMockElement('form', { id: 'enquiry-form' });
-    const inputPkg = createMockElement('input', { name: 'packageName', id: 'package-name-input' });
-    const inputGoal = createMockElement('textarea', { name: 'goal', id: 'enquiry-goal' });
-    const submitBtn = createMockElement('button', { type: 'submit' });
-    form.appendChild(selectedPkgWrap);
-    form.appendChild(inputPkg);
-    form.appendChild(inputGoal);
-    form.appendChild(submitBtn);
-    enquiryWrap.appendChild(form);
-    doc.body.appendChild(enquiryWrap);
-
-    let submitted = 0;
-    const mockSubmit = async () => {
-      submitted++;
-      return { id: 'mock-123' };
-    };
-
-    // First mount with query parameters
-    await mountEnquiry({
-      root: doc,
-      url: '/start?package=MONDO%20LAUNCH',
-      apiSubmit: mockSubmit,
-      fetchContent: async () => ({})
-    });
-
-    assert.equal(doc.body.dataset.enquiryMounted, 'true');
-    assert.equal(inputPkg.value, 'MONDO LAUNCH');
-    assert.equal(form.getListenerCount('submit'), 1);
-
-    // Duplicate mount -> no duplicate listener
-    await mountEnquiry({
-      root: doc,
-      url: '/start?package=MONDO%20LAUNCH',
-      apiSubmit: mockSubmit,
-      fetchContent: async () => ({})
-    });
-    assert.equal(form.getListenerCount('submit'), 1);
-
-    // Unmount
-    unmountEnquiry({ root: doc });
-    assert.equal(doc.body.dataset.enquiryMounted, undefined);
-
-    // Remount with different search query
-    await mountEnquiry({
-      root: doc,
-      url: '/start?package=MONDO%20LOOP',
-      apiSubmit: mockSubmit,
-      fetchContent: async () => ({})
-    });
-
-    assert.equal(doc.body.dataset.enquiryMounted, 'true');
-    assert.equal(doc.querySelector('#package-name-input').value, 'MONDO LOOP');
   });
 
   it('mountProject initializes project detail view and cleans up globals on unmount', async () => {
@@ -703,30 +635,6 @@ describe('Group B: Async Safety & Stale Request Invalidation', () => {
     // Assert grid renders Project B, not Project A
     assert.match(workGrid.innerHTML, /Project B Fresh/);
     assert.doesNotMatch(workGrid.innerHTML, /Project A Stale/);
-  });
-
-  it('mountEnquiry respects AbortSignal and ignores aborted async content hydration', async () => {
-    const doc = createMockDocument();
-    const enquiryWrap = createMockElement('div', { id: 'enquiry-wrap' });
-    const form = createMockElement('form', { id: 'enquiry-form' });
-    enquiryWrap.appendChild(form);
-    doc.body.appendChild(enquiryWrap);
-
-    const controller = new AbortController();
-    controller.abort(); // already aborted
-
-    let fetchCalled = false;
-    await mountEnquiry({
-      root: doc,
-      signal: controller.signal,
-      fetchContent: async () => {
-        fetchCalled = true;
-        return { settings: { email: 'late@mondo.test' } };
-      }
-    });
-
-    assert.equal(fetchCalled, false, 'Aborted mount must not call fetchContent');
-    unmountEnquiry({ root: doc });
   });
 });
 
@@ -922,11 +830,12 @@ describe('Group D: Historical Phase 5C Preservation', () => {
     assert.ok(criticalCssMatch[1].includes('max-width: 100%'), 'img max-width 100% rule must be present');
   });
 
-  it('D24-LIMITED prefetch resource hint remains intact in work/index.html', () => {
+  it('D24-LIMITED retired intro PNG prefetch hint is no longer present in work/index.html', () => {
     const html = readPublicFile('work/index.html');
-    assert.ok(
+    assert.equal(
       html.includes('<link rel="prefetch" as="image" href="/assets/intro/mondo-white.png">'),
-      'Authentic PNG prefetch link must remain in public/work/index.html'
+      false,
+      'Retired intro PNG prefetch hint was intentionally removed from public/work/index.html'
     );
   });
 });
@@ -936,59 +845,6 @@ describe('Group D: Historical Phase 5C Preservation', () => {
 // ========================================================================
 
 describe('Group E: Negative Cases & Safety Guarantees', () => {
-  it('Enquiry form does not submit multiple times when mountEnquiry was called multiple times', async () => {
-    const doc = createMockDocument();
-    const enquiryWrap = createMockElement('div', { id: 'enquiry-wrap' });
-    const form = createMockElement('form', { id: 'enquiry-form' });
-    const inputName = createMockElement('input', { name: 'name', value: 'Studio Pilot' });
-    const inputEmail = createMockElement('input', { name: 'email', value: 'pilot@example.test' });
-    const inputGoal = createMockElement('textarea', { name: 'goal', value: 'We need full design and creative animation for a new release.' });
-    const inputConsent = createMockElement('input', { name: 'consent', type: 'checkbox', checked: true });
-    const submitBtn = createMockElement('button', { type: 'submit' });
-
-    form.appendChild(inputName);
-    form.appendChild(inputEmail);
-    form.appendChild(inputGoal);
-    form.appendChild(inputConsent);
-    form.appendChild(submitBtn);
-    enquiryWrap.appendChild(form);
-    doc.body.appendChild(enquiryWrap);
-
-    let submitCount = 0;
-    const mockSubmit = async () => {
-      submitCount++;
-      return { id: 'submission-1' };
-    };
-
-    const origFormData = globalThis.FormData;
-    globalThis.FormData = class {
-      constructor() {}
-      get(k) {
-        if (k === 'name') return 'Studio Pilot';
-        if (k === 'email') return 'pilot@example.test';
-        if (k === 'goal') return 'We need full design and creative animation for a new release.';
-        if (k === 'consent') return 'on';
-        return '';
-      }
-    };
-
-    try {
-      // Call mount 3 times consecutively
-      await mountEnquiry({ root: doc, apiSubmit: mockSubmit, fetchContent: async () => ({}) });
-      await mountEnquiry({ root: doc, apiSubmit: mockSubmit, fetchContent: async () => ({}) });
-      await mountEnquiry({ root: doc, apiSubmit: mockSubmit, fetchContent: async () => ({}) });
-
-      // Submit form
-      form.dispatchEvent({ type: 'submit', preventDefault() {} });
-      await new Promise((r) => setTimeout(r, 20));
-
-      assert.equal(submitCount, 1, 'Form must submit exactly once despite repeated mount calls');
-    } finally {
-      globalThis.FormData = origFormData;
-      unmountEnquiry({ root: doc });
-    }
-  });
-
   it('Detached buttons do not retain listeners after unmount', async () => {
     const doc = createMockDocument();
     const workGrid = createMockElement('div', { id: 'work-grid' });

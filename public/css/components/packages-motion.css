@@ -5,16 +5,15 @@
    ISOLATION & SAFE ROLLBACK CONTRACT:
    - Strictly scoped to Homepage Packages stage (#packages-stage / .packages-stage).
    - Leaves `packages-3d-preview.css` (Phase 05-R8-R6 Calm Charcoal) and
-     `packages-sculpted-totem.css` (Phase 05-R8-R5 Sculpted Totem) untouched.
+     `packages-brand-mark.css` (R9 static logo) untouched.
    - Zero alteration to resting 3D orbital transforms, dimensions, colors, or mask.
    - No-JS safe: `.is-awaiting-entrance` is applied exclusively by JS after
      verifying animation & observer readiness.
    ============================================================================= */
 
-/* Entrance awaiting state: hide package cards and sculpted totem rig ONLY while
-   awaiting the first-time scroll arrival into the viewport. */
-.packages-stage.is-awaiting-entrance .package-card,
-.packages-stage.is-awaiting-entrance .packages-totem-rig {
+/* Entrance awaiting state: hide package cards ONLY while awaiting the
+   first-time scroll arrival into the viewport (static brand mark stays still). */
+.packages-stage.is-awaiting-entrance .package-card {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -50,8 +49,7 @@
 
 /* Reduced motion: guarantee immediate resting visibility even if class is present */
 @media (prefers-reduced-motion: reduce) {
-  .packages-stage.is-awaiting-entrance .package-card,
-  .packages-stage.is-awaiting-entrance .packages-totem-rig {
+  .packages-stage.is-awaiting-entrance .package-card {
     opacity: 1 !important;
     pointer-events: auto !important;
   }

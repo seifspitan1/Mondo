@@ -1,12 +1,48 @@
+import http from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../server.js';
-import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { defaultSettings } from '../lib/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { signAdminToken, COOKIE_NAME } from '../lib/auth.js';
-import { getSupabase, _resetSupabaseClientForTesting } from '../src/config/supabase.js';
+import { _resetSupabaseClientForTesting } from '../src/config/supabase.js';
 
 let server;
 let baseUrl;
+
+async function startFakeSupabase(projects = defaultProjects) {
+  const rows = projects.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    data: p,
+    updated_at: '2026-12-20T00:00:00.000Z'
+  }));
+  const mockServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url, 'http://127.0.0.1');
+    if (reqUrl.pathname.startsWith('/rest/v1/mondo_projects')) {
+      const total = rows.length;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Range': total > 0 ? `0-${total - 1}/${total}` : '*/0'
+      });
+      res.end(JSON.stringify(rows));
+      return;
+    }
+    if (reqUrl.pathname.startsWith('/rest/v1/mondo_settings')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify([]));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: 'Not found' }));
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const port = mockServer.address().port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise((resolve) => mockServer.close(resolve))
+  };
+}
 
 test('setup express server for testing', async () => {
   await new Promise((resolve) => {
@@ -22,9 +58,11 @@ test('GET / serves homepage HTML', async () => {
   const res = await fetch(`${baseUrl}/`);
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.match(text, /Make your<br \/>game the<br \/><span>next click\.<\/span>/);
+  assert.match(text, /Make your[\s\S]*?game the[\s\S]*?next click\./);
   assert.match(text, /MONDO LAB/);
-  assert.match(text, /Rainbow Orchard/);
+  assert.match(text, /data-catalog-state="loading"/);
+  assert.match(text, /class="work-skeleton"/);
+  assert.equal(text.includes('class="project-card"'), false);
 });
 
 test('GET /work serves work portfolio HTML', async () => {
@@ -32,7 +70,9 @@ test('GET /work serves work portfolio HTML', async () => {
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.match(text, /Ideas that<br \s*\/?>\s*<span>play\s+bigger\.<\/span>/);
-  assert.match(text, /Rainbow Orchard/);
+  assert.match(text, /data-catalog-state="loading"/);
+  assert.match(text, /class="work-skeleton"/);
+  assert.equal(text.includes('class="project-card"'), false);
 });
 
 test('GET /work/:slug serves project detail HTML', async () => {
@@ -43,12 +83,11 @@ test('GET /work/:slug serves project detail HTML', async () => {
   assert.match(text, /project\.js/);
 });
 
-test('GET /start serves enquiry form HTML', async () => {
+test('GET /start returns 404 without application or form HTML', async () => {
   const res = await fetch(`${baseUrl}/start`);
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 404);
   const text = await res.text();
-  assert.match(text, /Your game\./);
-  assert.match(text, /Send my project brief/);
+  assert.doesNotMatch(text, /<form\b|id="enquiry-form"|Send my project brief|<!doctype html>/i);
 });
 
 test('GET /privacy serves privacy notice HTML', async () => {
@@ -67,15 +106,43 @@ test('GET /admin serves admin panel HTML', async () => {
   assert.match(text, /admin(\.bundle)?\.js/);
 });
 
-test('GET /api/v1/load returns published projects and settings without private data', async () => {
-  const res = await fetch(`${baseUrl}/api/v1/load`);
-  assert.equal(res.status, 200);
-  const data = await res.json();
-  assert.equal(data.ok, true);
-  assert.equal(Array.isArray(data.projects), true);
-  assert.equal(data.projects.length, 5);
-  assert.equal(data.enquiries, undefined);
-  assert.equal(data.settings.tagline, defaultSettings.tagline);
+test('GET /api/v1/load fails closed when unconfigured and returns published projects without private data when configured', async () => {
+  const origUrl = process.env.SUPABASE_URL;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  _resetSupabaseClientForTesting();
+
+  let fakeDb = null;
+  try {
+    const unconfRes = await fetch(`${baseUrl}/api/v1/load`);
+    assert.equal(unconfRes.status, 503);
+    assert.equal(unconfRes.headers.get('cache-control'), 'no-store');
+    const unconfData = await unconfRes.json();
+    assert.equal(unconfData.ok, false);
+
+    fakeDb = await startFakeSupabase(defaultProjects);
+    process.env.SUPABASE_URL = fakeDb.url;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-service-role-key-api-integration';
+    _resetSupabaseClientForTesting();
+
+    const res = await fetch(`${baseUrl}/api/v1/load`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(Array.isArray(data.projects), true);
+    assert.equal(data.projects.length, 5);
+    assert.equal(data.enquiries, undefined);
+    assert.equal(data.settings.tagline, defaultSettings.tagline);
+  } finally {
+    if (fakeDb) await fakeDb.close();
+    if (origUrl !== undefined) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
+  }
 });
 
 test('POST /api/v1/events records activity events with 204 status', async () => {
@@ -102,13 +169,12 @@ test('unauthenticated admin operations are strictly rejected with 403', async ()
   });
   assert.equal(saveRes.status, 403);
 
-  // Get enquiries without token
+  // Removed enquiry endpoint returns 404 across methods
   const getEnquiriesRes = await fetch(`${baseUrl}/api/v1/enquiries`, {
     headers: { origin: baseUrl }
   });
-  assert.equal(getEnquiriesRes.status, 403);
+  assert.equal(getEnquiriesRes.status, 404);
 
-  // Update enquiry without token
   const patchRes = await fetch(`${baseUrl}/api/v1/enquiries`, {
     method: 'PATCH',
     headers: {
@@ -117,7 +183,7 @@ test('unauthenticated admin operations are strictly rejected with 403', async ()
     },
     body: JSON.stringify({ id: crypto.randomUUID(), status: 'Quoted' })
   });
-  assert.equal(patchRes.status, 403);
+  assert.equal(patchRes.status, 404);
 
   // Upload without token
   const uploadRes = await fetch(`${baseUrl}/api/v1/upload`, {
@@ -135,30 +201,19 @@ test('GET /api/v1/session returns authenticated: false when no cookie is sent', 
 });
 
 test('GET /api/v1/session returns full dashboard data when valid admin token is present and DB is configured', async () => {
+  const origJwt = process.env.JWT_SECRET;
+  const origUrl = process.env.SUPABASE_URL;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.JWT_SECRET = 'a-secure-jwt-secret-for-session-testing-32chars';
   const token = signAdminToken('test-admin');
 
-  const origUrl = process.env.SUPABASE_URL;
-  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.SUPABASE_URL = 'https://mock.supabase.co';
-  process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key-12345';
-  _resetSupabaseClientForTesting();
-
-  const client = getSupabase();
-  client.from = (table) => {
-    if (table === 'mondo_projects') {
-      return { select: () => Promise.resolve({ data: [], error: null }) };
-    }
-    if (table === 'mondo_settings') {
-      return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
-    }
-    if (table === 'mondo_enquiries') {
-      return { select: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) };
-    }
-    return { select: () => Promise.resolve({ data: [], error: null }) };
-  };
-
+  let fakeDb = null;
   try {
+    fakeDb = await startFakeSupabase(defaultProjects);
+    process.env.SUPABASE_URL = fakeDb.url;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-service-role-key-api-integration';
+    _resetSupabaseClientForTesting();
+
     const res = await fetch(`${baseUrl}/api/v1/session`, {
       headers: {
         cookie: `${COOKIE_NAME}=${token}`
@@ -169,12 +224,17 @@ test('GET /api/v1/session returns full dashboard data when valid admin token is 
     assert.equal(data.authenticated, true);
     assert.equal(data.user.username, 'test-admin');
     assert.equal(Array.isArray(data.projects), true);
-    assert.equal(data.projects.length >= 5, true);
-    assert.equal(typeof data.activity, 'object');
+    assert.equal(data.projects.length, 5);
+    assert.equal(data.enquiries, undefined);
+    assert.equal(data.activity, undefined);
+    assert.deepEqual(data.availability, { projects: 'available', settings: 'available' });
   } finally {
-    if (origUrl) process.env.SUPABASE_URL = origUrl;
+    if (fakeDb) await fakeDb.close();
+    if (origJwt !== undefined) process.env.JWT_SECRET = origJwt;
+    else delete process.env.JWT_SECRET;
+    if (origUrl !== undefined) process.env.SUPABASE_URL = origUrl;
     else delete process.env.SUPABASE_URL;
-    if (origKey) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+    if (origKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     _resetSupabaseClientForTesting();
   }

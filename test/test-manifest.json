@@ -1,0 +1,483 @@
+{
+  "schemaVersion": "1.0.0",
+  "program": "MONDO Pre-Production Quality Program",
+  "phase": "Phase 08 — Testing & Quality",
+  "updatedBy": "P08-FIX-A2",
+  "notes": "All 96 manifest records (87 executable files + 9 archived retired records) classified exactly once. Zero pendingOwnerReview entries remain.",
+  "groups": {
+    "canonical": [
+      {
+        "path": "test/activity.service.test.js",
+        "purpose": "Activity Service: recordEvent validates active event types strictly and rejects retired form events"
+      },
+      {
+        "path": "test/admin-batch-b-resilience.test.js",
+        "purpose": "Session Handler: unauthenticated request returns 200 with authenticated: false and no workspace data"
+      },
+      {
+        "path": "test/admin-batch-b1-integrity.test.js",
+        "purpose": "1. Supabase unconfigured: strict admin reads throw controlled 503"
+      },
+      {
+        "path": "test/admin-modularization.test.js",
+        "purpose": "admin entry point re-exports essential symbols for compatibility"
+      },
+      {
+        "path": "test/admin-phase02a-interactions.test.js",
+        "purpose": "Phase 02A: Packages edit marks only Packages dirty while preserving aggregate dirty state"
+      },
+      {
+        "path": "test/admin-phase02b-r2.test.js",
+        "purpose": "1. Existing project edits preserve its slug even when title changes"
+      },
+      {
+        "path": "test/admin-phase02b-ux.test.js",
+        "purpose": "Project editor preserves hidden optional values and existing slug when editing title"
+      },
+      {
+        "path": "test/admin-phase03-ux.test.js",
+        "purpose": "1 & 2. Packages defaults to One-off (monthly === false) and Monthly filters monthly === true"
+      },
+      {
+        "path": "test/admin-session-resilience.test.js",
+        "purpose": "checkSession returns { authenticated: false } when backend returns 200 with authenticated: false"
+      },
+      {
+        "path": "test/api-integration.test.js",
+        "purpose": "setup express server for testing"
+      },
+      {
+        "path": "test/api-security-regression.test.js",
+        "purpose": "setup security regression test server"
+      },
+      {
+        "path": "test/asset-integrity.test.js",
+        "purpose": "Brand assets integrity: all authentic marks, wordmark, and favicons exist with non-zero size"
+      },
+      {
+        "path": "test/auth.service.test.js",
+        "purpose": "Auth Service: areAdminCredentialsConfigured fails closed when env missing"
+      },
+      {
+        "path": "test/backend-contracts.test.js",
+        "purpose": "setup contract characterization test server"
+      },
+      {
+        "path": "test/below-the-fold-lazy-loading.test.js",
+        "purpose": "MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduction"
+      },
+      {
+        "path": "test/bundle-and-hybrid-isolation.test.js",
+        "purpose": "MONDO Phase 5D-C.2A: Global JavaScript Bundle Optimization & Hybrid Runtime Isolation"
+      },
+      {
+        "path": "test/bundle-budgets.test.js",
+        "purpose": "MONDO approved local bundle regression budgets (A2-D07): site.bundle.js raw <= 60,000 B & gzip-9 <= 20,000 B, deployed style.bundle.css gzip-9 <= 28,000 B, and 7/7 manifest parity"
+      },
+      {
+        "path": "test/characterization.test.js",
+        "purpose": "setup characterization test server"
+      },
+      {
+        "path": "test/clean-navigation.test.js",
+        "purpose": "Phase 5B.3A Removal: Legacy transition engine files are completely absent"
+      },
+      {
+        "path": "test/critical-hero-readiness.test.js",
+        "purpose": "Critical Hero Media Readiness (Stage G2.5)"
+      },
+      {
+        "path": "test/cross-layer-integration.test.js",
+        "purpose": "setup cross-layer integration test server"
+      },
+      {
+        "path": "test/film-buffer-recovery-limits.test.js",
+        "purpose": "MONDO Batch 03-C — Buffer Integrity & Recovery Episode Limits (R02 & R05)"
+      },
+      {
+        "path": "test/film-device-compatibility.test.js",
+        "purpose": "MONDO Batch 04-C — Device Capability & Adaptive Quality Compatibility"
+      },
+      {
+        "path": "test/film-network-probes.test.js",
+        "purpose": "MONDO Batch 03-B — Recovery Probe Scheduling & Network Measurement Accuracy (D-02, R06, R11)"
+      },
+      {
+        "path": "test/film-playback-safety.test.js",
+        "purpose": "MONDO Batch 03-D — Playback Safety & Async Consistency (D-03 & R12)"
+      },
+      {
+        "path": "test/film-poster-race.test.js",
+        "purpose": "MONDO UAT-R2-B — Poster State Race Remediation (BUG-UAT-02)"
+      },
+      {
+        "path": "test/film-quality-switch-stall.test.js",
+        "purpose": "MONDO UAT-R2-D — Quality-Switch Deadlock & Stale rVFC Remediation (BUG-UAT-03)"
+      },
+      {
+        "path": "test/film-quality-switching.test.js",
+        "purpose": "MONDO Batch 02 — Quality Switching Safety (R07 & R10)"
+      },
+      {
+        "path": "test/film-recovery-deadlock.test.js",
+        "purpose": "MONDO UAT-R2-A — Recovery Deadlock Remediation (BUG-UAT-01)"
+      },
+      {
+        "path": "test/film-recovery.test.js",
+        "purpose": "MONDO Batch 01 — Safe Playback Recovery & Buffer Preservation"
+      },
+      {
+        "path": "test/film-runtime-efficiency.test.js",
+        "purpose": "MONDO Batch 04-A — Idle Runtime Efficiency & Media Monitoring (D-04)"
+      },
+      {
+        "path": "test/film-startup-monitoring.test.js",
+        "purpose": "MONDO Batch 03-A — Poster-First Startup & Monitoring Lifecycle Recovery (D-01)"
+      },
+      {
+        "path": "test/font-and-render-blocking-css.test.js",
+        "purpose": "MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimization"
+      },
+      {
+        "path": "test/frontend-modularization.test.js",
+        "purpose": "browser client defaults maintain 100% parity with canonical lib/defaults.js"
+      },
+      {
+        "path": "test/http-cache-and-artifacts.test.js",
+        "purpose": "MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety"
+      },
+      {
+        "path": "test/image-optimization.test.js",
+        "purpose": "MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery"
+      },
+      {
+        "path": "test/media.service.test.js",
+        "purpose": "Signatures Utility: matchesSignature detects genuine binary headers and rejects spoofed headers"
+      },
+      {
+        "path": "test/offline-assets.test.js",
+        "purpose": "Offline Transition Assets (Stage G2)"
+      },
+      {
+        "path": "test/p03-fix-a-content-consistency.test.js",
+        "purpose": "MONDO P03-FIX-A — Public Content Consistency"
+      },
+      {
+        "path": "test/p03-fix-b-admin-contracts.test.js",
+        "purpose": "MONDO P03-FIX-B — Admin Validation & Error Contracts"
+      },
+      {
+        "path": "test/p04-fix-a1-direct-image-upload.test.js",
+        "purpose": "P04-FIX-A1: requestImageUploadUrl and confirmImageUpload handle non-JSON 502/413 safely"
+      },
+      {
+        "path": "test/p04-fix-a2-video-ui.test.js",
+        "purpose": "Module/UI verification suite"
+      },
+      {
+        "path": "test/p05-fix-a1-responsive-images.test.js",
+        "purpose": "P05-FIX-A1 optimizer: centralized constants match approved owner specification"
+      },
+      {
+        "path": "test/p05-fix-b-trailer-preview.test.js",
+        "purpose": "HOVER_INTENT_DELAY_MS is 200 and no activation occurs before 200 ms"
+      },
+      {
+        "path": "test/p05-fix-c-layout-cache-sizing.test.js",
+        "purpose": "CACHE-03..06: 404, 405, unconfigured, missing URL, and 500 error responses return no-store"
+      },
+      {
+        "path": "test/p05-fix-c-r1-static-sizing.test.js",
+        "purpose": "P05-FIX-C media cache constants and project.html :empty shells remain intact"
+      },
+      {
+        "path": "test/p06-fix-a-backend-integrity.test.js",
+        "purpose": "P06-FIX-A isolation guard"
+      },
+      {
+        "path": "test/p06-fix-b-storage-integrity.test.js",
+        "purpose": "P06-FIX-B isolation guard"
+      },
+      {
+        "path": "test/p06-fix-c-db-only.test.js",
+        "purpose": "P06-FIX-C isolation guard"
+      },
+      {
+        "path": "test/p06-fix-c-r1-early-load.test.js",
+        "purpose": "P06-FIX-C-R1 early load bootstrap & single-request reuse"
+      },
+      {
+        "path": "test/p06-fix-d-project-deletion.test.js",
+        "purpose": "P06-FIX-D — Admin project deletion & database-only management"
+      },
+      {
+        "path": "test/p06-fix-d-r1-mutation-integrity.test.js",
+        "purpose": "P06-FIX-D-R1 — Project mutation integrity & regression recovery"
+      },
+      {
+        "path": "test/p06-fix-e-ambiguous-mutations.test.js",
+        "purpose": "P06-FIX-E Ambiguous Mutation Recovery (AMB-01..46)"
+      },
+      {
+        "path": "test/p07-fix-a-auth-csrf.test.js",
+        "purpose": "P07-FIX-A — Password Hashing & Authentication Hygiene (AUTH-01..17)"
+      },
+      {
+        "path": "test/p07-fix-b-api-headers-media.test.js",
+        "purpose": "P07-FIX-B — HTTP Security Headers & Admin Framing (HDR-01..12)"
+      },
+      {
+        "path": "test/p08-fix-a-readiness-safety.test.js",
+        "purpose": "P08-FIX-A extracted readiness coordinator, no-JS fallback, D21/D22/D26, G1-MINIMAL, and D29/D30 safety contracts"
+      },
+      {
+        "path": "test/p08-fix-b-zod-v4-parity.test.js",
+        "purpose": "P08-FIX-B Zod v4 schema parity, custom refinement, strict object, email, array limit, and GHSA-mrhx-c7xc-m3w5 bounded regression suite"
+      },
+      {
+        "path": "test/p08-fix-c-csp-hashes.test.js",
+        "purpose": "P08-FIX-C LF-normalized CSP inline-script SHA-256 hash sync (Express/Vercel), inline event-handler absence, Report-Only CSP, and Admin framing enforcement"
+      },
+      {
+        "path": "test/phase05-central-contact-cta.test.js",
+        "purpose": "MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing"
+      },
+      {
+        "path": "test/phase05-r1-homepage-project-hover.test.js",
+        "purpose": "MONDO Phase 05-R1 — Homepage Project Thumbnails Monochrome-to-Color Hover"
+      },
+      {
+        "path": "test/phase05-r4-group-project-hover.test.js",
+        "purpose": "MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover"
+      },
+      {
+        "path": "test/phase05-r7-homepage-all-projects.test.js",
+        "purpose": "MONDO Phase 05-R7 — Show All Published Projects on Homepage"
+      },
+      {
+        "path": "test/phase05-r8-3d-packages-experiment.test.js",
+        "purpose": "MONDO Phase 05-R8-R3 — Orbital Perspective & Central Mask Refinement (Local Only)"
+      },
+      {
+        "path": "test/phase05-r8-r10-card-navigation-and-archive.test.js",
+        "purpose": "Phase 05-R8-R10: Unify Project Card Navigation Cue & Upgrade Work Archive Cards (Local Only)"
+      },
+      {
+        "path": "test/phase05-r8-r5-sculpted-totem.test.js",
+        "purpose": "MONDO Phase 05-R8-R5 — Approved Sculpted Totem (Top 10° Raised) Integration"
+      },
+      {
+        "path": "test/phase05-r8-r7-packages-cinematic-motion.test.js",
+        "purpose": "Phase 05-R8-R7: Cinematic Packages Motion System"
+      },
+      {
+        "path": "test/phase05-r8-r8-unified-surfaces.test.js",
+        "purpose": "Phase 05-R8-R8: Unified Charcoal Surface Language (Local Only)"
+      },
+      {
+        "path": "test/phase05-r8-r9-selected-work-cards.test.js",
+        "purpose": "Phase 05-R8-R9: Soften Selected Work Project Cards & Remove Lower Corner Mark (Local Only)"
+      },
+      {
+        "path": "test/production-delivery.test.js",
+        "purpose": "Production Delivery Smoke Tests"
+      },
+      {
+        "path": "test/project-readiness.test.js",
+        "purpose": "Stage G3.3-D: Project Detail First-View Readiness Unit Tests"
+      },
+      {
+        "path": "test/project-rendering-deduplication.test.js",
+        "purpose": "Project Rendering & Analytics Deduplication (Phase 5D-C.1B)"
+      },
+      {
+        "path": "test/project-routing-regression.test.js",
+        "purpose": "P0 Project Routing Regression: vercel.json cleanUrls & rewrite contract"
+      },
+      {
+        "path": "test/project-settings.service.test.js",
+        "purpose": "Project Service: getProjectBySlug finds DB project and returns null for missing"
+      },
+      {
+        "path": "test/pure-crossfade.test.js",
+        "purpose": "Normalizes public routes"
+      },
+      {
+        "path": "test/route-lifecycle.test.js",
+        "purpose": "Route Lifecycle Contract Exports & Aliases"
+      },
+      {
+        "path": "test/scroll-refinement.test.js",
+        "purpose": "MONDO — SCROLL REFINEMENT 01-R4: Match ShatormFX Scroll Experience"
+      },
+      {
+        "path": "test/sw-deduplication.test.js",
+        "purpose": "Service Worker & Offline Preparation Deduplication (Phase 5D-C.1A)"
+      },
+      {
+        "path": "test/test-runner-isolation.test.js",
+        "purpose": "P08-FIX-A test runner, manifest validation, and command-scoped isolation self-tests"
+      },
+      {
+        "path": "test/verify-mondo.test.js",
+        "purpose": "default creative records and editable package data validate"
+      },
+      {
+        "path": "test/work-project-runtime.test.js",
+        "purpose": "Stage G3.3-D: Work / Project Runtime Integration Tests"
+      },
+      {
+        "path": "test/work-readiness.test.js",
+        "purpose": "Stage G3.3-A: Work Portfolio First-View Readiness"
+      }
+    ],
+    "dormantPilot": [
+      {
+        "path": "test/coordinator-binding.test.js",
+        "purpose": "Stage G3.3-C: Coordinator Binding & Lifecycle Integration Tests",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      },
+      {
+        "path": "test/history-manager.test.js",
+        "purpose": "Stage G3.3-A: History Manager",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      },
+      {
+        "path": "test/hybrid-navigation-infrastructure.test.js",
+        "purpose": "Group A: Route Eligibility (Option C G3.2-R2 Core)",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      },
+      {
+        "path": "test/navigation-coordinator.test.js",
+        "purpose": "Stage G3.3-B: Navigation Coordinator Core Engine",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      },
+      {
+        "path": "test/pilot-activation.test.js",
+        "purpose": "Stage G3.3-E-G1: Feature-Gated Pilot Infrastructure",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      },
+      {
+        "path": "test/quiet-mark-adapter.test.js",
+        "purpose": "Stage G3.3-C: Quiet Mark Adapter Unit Tests",
+        "disposition": "DORMANT_PILOT",
+        "justification": "Covers dormant Option C Hybrid Navigation Pilot (loopback-only, CSS-suppressed in production). Retained separately via --group=dormant."
+      }
+    ],
+    "liveOnly": [
+      {
+        "path": "test/faq-live-integration.test.js",
+        "purpose": "MONDO Phase 03-R1: Public FAQ Renderer & Safe Hydration",
+        "disposition": "RETAIN_AS_LIVE_ONLY",
+        "justification": "Excluded from offline runs: spawns child_process local-admin-preview.mjs + server.js over node:net."
+      }
+    ],
+    "manualBenchmark": [
+      {
+        "path": "test/backend-performance.bench.js",
+        "purpose": "Manual backend endpoint latency benchmark",
+        "disposition": "MANUAL_BENCHMARK",
+        "justification": "Manual endpoint/schema latency benchmark script (.bench.js); never executed automatically in npm test."
+      }
+    ],
+    "pendingOwnerReview": [],
+    "quarantined": [],
+    "retired": [
+      {
+        "path": "test/intro-animation.test.js",
+        "purpose": "Intro Controller: Server/headless environment safety and constants",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: retired Intro overlay superseded by Clean Morph Film. Still-valid homepage absence & Intro PNG integrity preserved in test/clean-navigation.test.js and test/asset-integrity.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/intro-animation.test.js.txt",
+        "archiveBytes": 7347,
+        "archiveSha256": "AF318B46E6274D7581CB96B36CE7F555EF3ADA3C212ACA5538980C6A0483B51D"
+      },
+      {
+        "path": "test/intro-preload-optimization.test.js",
+        "purpose": "MONDO Phase 5D-C.1D: Intro Preload & Critical Resource Loading Optimization",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: retired Intro preload head script superseded by Clean Morph Film. Frame-0 poster preload, brand preload, PNG integrity, SW allowlist, and route/404 checks preserved in test/clean-navigation.test.js, test/asset-integrity.test.js, test/sw-deduplication.test.js, test/production-delivery.test.js, and test/api-security-regression.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/intro-preload-optimization.test.js.txt",
+        "archiveBytes": 9271,
+        "archiveSha256": "DC5A271BEEDCB7848815D7A2332CEE80E4768616FC133CAA347E9A0E513B0078"
+      },
+      {
+        "path": "test/loading-shell.test.js",
+        "purpose": "Central Readiness Coordinator — Module Structure & Exports",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D02",
+        "justification": "Owner Decision A2-D02: retired Quiet Mark / Loading Shell overlays (incl. obsolete D23/D24/D25 and latent test bugs quietJs/__MONDO_WATCHDAND_FIRED__). All still-live readiness, CANCELLED, forceRelease, no-JS, non-destructive error host, D21/D22/D26, G1-MINIMAL, and D29/D30 contracts preserved in test/p08-fix-a-readiness-safety.test.js and mondo-white.png hash in test/asset-integrity.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/loading-shell.test.js.txt",
+        "archiveBytes": 103462,
+        "archiveSha256": "AA84944270DD4398C8D20C139BF88971773A8FC5AF99BE09D37033D777B46B70"
+      },
+      {
+        "path": "test/phase04a-form-retirement.test.js",
+        "purpose": "MONDO Phase 04A/04B — Form Removal & Inert CTA Regression Suite",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: historical Phase 04A snapshot superseded by Phase 04B/05/06. Permanent /start and /api/v1/enquiries 404, deleted files, zero inert/start HTML links, and static #services checks preserved in test/api-security-regression.test.js and test/p03-fix-a-content-consistency.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase04a-form-retirement.test.js.txt",
+        "archiveBytes": 6124,
+        "archiveSha256": "8CF3D40CE8DB87AA58A18FCB92BAE2B3BBBCF8692CDA179808C8F872A41B2836"
+      },
+      {
+        "path": "test/phase04b-legacy-removal.test.js",
+        "purpose": "MONDO Phase 04B — Complete Legacy Enquiry & Inbox Removal Verification",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: historical Phase 04B snapshot superseded by canonical Admin/API suites. Deleted enquiry/inbox paths, vercel.json/schema.sql checks, privacy copy, and compiled bundle/SW absence checks preserved in test/api-security-regression.test.js, test/admin-batch-b-resilience.test.js, test/admin-batch-b1-integrity.test.js, and test/activity.service.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase04b-legacy-removal.test.js.txt",
+        "archiveBytes": 18195,
+        "archiveSha256": "66C805DE24F092B4ABF03B28A3A44038AEDF09752264EA3993C9BAD1ABEF0FCA"
+      },
+      {
+        "path": "test/phase05-r2-contact-ux-refinement.test.js",
+        "purpose": "MONDO Phase 05-R2 — Contact Ozai, Centered CTA Arrival & Homepage Interaction Cleanup",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: historical Phase 05-R2 snapshot (removed __MONDO_STOP_INERTIA__, triggerContactHighlight, clearContactHighlight, getAnchorScrollY). Still-valid Contact Ozai, zero .package-note, static #services, zero-SVG #process, Admin zero-motion, and /start 404 preserved in test/p03-fix-a-content-consistency.test.js, test/phase05-central-contact-cta.test.js, and test/admin-phase02b-ux.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase05-r2-contact-ux-refinement.test.js.txt",
+        "archiveBytes": 12547,
+        "archiveSha256": "ECD20204EE8A41F27E61A26259A9CA314E3854CB1C005D18006EB062EA0F6E03"
+      },
+      {
+        "path": "test/phase05-r3-temporary-contact-highlight.test.js",
+        "purpose": "MONDO Phase 05-R3 — Temporary Contact Ozai Arrival Highlight",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: obsolete temporary arrival-highlight API (CONTACT_HIGHLIGHT_MS/triggerContactHighlight/clearContactHighlight removed from navigation.js). Active .contact-discord-btn B3 & highlight CSS rule preserved in test/phase05-r8-r8-unified-surfaces.test.js; bundle budget moved to test/bundle-budgets.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase05-r3-temporary-contact-highlight.test.js.txt",
+        "archiveBytes": 11541,
+        "archiveSha256": "72579C25C09BFFF4374F75700DE49127594AE11BD1B084B1AC9E0EB8B4AABA88"
+      },
+      {
+        "path": "test/phase05-r5-footer-redesign.test.js",
+        "purpose": "MONDO Phase 05-R5 — Minimal Footer Redesign & Studio Access Removal (Refined in Phase 05-R6)",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: historical Phase 05-R5 snapshot (reversed footer-social disabling in P03-FIX-A LOGIC-002). Still-valid absence of .footer-bg-mark/.footer-bg-logo/Studio access//admin, Privacy link, dynamic year, and /start 404 preserved in test/p03-fix-a-content-consistency.test.js and test/api-security-regression.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase05-r5-footer-redesign.test.js.txt",
+        "archiveBytes": 12083,
+        "archiveSha256": "D4F58AC419FD3EEF5E94AE122901909B91FD470C2BE129A5A591266D4D57790A"
+      },
+      {
+        "path": "test/phase05-r6-signature-footer.test.js",
+        "purpose": "MONDO Phase 05-R6 — Signature Brand Footer & Developer Credit",
+        "disposition": "RETIRED_ARCHIVED",
+        "decisionId": "A2-D01",
+        "justification": "Owner Decision A2-D01: historical Phase 05-R6 snapshot (removed applyDeveloperCredit/isValidDeveloperUrl/DEVELOPER_CREDIT_URL; social links restored in P03-FIX-A). Still-valid frameless lockup dimensions, zero brand-divider, Privacy link, and Crafted by Spitan markup preserved in test/p03-fix-a-content-consistency.test.js; bundle budget moved to test/bundle-budgets.test.js.",
+        "archivePath": "reports/preproduction-quality/phase-08/retired-tests/phase05-r6-signature-footer.test.js.txt",
+        "archiveBytes": 16895,
+        "archiveSha256": "65E35BA89C87E31626D3E28C63FA7A538C1ADA188C4C86900ACCB2A5034C1983"
+      }
+    ]
+  }
+}

@@ -1,0 +1,267 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  CONTACT_HIGHLIGHT_MS,
+  scrollToAnchor,
+  triggerContactHighlight,
+  clearContactHighlight,
+  initNavigation
+} from '../public/js/features/navigation/navigation.js';
+import { unmountHome } from '../public/js/features/home/home-page.js';
+
+const ROOT_DIR = process.cwd();
+
+function createMockClassList() {
+  const set = new Set();
+  return {
+    set,
+    add(cls) { set.add(cls); },
+    remove(cls) { set.delete(cls); },
+    contains(cls) { return set.has(cls); },
+    toggle(cls, force) {
+      if (force === undefined) {
+        if (set.has(cls)) { set.delete(cls); return false; }
+        set.add(cls); return true;
+      }
+      if (force) set.add(cls);
+      else set.delete(cls);
+      return Boolean(force);
+    }
+  };
+}
+
+describe('MONDO Phase 05-R3 — Temporary Contact Ozai Arrival Highlight', () => {
+  it('1. Replaces persistent :target/targeted CSS with temporary .is-contact-highlighted and keeps independent :hover', () => {
+    const packagesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/packages.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    for (const css of [packagesCss, styleBundle]) {
+      assert.match(css, /#contact-mondo\.is-contact-highlighted\s+\.contact-discord-btn/);
+      assert.match(css, /\.contact-discord-btn:hover/);
+      assert.equal(css.includes(':target'), false, 'Obsolete :target rule must not exist');
+      assert.equal(css.includes('is-contact-targeted'), false, 'Obsolete is-contact-targeted class must not exist');
+      assert.equal(css.includes('is-contact-untargeted'), false, 'Obsolete is-contact-untargeted class must not exist');
+    }
+
+    const baseBtnRule = packagesCss.match(/\.contact-discord-btn\s*\{[^}]*\}/)?.[0] || '';
+    assert.match(baseBtnRule, /background-color:\s*#050608;/);
+    assert.match(baseBtnRule, /border:\s*1px solid #353A42;/);
+    assert.match(baseBtnRule, /color:\s*#FFFFFF;/);
+
+    const highlightRule = packagesCss.match(/#contact-mondo\.is-contact-highlighted\s+\.contact-discord-btn,\s*\.contact-discord-btn:hover\s*\{[^}]*\}/)?.[0] || '';
+    assert.match(highlightRule, /background-color:\s*#3F5FFF;/);
+    assert.match(highlightRule, /border-color:\s*#3F5FFF;/);
+    assert.match(packagesCss, /\.contact-discord-btn:focus-visible\s*\{[\s\S]*outline:\s*2px solid var\(--color-ice\);/);
+
+    const focusRule = packagesCss.match(/\.contact-discord-btn:focus-visible\s*\{[^}]*\}/)?.[0] || '';
+    assert.equal(focusRule.includes('#3F5FFF'), false, 'Focus outline must not keep blue background active');
+  });
+
+  it('2. Uses 1200ms default duration, activates on trigger, and auto-clears without interaction', async () => {
+    assert.equal(CONTACT_HIGHLIGHT_MS, 1200);
+
+    const cl = createMockClassList();
+    const contactEl = { id: 'contact-mondo', classList: cl };
+
+    assert.equal(triggerContactHighlight(contactEl, 70), true);
+    assert.equal(cl.contains('is-contact-highlighted'), true);
+
+    await delay(30);
+    assert.equal(cl.contains('is-contact-highlighted'), true, 'Highlight must remain active before expiry');
+
+    await delay(70);
+    assert.equal(cl.contains('is-contact-highlighted'), false, 'Highlight must auto-clear after duration');
+  });
+
+  it('3. Repeated activation restarts full duration and stale timeouts never clear a newer highlight', async () => {
+    const cl = createMockClassList();
+    const contactEl = { id: 'contact-mondo', classList: cl };
+
+    assert.equal(triggerContactHighlight(contactEl, 70), true);
+    await delay(45);
+    assert.equal(cl.contains('is-contact-highlighted'), true);
+
+    // Restart with fresh 80ms duration before initial 70ms expires
+    assert.equal(triggerContactHighlight(contactEl, 80), true);
+
+    // At ~80ms total elapsed (past original 70ms expiry, 35ms into new 80ms) must STILL be active
+    await delay(40);
+    assert.equal(cl.contains('is-contact-highlighted'), true, 'Stale timeout from first activation must not clear newer highlight');
+
+    // Past second duration (~100ms after restart) must now clear cleanly
+    await delay(65);
+    assert.equal(cl.contains('is-contact-highlighted'), false);
+  });
+
+  it('4. Clears highlight & cancels timers when navigating away, clearing manually, or tearing down home', async () => {
+    const cl = createMockClassList();
+    const contactEl = {
+      id: 'contact-mondo',
+      classList: cl,
+      getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      querySelector: () => ({ offsetHeight: 112, getBoundingClientRect: () => ({ top: 2910, height: 112 }), focus() {} })
+    };
+    const servicesEl = {
+      id: 'services',
+      getBoundingClientRect: () => ({ top: 1200, height: 400 }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ top: 1250 }) })
+    };
+
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+
+    globalThis.document = {
+      documentElement: { scrollTop: 0, clientHeight: 900, scrollHeight: 6000 },
+      body: { scrollHeight: 6000 },
+      getElementById: (id) => (id === 'contact-mondo' ? contactEl : id === 'services' ? servicesEl : null),
+      querySelector: (sel) => (sel === '.site-header' ? { offsetHeight: 87 } : null)
+    };
+    globalThis.window = {
+      pageYOffset: 2516,
+      innerWidth: 1440,
+      innerHeight: 900,
+      location: { hash: '#contact-mondo' },
+      matchMedia: () => ({ matches: false }),
+      scrollTo: () => {}
+    };
+
+    try {
+      assert.equal(scrollToAnchor('#contact-mondo', { smooth: true }), true);
+      assert.equal(cl.contains('is-contact-highlighted'), true);
+
+      // Navigate away to another anchor -> must immediately clear highlight & cancel timer
+      assert.equal(scrollToAnchor('#services', { smooth: true }), true);
+      assert.equal(cl.contains('is-contact-highlighted'), false);
+
+      // Re-trigger via clear helper & unmountHome integration
+      triggerContactHighlight(contactEl, 200);
+      assert.equal(cl.contains('is-contact-highlighted'), true);
+      globalThis.window.__MONDO_CLEAR_CONTACT_HIGHLIGHT__ = clearContactHighlight;
+      const mockRoot = {
+        getElementById: (id) => (id === 'contact-mondo' ? contactEl : null),
+        querySelectorAll: () => []
+      };
+      unmountHome({ root: mockRoot });
+      assert.equal(cl.contains('is-contact-highlighted'), false);
+    } finally {
+      clearContactHighlight();
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+
+    const quietMarkJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/transitions/quiet-mark.js'), 'utf8');
+    assert.equal(quietMarkJs.includes('__MONDO_CLEAR_CONTACT_HIGHLIGHT__'), true);
+    assert.equal(quietMarkJs.includes('__MONDO_SYNC_CONTACT_TARGET__'), false);
+  });
+
+  it('5. Waits for settled scroll arrival on smooth distant scroll, aborts if interrupted, and triggers immediately at target or reduced motion', () => {
+    const cl = createMockClassList();
+    const btnMock = { offsetHeight: 112, getBoundingClientRect: () => ({ top: 2910, height: 112 }), focus() {} };
+    const contactEl = {
+      id: 'contact-mondo',
+      classList: cl,
+      getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      querySelector: (sel) => (sel === '.contact-discord-btn' ? btnMock : null)
+    };
+    const servicesEl = {
+      id: 'services',
+      getBoundingClientRect: () => ({ top: 1200, height: 400 }),
+      querySelector: () => ({ getBoundingClientRect: () => ({ top: 1250 }) })
+    };
+
+    const listeners = new Map();
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+
+    globalThis.document = {
+      documentElement: { scrollTop: 0, clientHeight: 900, scrollHeight: 6000 },
+      body: { scrollHeight: 6000 },
+      getElementById: (id) => (id === 'contact-mondo' ? contactEl : id === 'services' ? servicesEl : null),
+      querySelector: (sel) => (sel === '.site-header' ? { offsetHeight: 87 } : null)
+    };
+    globalThis.window = {
+      pageYOffset: 0,
+      innerWidth: 1440,
+      innerHeight: 900,
+      location: { hash: '' },
+      matchMedia: () => ({ matches: false }),
+      scrollTo: () => {},
+      addEventListener: (type, fn) => { listeners.set(type, fn); },
+      removeEventListener: (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type); }
+    };
+
+    try {
+      // Distant smooth scroll (curY=0, destY=2516): must wait until arrival before highlighting
+      scrollToAnchor('#contact-mondo', { smooth: true });
+      assert.equal(cl.contains('is-contact-highlighted'), false, 'Should not highlight before distant smooth scroll settles');
+      assert.equal(listeners.has('scrollend'), true);
+
+      // Simulate scroll arrival
+      globalThis.window.pageYOffset = 2516;
+      const scrollEndHandler = listeners.get('scrollend');
+      listeners.delete('scrollend');
+      scrollEndHandler();
+      assert.equal(cl.contains('is-contact-highlighted'), true, 'Must highlight immediately once arrival settles');
+
+      // Now simulate interrupting a distant smooth scroll by navigating to #services
+      clearContactHighlight();
+      globalThis.window.pageYOffset = 0;
+      scrollToAnchor('#contact-mondo', { smooth: true });
+      assert.equal(cl.contains('is-contact-highlighted'), false);
+      const staleScrollEnd = listeners.get('scrollend');
+      scrollToAnchor('#services', { smooth: true });
+      staleScrollEnd?.();
+      assert.equal(cl.contains('is-contact-highlighted'), false, 'Interrupted scroll must never highlight after navigating away');
+
+      // Reduced motion triggers immediately on scrollToAnchor
+      globalThis.window.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') });
+      scrollToAnchor('#contact-mondo', { smooth: true });
+      assert.equal(cl.contains('is-contact-highlighted'), true, 'Reduced motion triggers highlight immediately');
+    } finally {
+      clearContactHighlight();
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('6. Binds navigation lifecycle listeners once without duplicates on repeated initNavigation', () => {
+    const boundCounts = {};
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+
+    globalThis.document = {
+      documentElement: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelector: () => null
+    };
+    globalThis.window = {
+      location: { hash: '' },
+      addEventListener: (type) => { boundCounts[type] = (boundCounts[type] || 0) + 1; }
+    };
+
+    try {
+      const mockRoot = {
+        querySelector: () => null,
+        getElementById: () => null
+      };
+      initNavigation({ root: mockRoot });
+      initNavigation({ root: mockRoot });
+
+      assert.equal(boundCounts.popstate, 1);
+      assert.equal(boundCounts.hashchange, 1);
+      assert.equal(boundCounts.pagehide, 1);
+      assert.equal(boundCounts.pageshow, 1);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('7. Keeps built site.bundle.js strictly within the < 35,000 byte budget', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/dist/manifest.json'), 'utf8'));
+    assert.ok(manifest.bundles['js/site.js'].size < 35000, `Expected < 35000, got ${manifest.bundles['js/site.js'].size}`);
+  });
+});

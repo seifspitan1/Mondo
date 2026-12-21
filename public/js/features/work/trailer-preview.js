@@ -1,12 +1,16 @@
 import { icons } from '../../shared/icons.js';
 import { track } from '../../shared/api.js';
 
+export const HOVER_INTENT_DELAY_MS = 200;
+
 const TRAILER_SOUND_VOLUME = 0.88;
 const GLYPH_MUTED_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>`;
 const GLYPH_ACTIVE_SVG = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
 
 let previewSessionSeq = 0;
 let activePreview = null;
+let pendingHover = null;
+let lifecycleBound = false;
 
 let modalState = {
   isOpen: false,
@@ -23,13 +27,21 @@ let modalState = {
 export function isSafeTrailerVideoUrl(url) {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
-  if (!trimmed || trimmed.length > 1000) return false;
-  if (/^\/(assets|media)\/[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(trimmed)) {
-    return true;
+  if (!trimmed || trimmed.length > 1000 || trimmed.includes('\\')) return false;
+  if (trimmed.startsWith('/assets/')) {
+    const rest = trimmed.slice('/assets/'.length);
+    if (!rest) return false;
+    return rest
+      .split('/')
+      .every((seg) => seg.length > 0 && seg !== '.' && seg !== '..' && /^[a-zA-Z0-9_.-]+$/.test(seg));
+  }
+  if (trimmed.startsWith('/media/')) {
+    const rest = trimmed.slice('/media/'.length);
+    return rest.length > 0 && !rest.includes('/') && rest !== '.' && rest !== '..' && /^[a-zA-Z0-9_.-]+$/.test(rest);
   }
   try {
-    const parsed = new URL(trimmed, typeof window !== 'undefined' && window.location ? window.location.origin : 'http://localhost');
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    const parsed = new URL(trimmed);
+    return Boolean(parsed.hostname && !parsed.username && !parsed.password && parsed.protocol === 'https:');
   } catch {
     return false;
   }
@@ -54,33 +66,145 @@ function syncSoundButtonUi(btn, isMuted, contextLabel = 'trailer preview') {
   btn.innerHTML = muted ? GLYPH_MUTED_SVG : GLYPH_ACTIVE_SVG;
 }
 
+function isCardEligibleForHoverPreview(card, grid) {
+  if (!card || !grid) return false;
+  if (!canUseHoverPreview() || modalState.isOpen) return false;
+  if (typeof document !== 'undefined' && document.hidden) return false;
+  if (card.isConnected === false || grid.isConnected === false) return false;
+  if (typeof grid.contains === 'function' && !grid.contains(card)) return false;
+  if (typeof card.getAttribute === 'function') {
+    if (card.getAttribute('data-category') !== 'Trailers') return false;
+    if (card.getAttribute('data-has-video') !== 'true') return false;
+    if (!isSafeTrailerVideoUrl(card.getAttribute('data-video-src') || '')) return false;
+  }
+  return true;
+}
+
+function onVisibilityChange() {
+  if (typeof document !== 'undefined' && document.hidden) {
+    stopActiveTrailerPreview();
+  }
+}
+
+function onPageHide() {
+  stopActiveTrailerPreview();
+}
+
+function syncLifecycleListeners() {
+  const needsListeners = Boolean(pendingHover || activePreview);
+  if (needsListeners && !lifecycleBound) {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', onPageHide);
+    }
+    lifecycleBound = true;
+  } else if (!needsListeners && lifecycleBound) {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('pagehide', onPageHide);
+    }
+    lifecycleBound = false;
+  }
+}
+
+function cancelPendingHover(targetCard = null) {
+  if (!pendingHover) {
+    syncLifecycleListeners();
+    return false;
+  }
+  if (targetCard && pendingHover.card !== targetCard) {
+    return false;
+  }
+  clearTimeout(pendingHover.timer);
+  pendingHover = null;
+  previewSessionSeq += 1;
+  syncLifecycleListeners();
+  return true;
+}
+
+function scheduleTrailerPreview(card, grid) {
+  if (!isCardEligibleForHoverPreview(card, grid)) return;
+  if (activePreview && activePreview.card === card) return;
+  if (pendingHover && pendingHover.card === card && pendingHover.grid === grid) return;
+
+  cancelPendingHover();
+  if (activePreview && activePreview.card !== card) {
+    stopActiveTrailerPreview(activePreview);
+  }
+
+  const sessionId = ++previewSessionSeq;
+  const timer = setTimeout(() => {
+    if (!pendingHover || pendingHover.sessionId !== sessionId || pendingHover.card !== card || pendingHover.grid !== grid) {
+      return;
+    }
+    pendingHover = null;
+    if (!isCardEligibleForHoverPreview(card, grid)) {
+      syncLifecycleListeners();
+      return;
+    }
+    startTrailerPreview(card);
+    syncLifecycleListeners();
+  }, HOVER_INTENT_DELAY_MS);
+
+  pendingHover = { timer, card, grid, sessionId };
+  syncLifecycleListeners();
+}
+
 /**
- * Stops and releases any currently playing hover preview video, restoring
- * the original non-hover thumbnail and muted state.
+ * Stops and releases any currently playing hover preview video (and any pending
+ * hover-intent activation), restoring the original non-hover thumbnail and muted state.
  * @param {object} [target=activePreview]
  */
-export function stopActiveTrailerPreview(target = activePreview) {
-  if (!target) return;
-  if (target === activePreview) {
+export function stopActiveTrailerPreview(target) {
+  const isImplicitTarget = arguments.length === 0 || target === undefined;
+  if (isImplicitTarget) {
+    cancelPendingHover();
+  } else if (pendingHover && target && pendingHover.card === target.card) {
+    cancelPendingHover(target.card);
+  }
+
+  const resolved = isImplicitTarget ? activePreview : target;
+  if (!resolved) {
+    syncLifecycleListeners();
+    return;
+  }
+  if (resolved === activePreview) {
     activePreview = null;
   }
   previewSessionSeq += 1;
 
-  if (target.cover && target.cover.classList) {
-    target.cover.classList.remove('is-trailer-playing');
+  if (resolved.cover && resolved.cover.classList) {
+    resolved.cover.classList.remove('is-trailer-playing');
   }
-  if (target.video) {
+  if (resolved.video) {
     try {
-      target.video.pause();
-      target.video.muted = true;
-      target.video.removeAttribute('src');
-      target.video.load();
-      target.video.remove();
+      if (typeof resolved.video.removeEventListener === 'function') {
+        if (resolved.onPlaying) resolved.video.removeEventListener('playing', resolved.onPlaying);
+        if (resolved.onLoadedData) resolved.video.removeEventListener('loadeddata', resolved.onLoadedData);
+        if (resolved.onError) resolved.video.removeEventListener('error', resolved.onError);
+      }
+      resolved.video.pause();
+      resolved.video.muted = true;
+      resolved.video.removeAttribute('src');
+      resolved.video.load();
+      resolved.video.remove();
     } catch { /* ignore */ }
   }
-  if (target.soundBtn) {
-    syncSoundButtonUi(target.soundBtn, true, 'trailer preview');
+  if (resolved.soundBtn) {
+    syncSoundButtonUi(resolved.soundBtn, true, 'trailer preview');
   }
+  resolved.onPlaying = null;
+  resolved.onLoadedData = null;
+  resolved.onError = null;
+  resolved.video = null;
+  resolved.card = null;
+  resolved.cover = null;
+  resolved.soundBtn = null;
+  syncLifecycleListeners();
 }
 
 function startTrailerPreview(card) {
@@ -105,7 +229,7 @@ function startTrailerPreview(card) {
   video.defaultMuted = true;
   video.loop = true;
   video.playsInline = true;
-  video.preload = 'auto';
+  video.preload = 'metadata';
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
   video.setAttribute('aria-hidden', 'true');
@@ -116,25 +240,43 @@ function startTrailerPreview(card) {
   }
 
   const sessionId = ++previewSessionSeq;
-  const preview = { card, cover, video, soundBtn, sessionId };
+  const preview = {
+    card,
+    cover,
+    video,
+    soundBtn,
+    sessionId,
+    onPlaying: null,
+    onLoadedData: null,
+    onError: null
+  };
   activePreview = preview;
+  syncLifecycleListeners();
 
   const markPlaying = () => {
     if (activePreview !== preview || preview.sessionId !== sessionId) return;
     cover.classList.add('is-trailer-playing');
   };
 
-  video.addEventListener('playing', markPlaying, { once: true });
-  video.addEventListener('loadeddata', () => {
+  const onPlaying = markPlaying;
+  const onLoadedData = () => {
     if (activePreview === preview && preview.sessionId === sessionId && !video.paused) {
       markPlaying();
     }
-  }, { once: true });
-  video.addEventListener('error', () => {
+  };
+  const onError = () => {
     if (activePreview === preview) {
       stopActiveTrailerPreview(preview);
     }
-  }, { once: true });
+  };
+
+  preview.onPlaying = onPlaying;
+  preview.onLoadedData = onLoadedData;
+  preview.onError = onError;
+
+  video.addEventListener('playing', onPlaying, { once: true });
+  video.addEventListener('loadeddata', onLoadedData, { once: true });
+  video.addEventListener('error', onError, { once: true });
 
   if (posterImg && posterImg.parentNode === cover) {
     posterImg.insertAdjacentElement('afterend', video);
@@ -155,6 +297,7 @@ function startTrailerPreview(card) {
 
 function togglePreviewSound(card, soundBtn) {
   if (!card || !soundBtn) return;
+  cancelPendingHover(card);
   if (!activePreview || activePreview.card !== card || !activePreview.video) {
     startTrailerPreview(card);
   }
@@ -488,6 +631,12 @@ function enhanceTrailerCards(grid) {
 export function setupTrailerPreviews(grid) {
   if (!grid || typeof grid.addEventListener !== 'function') return;
   enhanceTrailerCards(grid);
+  if (pendingHover && !isCardEligibleForHoverPreview(pendingHover.card, pendingHover.grid)) {
+    cancelPendingHover();
+  }
+  if (activePreview && activePreview.card && activePreview.card.isConnected === false) {
+    stopActiveTrailerPreview(activePreview);
+  }
   if (grid.dataset && grid.dataset.trailerBound === 'true') return;
   if (grid.dataset) {
     grid.dataset.trailerBound = 'true';
@@ -499,18 +648,26 @@ export function setupTrailerPreviews(grid) {
       ? e.target.closest('.project-card[data-category="Trailers"][data-has-video="true"]')
       : null;
     if (!card || !grid.contains(card)) return;
-    startTrailerPreview(card);
+    scheduleTrailerPreview(card, grid);
   });
 
   grid.addEventListener('pointerout', (e) => {
-    if (!activePreview) return;
+    if (!pendingHover && !activePreview) return;
     const card = e.target && typeof e.target.closest === 'function'
       ? e.target.closest('.project-card[data-category="Trailers"][data-has-video="true"]')
       : null;
-    if (!card || activePreview.card !== card) return;
+    if (!card) return;
+    const matchesPending = Boolean(pendingHover && pendingHover.card === card);
+    const matchesActive = Boolean(activePreview && activePreview.card === card);
+    if (!matchesPending && !matchesActive) return;
     const related = e.relatedTarget;
     if (related && typeof card.contains === 'function' && card.contains(related)) return;
-    stopActiveTrailerPreview(activePreview);
+    if (matchesPending) {
+      cancelPendingHover(card);
+    }
+    if (matchesActive) {
+      stopActiveTrailerPreview(activePreview);
+    }
   });
 
   grid.addEventListener('click', (e) => {

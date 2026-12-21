@@ -16,7 +16,7 @@ import {
   resetProjectTrackingState
 } from '../public/js/features/project/project-page.js';
 
-import { defaultProjects } from '../public/js/shared/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { DEFAULT_HYBRID_PILOT_ENABLED } from '../public/js/features/navigation/coordinator-binding.js';
 
 class MockElement {
@@ -28,7 +28,13 @@ class MockElement {
       _classes: new Set(),
       add: (...cls) => cls.forEach((c) => this.classList._classes.add(c)),
       remove: (...cls) => cls.forEach((c) => this.classList._classes.delete(c)),
-      contains: (c) => this.classList._classes.has(c)
+      contains: (c) => this.classList._classes.has(c),
+      toggle: (c, force) => {
+        const shouldAdd = force === undefined ? !this.classList._classes.has(c) : Boolean(force);
+        if (shouldAdd) this.classList._classes.add(c);
+        else this.classList._classes.delete(c);
+        return shouldAdd;
+      }
     };
     this.attributes = new Map();
     this._innerHTML = '';
@@ -128,8 +134,8 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     delete global.CustomEvent;
   });
 
-  // TEST-01: Initial project content renders successfully
-  await t.test('TEST-01: Initial project content renders successfully from canonical fallback defaults', async () => {
+  // TEST-01: Initial project content renders successfully from authoritative DB payload (DB-only cutover)
+  await t.test('TEST-01: Initial project content renders successfully from authoritative DB payload', async () => {
     const doc = createMockProjectDoc();
     const trackCalls = [];
     const mockTrack = (type, slug) => trackCalls.push({ type, slug });
@@ -137,60 +143,65 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     const coordinator = await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
-      fetchContent: async () => ({ projects: defaultProjects })
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
 
     assert.ok(coordinator, 'ReadinessCoordinator must be returned');
     assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('Rainbow Orchard'), 'Intro wrap must contain project title');
     assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('THUMBNAILS'), 'Intro wrap must contain category');
+    assert.ok(!doc.elements['project-intro-wrap'].innerHTML.includes('CONCEPT PROJECT'), 'Intro wrap must not contain removed concept badge');
     assert.ok(doc.elements['project-media'].querySelector('img'), 'Media container must contain hero image');
     assert.strictEqual(doc.elements['project-media'].querySelector('img').src, '/assets/rainbow-orchard.webp');
-    assert.ok(doc.elements['project-story'].innerHTML.includes('The objective'), 'Story container must contain facts');
+    assert.ok(doc.elements['project-story'].innerHTML.includes(defaultProjects[0].description), 'Story container must contain project description');
+    assert.ok(!doc.elements['project-story'].innerHTML.includes('The objective'), 'Story container must not contain removed objective section');
+    assert.ok(!doc.elements['project-story'].innerHTML.includes('The hook'), 'Story container must not contain removed hook section');
+    assert.ok(!doc.elements['project-story'].innerHTML.includes('Creative scope'), 'Story container must not contain removed creative scope section');
+    assert.ok(!doc.elements['project-story'].innerHTML.includes('project-facts'), 'Story container must not leave an empty project-facts grid');
     assert.ok(doc.elements['explore-grid'].innerHTML.includes('cat-battle'), 'Explore grid must render related cards');
   });
 
-  // TEST-02: Equivalent API data does not trigger a duplicate render
-  await t.test('TEST-02: Equivalent API data does not trigger a duplicate render or DOM churn', async () => {
+  // TEST-02: Repeated mountProject is idempotent and renderProject preserves identical hero DOM node
+  await t.test('TEST-02: Repeated mount and equivalent renderProject do not trigger duplicate DOM churn', async () => {
     const doc = createMockProjectDoc();
-    let apiResolved = false;
+    let fetchCalls = 0;
 
-    // Track innerHTML setter calls on project containers
-    let introSetCount = 0;
-    const introEl = doc.elements['project-intro-wrap'];
-    const origIntroDesc = Object.getOwnPropertyDescriptor(MockElement.prototype, 'innerHTML');
-    
-    // We can spy on whether media element is modified after initial render
-    const coordinator = await mountProject({
+    await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: () => {},
       fetchContent: async () => {
-        apiResolved = true;
-        // Return cloned array with equivalent project records
-        return { projects: JSON.parse(JSON.stringify(defaultProjects)) };
+        fetchCalls++;
+        return { ok: true, projects: JSON.parse(JSON.stringify(defaultProjects)), projectsStatus: 'complete' };
       }
     });
 
-    // Capture hero image reference immediately after initial synchronous render
     const initialImg = doc.elements['project-media'].querySelector('img');
     assert.ok(initialImg, 'Initial hero image must exist');
     const initialIntroHtml = doc.elements['project-intro-wrap'].innerHTML;
 
-    // Allow background fetchContent promise tick to complete
-    await new Promise((r) => setTimeout(r, 20));
+    // Repeated mount while already mounted must be a no-op
+    await mountProject({
+      root: doc,
+      slug: 'rainbow-orchard',
+      trackEvent: () => {},
+      fetchContent: async () => {
+        fetchCalls++;
+        return { ok: true, projects: JSON.parse(JSON.stringify(defaultProjects)), projectsStatus: 'complete' };
+      }
+    });
+    assert.strictEqual(fetchCalls, 1, 'Idempotent mount must not refetch');
 
-    assert.strictEqual(apiResolved, true, 'API fetch must have resolved');
-    // Ensure media element was NOT replaced or destroyed
+    // Re-rendering with equivalent previousProject preserves the exact hero image node
+    const cloned = JSON.parse(JSON.stringify(defaultProjects[0]));
+    renderProject(cloned, defaultProjects, { root: doc, trackEvent: () => {}, trackView: false, previousProject: defaultProjects[0] });
     const postReconciliationImg = doc.elements['project-media'].querySelector('img');
     assert.strictEqual(initialImg, postReconciliationImg, 'Hero image DOM reference must be identical (no re-render)');
     assert.strictEqual(doc.elements['project-intro-wrap'].innerHTML, initialIntroHtml, 'Intro HTML must be unchanged');
   });
 
-  // TEST-03: Equivalent API data produces exactly one project-view event
-  await t.test('TEST-03: Equivalent API data produces exactly one project-view event', async () => {
+  // TEST-03: Authoritative mount produces exactly one project-view event
+  await t.test('TEST-03: Authoritative mount produces exactly one project-view event', async () => {
     const doc = createMockProjectDoc();
     const trackCalls = [];
     const mockTrack = (type, slug) => trackCalls.push({ type, slug });
@@ -198,15 +209,13 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
       fetchContent: async () => {
         await new Promise((r) => setTimeout(r, 10));
-        return { projects: defaultProjects };
+        return { ok: true, projects: defaultProjects, projectsStatus: 'complete' };
       }
     });
 
-    // Wait for async background hydration
     await new Promise((r) => setTimeout(r, 30));
 
     const viewEvents = trackCalls.filter((c) => c.type === 'project_open');
@@ -214,11 +223,9 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     assert.strictEqual(viewEvents[0].slug, 'rainbow-orchard');
   });
 
-  // TEST-04: Changed API data updates the visible project information
+  // TEST-04: Changed API data on retry updates the visible project information
   await t.test('TEST-04: Changed API data updates the visible project information', async () => {
     const doc = createMockProjectDoc();
-
-    // Updated project payload where title and description are edited
     const updatedProjects = JSON.parse(JSON.stringify(defaultProjects));
     const target = updatedProjects.find((p) => p.slug === 'rainbow-orchard');
     target.title = 'Rainbow Orchard Remastered';
@@ -227,21 +234,19 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: () => {},
-      fetchContent: async () => {
-        await new Promise((r) => setTimeout(r, 10));
-        return { projects: updatedProjects };
-      }
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
-
-    // Before API resolution: fallback title
     assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('Rainbow Orchard'));
 
-    // Wait for API reconciliation
-    await new Promise((r) => setTimeout(r, 30));
+    await mountProject({
+      root: doc,
+      slug: 'rainbow-orchard',
+      forceRetry: true,
+      trackEvent: () => {},
+      fetchContent: async () => ({ ok: true, projects: updatedProjects, projectsStatus: 'complete' })
+    });
 
-    // After API resolution: updated title and description must be visible
     assert.ok(
       doc.elements['project-intro-wrap'].innerHTML.includes('Rainbow Orchard Remastered'),
       'Intro must update to reflect new title'
@@ -252,7 +257,7 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     );
   });
 
-  // TEST-05: Changed API data does not duplicate the same page-view event
+  // TEST-05: Changed API data in equivalent render pass does not duplicate the same page-view event
   await t.test('TEST-05: Changed API data does not duplicate the same page-view event', async () => {
     const doc = createMockProjectDoc();
     const trackCalls = [];
@@ -265,15 +270,14 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
       fetchContent: async () => {
         await new Promise((r) => setTimeout(r, 10));
-        return { projects: updatedProjects };
+        return { ok: true, projects: updatedProjects, projectsStatus: 'complete' };
       }
     });
 
-    // Wait for reconciliation
+    renderProject(target, updatedProjects, { root: doc, trackEvent: mockTrack, trackView: true, previousProject: target });
     await new Promise((r) => setTimeout(r, 30));
 
     const viewEvents = trackCalls.filter((c) => c.type === 'project_open');
@@ -285,39 +289,32 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     const doc = createMockProjectDoc();
     const trackCalls = [];
 
-    await mountProject({
+    const mountPromise = mountProject({
       root: doc,
       slug: 'cat-battle',
-      fallbackProjects: defaultProjects,
       trackEvent: (t, s) => trackCalls.push({ t, s }),
       fetchContent: async () => {
-        // Simulate slow 60ms network latency
         await new Promise((r) => setTimeout(r, 60));
-        return { projects: defaultProjects };
+        return { ok: true, projects: defaultProjects, projectsStatus: 'complete' };
       }
     });
 
-    // Initial content immediately available
-    assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('Cat Battles'));
-    assert.strictEqual(trackCalls.length, 1);
+    // No premature fallback rendered before authoritative DB payload arrives
+    assert.strictEqual(doc.elements['project-intro-wrap'].innerHTML, '');
+    await mountPromise;
 
-    // Wait for delayed response
-    await new Promise((r) => setTimeout(r, 90));
-
-    // Content still healthy, exactly 1 view event
     assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('Cat Battles'));
     assert.strictEqual(trackCalls.length, 1);
   });
 
-  // TEST-07: Failed API request preserves appropriate fallback behavior
-  await t.test('TEST-07: Failed API request preserves appropriate fallback behavior', async () => {
+  // TEST-07: Failed API request renders recoverable error state (no stale fallback, no false 404)
+  await t.test('TEST-07: Failed API request renders recoverable error state without stale fallback', async () => {
     const doc = createMockProjectDoc();
     const trackCalls = [];
 
     await mountProject({
       root: doc,
       slug: 'cosmic-egg',
-      fallbackProjects: defaultProjects,
       trackEvent: (t, s) => trackCalls.push({ t, s }),
       fetchContent: async () => {
         await new Promise((r) => setTimeout(r, 10));
@@ -327,10 +324,12 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
 
     await new Promise((r) => setTimeout(r, 30));
 
-    // Canonical content remains intact and rendered
-    assert.ok(doc.elements['project-intro-wrap'].innerHTML.includes('The Cosmic Upgrade'));
-    assert.strictEqual(doc.elements['project-main'].classList.contains('has-project-error'), false);
-    assert.strictEqual(trackCalls.length, 1);
+    assert.strictEqual(doc.elements['project-main'].classList.contains('has-project-error'), true);
+    assert.strictEqual(doc.elements['project-main'].classList.contains('has-project-not-found'), false);
+    assert.strictEqual(doc.elements['project-error-host'].hidden, false);
+    assert.ok(doc.elements['project-error-host'].innerHTML.includes('CONNECTION ISSUE'));
+    assert.strictEqual(doc.elements['project-intro-wrap'].innerHTML, '');
+    assert.strictEqual(trackCalls.length, 0);
   });
 
   // TEST-08: Invalid project slug preserves the existing 404 behavior
@@ -340,8 +339,7 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     await mountProject({
       root: doc,
       slug: 'non-existent-game-slug',
-      fallbackProjects: defaultProjects,
-      fetchContent: async () => ({ projects: defaultProjects })
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
 
     await new Promise((r) => setTimeout(r, 30));
@@ -360,41 +358,36 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
-      fetchContent: async () => ({ projects: defaultProjects })
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
     await new Promise((r) => setTimeout(r, 20));
 
     assert.strictEqual(trackCalls.length, 1);
     assert.strictEqual(trackCalls[0].slug, 'rainbow-orchard');
 
-    // Unmount (user navigates away)
     unmountProject({ root: doc });
 
     // Visit 2: Cat Battle
     await mountProject({
       root: doc,
       slug: 'cat-battle',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
-      fetchContent: async () => ({ projects: defaultProjects })
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
     await new Promise((r) => setTimeout(r, 20));
 
     assert.strictEqual(trackCalls.length, 2);
     assert.strictEqual(trackCalls[1].slug, 'cat-battle');
 
-    // Unmount
     unmountProject({ root: doc });
 
     // Visit 3: Back to Rainbow Orchard
     await mountProject({
       root: doc,
       slug: 'rainbow-orchard',
-      fallbackProjects: defaultProjects,
       trackEvent: mockTrack,
-      fetchContent: async () => ({ projects: defaultProjects })
+      fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
     });
     await new Promise((r) => setTimeout(r, 20));
 
@@ -402,25 +395,25 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     assert.strictEqual(trackCalls[2].slug, 'rainbow-orchard');
   });
 
-  // TEST-10: Existing project media is not unnecessarily destroyed and recreated
+  // TEST-10: Existing project media is not unnecessarily destroyed and recreated when equivalent data arrives
   await t.test('TEST-10: Existing project media is not unnecessarily destroyed and recreated when equivalent data arrives', async () => {
     const doc = createMockProjectDoc();
+    const dragon = defaultProjects.find((p) => p.slug === 'dragon-escape');
 
     await mountProject({
       root: doc,
       slug: 'dragon-escape',
-      fallbackProjects: defaultProjects,
       trackEvent: () => {},
       fetchContent: async () => {
         await new Promise((r) => setTimeout(r, 10));
-        return { projects: defaultProjects };
+        return { ok: true, projects: defaultProjects, projectsStatus: 'complete' };
       }
     });
 
     const imgBefore = doc.elements['project-media'].querySelector('img');
     assert.ok(imgBefore, 'Image must exist on initial mount');
 
-    await new Promise((r) => setTimeout(r, 30));
+    renderProject({ ...dragon }, defaultProjects, { root: doc, trackEvent: () => {}, trackView: false, previousProject: dragon });
 
     const imgAfter = doc.elements['project-media'].querySelector('img');
     assert.strictEqual(imgBefore, imgAfter, 'Image DOM node must be preserved (not destroyed and recreated)');
@@ -432,21 +425,18 @@ test('Project Rendering & Analytics Deduplication (Phase 5D-C.1B)', async (t) =>
     const trackCalls = [];
     const mockTrack = (type, slug) => trackCalls.push({ type, slug });
 
-    // Simulate two concurrent or overlapping mountProject calls
     await Promise.all([
       mountProject({
         root: doc,
         slug: 'legendary-orchard',
-        fallbackProjects: defaultProjects,
         trackEvent: mockTrack,
-        fetchContent: async () => ({ projects: defaultProjects })
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       }),
       mountProject({
         root: doc,
         slug: 'legendary-orchard',
-        fallbackProjects: defaultProjects,
         trackEvent: mockTrack,
-        fetchContent: async () => ({ projects: defaultProjects })
+        fetchContent: async () => ({ ok: true, projects: defaultProjects, projectsStatus: 'complete' })
       })
     ]);
 

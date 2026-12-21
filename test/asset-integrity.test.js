@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import app from '../server.js';
-import { defaultProjects } from '../src/config/defaults.js';
+import { TEST_PROJECTS } from './fixtures/projects.fixture.js';
 
 test('Brand assets integrity: all authentic marks, wordmark, and favicons exist with non-zero size', () => {
   const brandAssets = [
@@ -45,8 +46,8 @@ test('Geometric facet assets integrity: active SVGs exist and contain valid XML 
   }
 });
 
-test('Portfolio project media integrity: all canonical project cover images exist', () => {
-  for (const project of defaultProjects) {
+test('Portfolio project media integrity: all migrated project artwork pairs exist on disk', () => {
+  for (const project of TEST_PROJECTS) {
     assert.ok(project.image, `Project ${project.slug} must define an image property`);
     const localPath = path.join('public', project.image);
     assert.ok(fs.existsSync(localPath), `Project image must exist on disk: ${localPath}`);
@@ -63,7 +64,6 @@ test('Production HTML reference integrity: all referenced local stylesheets and 
     'public/index.html',
     'public/work/index.html',
     'public/work/project.html',
-    'public/start/index.html',
     'public/privacy/index.html',
     'public/admin/index.html'
   ];
@@ -88,44 +88,35 @@ test('Production HTML reference integrity: all referenced local stylesheets and 
   }
 });
 
-test('Prototype isolation: standalone prototype HTMLs have been safely relocated to prototypes/', () => {
+test('Prototype isolation: standalone prototype HTMLs are excluded from public/', () => {
   const prototypes = [
-    'prototypes/mondo-all-cards-catalog.html',
-    'prototypes/mondo-test.html',
-    'prototypes/mondo-ui.html',
-    'prototypes/test_display_font.html',
-    'prototypes/test_fonts.html',
-    'prototypes/test_verification.html'
+    'mondo-all-cards-catalog.html',
+    'mondo-test.html',
+    'mondo-ui.html',
+    'test_display_font.html',
+    'test_fonts.html',
+    'test_verification.html'
   ];
 
+  // Unconditional production non-leak check (does not depend on gitignored local prototypes/)
   for (const proto of prototypes) {
-    assert.ok(fs.existsSync(proto), `Prototype must exist in prototypes/: ${proto}`);
-    assert.ok(fs.statSync(proto).size > 0, `Prototype must have non-zero size: ${proto}`);
-    // Confirm no longer in public/
-    const publicPath = path.join('public', path.basename(proto));
+    const publicPath = path.join('public', proto);
     assert.strictEqual(fs.existsSync(publicPath), false, `Prototype must NOT exist in public/: ${publicPath}`);
   }
 });
 
-test('Quarantine and reference isolation: starter assets and client drafts are preserved in archive/', () => {
-  const archivedStarters = [
-    'archive/quarantine/starter_assets/file.svg',
-    'archive/quarantine/starter_assets/globe.svg',
-    'archive/quarantine/starter_assets/window.svg'
+test('Quarantine and reference isolation: starter assets and client reference dirs are excluded from public/', () => {
+  const excludedStarters = [
+    'file.svg',
+    'globe.svg',
+    'window.svg'
   ];
 
-  for (const item of archivedStarters) {
-    assert.ok(fs.existsSync(item), `Archived starter asset must exist: ${item}`);
-    const publicPath = path.join('public', path.basename(item));
-    assert.strictEqual(fs.existsSync(publicPath), false, `Archived asset must NOT remain in public/: ${publicPath}`);
+  // Unconditional production non-leak checks (do not depend on gitignored local archive/)
+  for (const item of excludedStarters) {
+    const publicPath = path.join('public', item);
+    assert.strictEqual(fs.existsSync(publicPath), false, `Archived starter asset must NOT remain in public/: ${publicPath}`);
   }
-
-  // Verify archive/design_references contains client whatsapp photos and ref images
-  assert.ok(fs.existsSync('archive/design_references/client_whatsapp_logos'), 'WhatsApp archive dir must exist');
-  assert.strictEqual(fs.readdirSync('archive/design_references/client_whatsapp_logos').length, 7, 'Must hold 7 WhatsApp photos');
-
-  assert.ok(fs.existsSync('archive/design_references/public_ref'), 'public_ref archive dir must exist');
-  assert.strictEqual(fs.readdirSync('archive/design_references/public_ref').length, 20, 'Must hold 20 reference images');
 
   // Verify public/assets/logo and public/ref are completely removed from public serving tree
   assert.strictEqual(fs.existsSync('public/assets/logo'), false, 'public/assets/logo must not exist');
@@ -164,4 +155,29 @@ test('Server static asset delivery: active assets return 200 with appropriate Co
   assert.strictEqual(res404Ref.status, 404, 'Isolated ref asset must return 404 from public server');
 
   server.close();
+});
+
+test('Authentic Intro layer PNG integrity (migrated from retired intro/loading-shell suites)', () => {
+  const layers = [
+    'public/assets/intro/mondo-white.png',
+    'public/assets/intro/mondo-black.png',
+    'public/assets/intro/mondo-metal.png',
+    'public/assets/intro/mondo-rim.png',
+    'public/assets/intro/mondo-depth.png'
+  ];
+  for (const rel of layers) {
+    assert.ok(fs.existsSync(rel), `Intro PNG must exist: ${rel}`);
+    const buf = fs.readFileSync(rel);
+    assert.ok(buf.length > 50000, `Intro PNG must exceed 50KB: ${rel} (${buf.length} B)`);
+    assert.strictEqual(buf.readUInt32BE(16), 610, `${rel} width must be 610`);
+    assert.strictEqual(buf.readUInt32BE(20), 870, `${rel} height must be 870`);
+    if (rel.endsWith('mondo-white.png')) {
+      assert.strictEqual(buf.length, 91205, 'mondo-white.png exact byte size must remain 91,205');
+      assert.strictEqual(
+        crypto.createHash('sha256').update(buf).digest('hex'),
+        'df403822fdf20c116165ff7120bf69f9f383f3b219d4a4307ed18fcadc6c9a56',
+        'mondo-white.png authentic SHA-256 must match'
+      );
+    }
+  }
 });
