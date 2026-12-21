@@ -1,10 +1,10 @@
 import http from 'node:http';
 import { performance } from 'node:perf_hooks';
 import app from '../server.js';
-import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import { signAdminToken, COOKIE_NAME } from '../src/services/auth.service.js';
 import { projectSchema } from '../src/schemas/project.schema.js';
-import { enquirySchema } from '../src/schemas/enquiry.schema.js';
 
 process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_PASSWORD = 'bench-password-123';
@@ -89,26 +89,7 @@ async function runBenchmarks() {
     body: JSON.stringify({ type: 'project', data: defaultProjects[0] })
   });
 
-  // 6. POST /api/v1/enquiries (validation + unconfigured fallback)
-  await timeRequest('POST /api/v1/enquiries', `${baseUrl}/api/v1/enquiries`, {
-    method: 'POST',
-    headers: { origin: baseUrl, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id: crypto.randomUUID(),
-      name: 'Bench Lead',
-      email: 'bench@example.test',
-      discord: '',
-      gameUrl: '',
-      service: 'Game Thumbnails',
-      packageName: 'MONDO LAB',
-      goal: 'Benchmark test brief goal description with enough length.',
-      budget: '',
-      deadline: '',
-      consent: true
-    })
-  });
-
-  // 7. Micro-benchmark for schema validation overhead
+  // 6. Micro-benchmark for schema validation overhead
   const schemaRuns = 10000;
   const t0 = performance.now();
   for (let i = 0; i < schemaRuns; i++) {
@@ -116,36 +97,11 @@ async function runBenchmarks() {
   }
   const projectSchemaTime = performance.now() - t0;
 
-  const t1 = performance.now();
-  for (let i = 0; i < schemaRuns; i++) {
-    enquirySchema.safeParse({
-      id: '12345678-1234-1234-1234-123456789abc',
-      name: 'Bench Lead',
-      email: 'bench@example.test',
-      discord: '',
-      gameUrl: '',
-      service: 'Game Thumbnails',
-      packageName: 'MONDO LAB',
-      goal: 'Benchmark test brief goal description with enough length.',
-      budget: '',
-      deadline: '',
-      consent: true
-    });
-  }
-  const enquirySchemaTime = performance.now() - t1;
-
   console.log(JSON.stringify({
     microbenchmark: 'projectSchema.safeParse',
     operations: schemaRuns,
     totalMs: Number(projectSchemaTime.toFixed(3)),
     perOpUs: Number(((projectSchemaTime / schemaRuns) * 1000).toFixed(3))
-  }));
-
-  console.log(JSON.stringify({
-    microbenchmark: 'enquirySchema.safeParse',
-    operations: schemaRuns,
-    totalMs: Number(enquirySchemaTime.toFixed(3)),
-    perOpUs: Number(((enquirySchemaTime / schemaRuns) * 1000).toFixed(3))
   }));
 
   server.close();

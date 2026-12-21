@@ -1,16 +1,79 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
 import app from '../server.js';
-import { signAdminToken, COOKIE_NAME } from '../src/services/auth.service.js';
+import { signAdminToken, COOKIE_NAME, _resetAllLoginAttemptsForTesting } from '../src/services/auth.service.js';
+import { _resetSupabaseClientForTesting } from '../src/config/supabase.js';
 import { matchesSignature, allowedMediaTypes } from '../src/utils/signatures.js';
 import { sameOrigin } from '../src/utils/csrf.js';
+import { TEST_PROJECTS } from './fixtures/projects.fixture.js';
+
+const SYNTH_ADMIN_USER = 'admin';
+const SYNTH_ADMIN_PASS = 'Synth-Only-ApiSec-Pass-2026!';
+const SYNTH_JWT_SECRET = 'synth-only-api-sec-jwt-secret-0123456789abcdef';
+const ENV_KEYS = ['JWT_SECRET', 'ADMIN_USERNAME', 'ADMIN_PASSWORD', 'ADMIN_PASSWORD_HASH', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
+const savedEnv = {};
 
 let server;
 let baseUrl;
+let mockDbServer;
+let mockDbUrl;
+let mockDbMode = 'healthy'; // 'healthy' | 'partial'
 
 test('setup security regression test server', async () => {
+  for (const k of ENV_KEYS) {
+    savedEnv[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined;
+  }
+  process.env.JWT_SECRET = SYNTH_JWT_SECRET;
+  process.env.ADMIN_USERNAME = SYNTH_ADMIN_USER;
+  process.env.ADMIN_PASSWORD = SYNTH_ADMIN_PASS;
+  delete process.env.ADMIN_PASSWORD_HASH;
+  process.env.SUPABASE_URL = '';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+  _resetSupabaseClientForTesting();
+  _resetAllLoginAttemptsForTesting();
+
+  // Loopback fake Supabase PostgREST server (exercises real handler -> service -> repo -> SDK path)
+  mockDbServer = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url, 'http://127.0.0.1');
+    if (reqUrl.pathname === '/rest/v1/mondo_projects') {
+      const rows = [
+        ...TEST_PROJECTS.slice(0, 2).map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          data: JSON.stringify(p),
+          updated_at: '2026-12-20T02:42:51.846013+00:00'
+        })),
+        {
+          id: 'hidden-draft-1',
+          slug: 'hidden-draft',
+          data: JSON.stringify({ ...TEST_PROJECTS[2], id: 'hidden-draft-1', slug: 'hidden-draft', published: false }),
+          updated_at: '2026-12-20T02:42:51.846013+00:00'
+        }
+      ];
+      if (mockDbMode === 'partial') {
+        rows.push({ id: 'corrupt-row', slug: 'corrupt-row', data: '{not-valid-json', updated_at: '2026-12-20T02:42:51.846013+00:00' });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Range': `0-${rows.length - 1}/${rows.length}`
+      });
+      return res.end(JSON.stringify(rows));
+    }
+    if (reqUrl.pathname === '/rest/v1/mondo_settings') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end('[]');
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ message: 'not found' }));
+  });
+  await new Promise((resolve) => mockDbServer.listen(0, '127.0.0.1', resolve));
+  mockDbUrl = `http://127.0.0.1:${mockDbServer.address().port}`;
+
   await new Promise((resolve) => {
-    server = app.listen(0, () => {
+    server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       baseUrl = `http://127.0.0.1:${port}`;
       resolve();
@@ -19,22 +82,24 @@ test('setup security regression test server', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Comprehensive Method Matrix & 405 Allow Header Verification
+// 1. Comprehensive Method Matrix & 405 Allow Header Verification (All 11 handlers)
 // ---------------------------------------------------------------------------
-test('API Security: All 9 handlers enforce strict HTTP methods and Allow headers', async () => {
+test('API Security: All 11 active handlers enforce strict HTTP methods and Allow headers', async () => {
   const routes = [
-    { path: '/api/v1/load', allowed: ['GET'] },
+    { path: '/api/v1/load', allowed: ['GET', 'HEAD'] },
     { path: '/api/v1/login', allowed: ['POST'] },
-    { path: '/api/v1/session', allowed: ['GET'] },
+    { path: '/api/v1/session', allowed: ['GET', 'HEAD'] },
     { path: '/api/v1/logout', allowed: ['POST'] },
     { path: '/api/v1/save', allowed: ['POST', 'PUT'] },
+    { path: '/api/v1/delete', allowed: ['POST'] },
     { path: '/api/v1/upload', allowed: ['POST'] },
-    { path: '/api/v1/enquiries', allowed: ['GET', 'POST', 'PATCH', 'DELETE'] },
+    { path: '/api/v1/upload-url', allowed: ['POST'] },
+    { path: '/api/v1/upload-confirm', allowed: ['POST'] },
     { path: '/api/v1/events', allowed: ['POST'] },
-    { path: '/api/v1/media?key=test-key', allowed: ['GET'] }
+    { path: '/api/v1/media?key=test-key', allowed: ['GET', 'HEAD'] }
   ];
 
-  const allMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
+  const allMethods = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 
   for (const route of routes) {
     for (const method of allMethods) {
@@ -48,6 +113,7 @@ test('API Security: All 9 handlers enforce strict HTTP methods and Allow headers
         const allowHeader = res.headers.get('allow');
         assert.ok(allowHeader, `Expected Allow header on 405 for ${route.path}`);
         for (const allowedMethod of route.allowed) {
+          if (allowedMethod === 'HEAD' && !route.path.includes('/media')) continue;
           assert.ok(
             allowHeader.includes(allowedMethod),
             `Allow header '${allowHeader}' missing ${allowedMethod} for ${route.path}`
@@ -188,27 +254,28 @@ test('API Security: Login throttling blocks IP after 5 consecutive failures', as
 });
 
 // ---------------------------------------------------------------------------
-// 6. Content-Type Enforcement on Mutations
+// 6. Removed /api/v1/enquiries Endpoint Enforcement (Phase 04B)
 // ---------------------------------------------------------------------------
-test('API Security: POST /api/v1/enquiries rejects non-JSON Content-Type with 415', async () => {
-  const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/plain',
-      'Origin': baseUrl
-    },
-    body: 'name=Test&email=test@example.com'
-  });
-  assert.equal(res.status, 415);
-  const json = await res.json();
-  assert.equal(json.error, 'Invalid request.');
+test('API Security: /api/v1/enquiries returns 404 across methods regardless of Content-Type', async () => {
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+    const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
+      method,
+      headers: {
+        'Content-Type': 'text/plain',
+        'Origin': baseUrl
+      },
+      body: method === 'GET' ? undefined : 'name=Test&email=test@example.com'
+    });
+    assert.equal(res.status, 404, `Expected 404 for ${method} /api/v1/enquiries`);
+    const json = await res.json();
+    assert.match(json.error, /not found/i);
+  }
 });
 
 // ---------------------------------------------------------------------------
-// 7. Honeypot Bot Injection Defense & Validation
+// 7. Removed Enquiry Endpoint Defense Even With Mock DB Configured
 // ---------------------------------------------------------------------------
-test('API Security: Honeypot field in payload fails validation when DB configured and fails gracefully closed', async () => {
-  // In unconfigured environment, fails closed with 503
+test('API Security: POST /api/v1/enquiries remains 404 even when DB credentials are present', async () => {
   const resUnconf = await fetch(`${baseUrl}/api/v1/enquiries`, {
     method: 'POST',
     headers: {
@@ -221,13 +288,12 @@ test('API Security: Honeypot field in payload fails validation when DB configure
       email: 'bot@spam.com',
       service: 'Game Thumbnails',
       goal: 'Buy cheap watches and crypto',
-      website: 'http://spam-link.com', // Honeypot filled!
+      website: 'http://spam-link.com',
       consent: true
     })
   });
-  assert.equal(resUnconf.status, 503);
+  assert.equal(resUnconf.status, 404);
 
-  // In configured mock environment, honeypot is rejected with 400
   const origUrl = process.env.SUPABASE_URL;
   const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.SUPABASE_URL = 'https://mock-supabase.test';
@@ -242,17 +308,16 @@ test('API Security: Honeypot field in payload fails validation when DB configure
       },
       body: JSON.stringify({
         id: crypto.randomUUID(),
-        name: 'Spam Bot',
-        email: 'bot@spam.com',
+        name: 'Valid Client',
+        email: 'client@studio.com',
         service: 'Game Thumbnails',
-        goal: 'Buy cheap watches and crypto here at scale',
-        website: 'http://spam-link.com', // Honeypot filled!
+        goal: 'Attempting direct API post after endpoint removal must return 404.',
         consent: true
       })
     });
-    assert.equal(resConf.status, 400);
+    assert.equal(resConf.status, 404);
     const jsonConf = await resConf.json();
-    assert.match(jsonConf.error, /leave this field empty/i);
+    assert.match(jsonConf.error, /not found/i);
   } finally {
     process.env.SUPABASE_URL = origUrl;
     process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
@@ -285,9 +350,26 @@ test('API Security: Media handler strictly rejects path traversal and malformed 
 });
 
 // ---------------------------------------------------------------------------
-// 9. Public Content Data Leakage Boundary
+// 9. Public Content Data Leakage Boundary (Unconfigured 503 + Healthy & Partial Loopback DB)
 // ---------------------------------------------------------------------------
-test('API Security: /api/v1/load never exposes customer enquiries, user tokens, or hidden drafts', async () => {
+test('API Security: /api/v1/load fails closed when unconfigured and never exposes enquiries/tokens/hidden drafts when configured', async () => {
+  // Unconfigured DB-only contract: 503 + no-store, no seeded project fallback
+  process.env.SUPABASE_URL = '';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+  _resetSupabaseClientForTesting();
+  const resUnconf = await fetch(`${baseUrl}/api/v1/load`);
+  assert.equal(resUnconf.status, 503);
+  assert.equal(resUnconf.headers.get('cache-control'), 'no-store');
+  const jsonUnconf = await resUnconf.json();
+  assert.equal(jsonUnconf.ok, false);
+  assert.equal(jsonUnconf.code, 'PROJECTS_UNAVAILABLE');
+  assert.equal(jsonUnconf.projects, undefined);
+
+  // Healthy loopback Supabase PostgREST mock
+  mockDbMode = 'healthy';
+  process.env.SUPABASE_URL = mockDbUrl;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-local-service-role-key-0123456789';
+  _resetSupabaseClientForTesting();
   const res = await fetch(`${baseUrl}/api/v1/load`);
   assert.equal(res.status, 200);
   const json = await res.json();
@@ -296,29 +378,103 @@ test('API Security: /api/v1/load never exposes customer enquiries, user tokens, 
   assert.equal(json.user, undefined);
   assert.equal(json.token, undefined);
   assert.equal(json.secret, undefined);
-
-  // Verify all returned projects have published === true
+  assert.equal(json.projects.length, 2, 'hidden draft must be excluded');
   for (const p of json.projects) {
     assert.equal(p.published, true);
   }
 });
 
 // ---------------------------------------------------------------------------
-// 10. Cache-Control Header Compliance
+// 10. Cache-Control Header Compliance (Healthy 200 SWR, Partial 200 no-store, Unconfigured 503 no-store)
 // ---------------------------------------------------------------------------
-test('API Security: Cache-Control headers prevent caching on sensitive endpoints and permit on public', async () => {
-  // Public load endpoint allows caching
+test('API Security: Cache-Control headers prevent caching on sensitive/partial/unavailable endpoints and permit on healthy public', async () => {
+  mockDbMode = 'healthy';
+  process.env.SUPABASE_URL = mockDbUrl;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-local-service-role-key-0123456789';
+  _resetSupabaseClientForTesting();
   const resLoad = await fetch(`${baseUrl}/api/v1/load`);
-  assert.match(resLoad.headers.get('cache-control'), /public/);
+  assert.equal(resLoad.status, 200);
+  assert.equal(resLoad.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+
+  mockDbMode = 'partial';
+  const resPartial = await fetch(`${baseUrl}/api/v1/load`);
+  assert.equal(resPartial.status, 200);
+  assert.equal(resPartial.headers.get('cache-control'), 'no-store');
+  const partialBody = await resPartial.json();
+  assert.equal(partialBody.projectsStatus, 'partial');
 
   // Private session endpoint forbids caching
   const resSession = await fetch(`${baseUrl}/api/v1/session`);
   const sessionCache = resSession.headers.get('cache-control') || '';
   assert.ok(!sessionCache.includes('public'), 'Session must not be cached publicly');
+
+  // Reset to unconfigured
+  process.env.SUPABASE_URL = '';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+  _resetSupabaseClientForTesting();
+});
+
+// ---------------------------------------------------------------------------
+// 11. Permanent Phase 04A/04B Legacy Enquiry & Inbox Removal (migrated from retired suites)
+// ---------------------------------------------------------------------------
+test('API Security: Retired enquiry/start files, routes, schema tables, and bundle symbols remain absent', () => {
+  const rootDir = process.cwd();
+  const removedPaths = [
+    'public/start',
+    'public/start/index.html',
+    'public/js/start.js',
+    'public/js/features/enquiry',
+    'public/js/features/admin/inbox',
+    'public/css/pages/start.css',
+    'api/v1/enquiries.js',
+    'src/services/enquiry.service.js',
+    'src/repositories/enquiry.repository.js',
+    'src/repositories/rate-limit.repository.js',
+    'src/schemas/enquiry.schema.js'
+  ];
+  for (const rel of removedPaths) {
+    assert.equal(fs.existsSync(path.join(rootDir, rel)), false, `${rel} must remain deleted`);
+  }
+
+  const vercel = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  assert.equal(vercel.rewrites.some((r) => r.source.includes('start')), false);
+  assert.equal(vercel.headers.some((h) => h.source === '/start'), false);
+
+  const schemaSql = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+  assert.doesNotMatch(schemaSql, /mondo_enquiries|mondo_rate_limits/);
+  assert.match(schemaSql, /CREATE TABLE IF NOT EXISTS public\.mondo_events/);
+
+  const privacyHtml = fs.readFileSync(path.join(rootDir, 'public/privacy/index.html'), 'utf8');
+  assert.doesNotMatch(privacyHtml, /our project form|form starts|successfully received briefs/i);
+  assert.match(privacyHtml, /previous online project form has been retired/i);
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'public/dist/manifest.json'), 'utf8'));
+  assert.equal(manifest.bundles['js/start.js'], undefined);
+  const adminBundle = fs.readFileSync(path.join(rootDir, 'public/dist/js/admin.bundle.js'), 'utf8');
+  for (const forbidden of ['Enquiry Inbox', 'Briefs received', 'New enquiries', 'admin-metrics', 'confirmDeleteEnquiry', 'updateEnquiryStatus', 'deleteEnquiry', 'renderInboxTab']) {
+    assert.equal(adminBundle.includes(forbidden), false, `admin.bundle.js must not contain ${forbidden}`);
+  }
+  const siteBundle = fs.readFileSync(path.join(rootDir, 'public/dist/js/site.bundle.js'), 'utf8');
+  assert.equal(siteBundle.includes('/api/v1/enquiries'), false);
+  const styleBundle = fs.readFileSync(path.join(rootDir, 'public/dist/css/style.bundle.css'), 'utf8');
+  for (const forbiddenCss of ['.admin-metrics', '.inbox-toolbar', '.enquiry-summary', '.start-layout', '.enquiry-form']) {
+    assert.equal(styleBundle.includes(forbiddenCss), false, `style.bundle.css must not contain ${forbiddenCss}`);
+  }
+  const swSrc = fs.readFileSync(path.join(rootDir, 'public/sw.js'), 'utf8');
+  assert.doesNotMatch(swSrc, /start\.js|start\.bundle|\/start|enquir|inbox/i);
 });
 
 test('teardown security regression test server', async () => {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
+  }
+  if (mockDbServer) {
+    await new Promise((resolve) => mockDbServer.close(resolve));
+  }
+  _resetSupabaseClientForTesting();
+  _resetAllLoginAttemptsForTesting();
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
   }
 });

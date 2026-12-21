@@ -1,9 +1,9 @@
 import { icons } from '../../shared/icons.js';
 import { escapeHtml } from '../../shared/dom.js';
 import { track, loadPublicContent } from '../../shared/api.js';
-import { renderProjectCard, LOCAL_PROJECTS } from '../work/card.js';
-import { setupTrailerPreviews, cleanupTrailerPreviews } from '../work/trailer-preview.js';
-import { defaultProjects } from '../../shared/defaults.js';
+import { updateFooterSocials } from '../../shared/footer-socials.js';
+import { renderProjectCard, buildProjectImageAttrs } from '../work/card.js';
+import { setupTrailerPreviews, stopActiveTrailerPreview, cleanupTrailerPreviews, isSafeTrailerVideoUrl } from '../work/trailer-preview.js';
 import {
   createReadinessCoordinator,
   waitForImageDecode,
@@ -53,6 +53,10 @@ export function areProjectsEquivalent(a, b) {
     a.title === b.title &&
     a.category === b.category &&
     a.image === b.image &&
+    (a.imageSmall || '') === (b.imageSmall || '') &&
+    (a.imageWidth ?? null) === (b.imageWidth ?? null) &&
+    (a.imageHeight ?? null) === (b.imageHeight ?? null) &&
+    (a.imageSmallWidth ?? null) === (b.imageSmallWidth ?? null) &&
     (a.video || '') === (b.video || '') &&
     a.description === b.description
   );
@@ -82,6 +86,10 @@ export function areRelatedProjectsEquivalent(listA, listB, currentId) {
       a.title !== b.title ||
       a.category !== b.category ||
       a.image !== b.image ||
+      (a.imageSmall || '') !== (b.imageSmall || '') ||
+      (a.imageWidth ?? null) !== (b.imageWidth ?? null) ||
+      (a.imageHeight ?? null) !== (b.imageHeight ?? null) ||
+      (a.imageSmallWidth ?? null) !== (b.imageSmallWidth ?? null) ||
       (a.video || '') !== (b.video || '')
     ) {
       return false;
@@ -334,6 +342,150 @@ export function renderErrorState(root = document, { onRetry = null, message = ''
   }
 }
 
+function clearRelatedProjects(root = document) {
+  const exploreGrid = root && root.getElementById
+    ? root.getElementById('explore-grid')
+    : (root && typeof root.querySelector === 'function' ? root.querySelector('#explore-grid') : null);
+  if (exploreGrid) {
+    stopActiveTrailerPreview();
+    exploreGrid.innerHTML = '';
+    if (exploreGrid.dataset) {
+      delete exploreGrid.dataset.relatedState;
+    }
+  }
+}
+
+function clearProjectContent(root = document) {
+  if (!root) return;
+  cleanupTrailerPreviews();
+  const introEl = root.getElementById
+    ? root.getElementById('project-intro-wrap')
+    : (typeof root.querySelector === 'function' ? root.querySelector('#project-intro-wrap') : null);
+  if (introEl) introEl.innerHTML = '';
+
+  const mediaEl = root.getElementById
+    ? root.getElementById('project-media')
+    : (typeof root.querySelector === 'function' ? root.querySelector('#project-media') : null);
+  if (mediaEl) {
+    const mediaVideo = typeof mediaEl.querySelector === 'function' ? mediaEl.querySelector('video') : null;
+    if (mediaVideo) {
+      try {
+        if (typeof mediaVideo.pause === 'function') mediaVideo.pause();
+        if (typeof mediaVideo.removeAttribute === 'function') mediaVideo.removeAttribute('src');
+        if (typeof mediaVideo.querySelectorAll === 'function') {
+          for (const source of Array.from(mediaVideo.querySelectorAll('source'))) {
+            if (typeof source.removeAttribute === 'function') source.removeAttribute('src');
+          }
+        }
+        if (typeof mediaVideo.load === 'function') mediaVideo.load();
+      } catch (_) { }
+    }
+    mediaEl.innerHTML = '';
+    if (mediaEl.dataset) delete mediaEl.dataset.hasRatio;
+    if (mediaEl.style && typeof mediaEl.style.removeProperty === 'function') {
+      mediaEl.style.removeProperty('--project-media-ar');
+      mediaEl.style.removeProperty('--project-media-ratio');
+    }
+  }
+
+  const storyEl = root.getElementById
+    ? root.getElementById('project-story')
+    : (typeof root.querySelector === 'function' ? root.querySelector('#project-story') : null);
+  if (storyEl) storyEl.innerHTML = '';
+
+  const mainEl = root.getElementById
+    ? root.getElementById('project-main')
+    : (typeof root.querySelector === 'function' ? root.querySelector('#project-main') : null);
+  if (mainEl && mainEl.classList) {
+    mainEl.classList.remove('project-main--thumbnail');
+  }
+  const showcaseEl = root.getElementById
+    ? root.getElementById('project-showcase')
+    : (typeof root.querySelector === 'function' ? root.querySelector('#project-showcase') : null);
+  if (showcaseEl && showcaseEl.classList) {
+    showcaseEl.classList.remove('project-showcase--thumbnail');
+  }
+
+  clearRelatedProjects(root);
+}
+
+function attachHeroMediaReadiness(root, coordinator, opId, opSignal, retryAction) {
+  const heroImg = root.querySelector ? root.querySelector('#project-media img') : null;
+  const heroVideo = root.querySelector ? root.querySelector('#project-media video') : null;
+  if (heroImg) {
+    if (coordinator && typeof coordinator.register === 'function') {
+      coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
+    }
+    waitForImageDecode(heroImg, 2500, { keepListening: true, signal: opSignal })
+      .then((result) => {
+        if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted) || result.status === 'aborted') return;
+        if (result.status === 'decoded' || result.status === 'complete' || result.status === 'loaded' || (heroImg.naturalWidth > 0)) {
+          heroImg.classList.add('is-decoded');
+          if (heroImg.style) {
+            heroImg.style.visibility = '';
+            heroImg.style.opacity = '1';
+          }
+          if (coordinator && typeof coordinator.markReady === 'function') {
+            coordinator.markReady('hero_media', result);
+          }
+        } else if (result.status === 'error' || result.status === 'decode_fallback') {
+          if (coordinator && typeof coordinator.markFailed === 'function') {
+            coordinator.markFailed('hero_media', result.error);
+          }
+          clearProjectContent(root);
+          renderErrorState(root, {
+            onRetry: retryAction,
+            message: 'Unable to load project media. Please try again.'
+          });
+        }
+      })
+      .catch((err) => {
+        if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
+        if (coordinator && typeof coordinator.markFailed === 'function') {
+          coordinator.markFailed('hero_media', err);
+        }
+        clearProjectContent(root);
+        renderErrorState(root, {
+          onRetry: retryAction,
+          message: 'Unable to load project media. Please try again.'
+        });
+      });
+  } else if (heroVideo) {
+    if (coordinator && typeof coordinator.register === 'function') {
+      coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
+    }
+    waitForVideoReady(heroVideo, 2500, { requireFirstFrame: true, signal: opSignal })
+      .then((result) => {
+        if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted) || result.status === 'aborted') return;
+        if (result.status === 'poster_ready' || result.status === 'frame_ready' || result.status === 'frame_loaded' || result.status === 'metadata_ready') {
+          if (coordinator && typeof coordinator.markReady === 'function') {
+            coordinator.markReady('hero_media', result);
+          }
+        } else {
+          if (coordinator && typeof coordinator.markFailed === 'function') {
+            coordinator.markFailed('hero_media', result.error);
+          }
+          clearProjectContent(root);
+          renderErrorState(root, {
+            onRetry: retryAction,
+            message: 'Unable to load project video. Please try again.'
+          });
+        }
+      })
+      .catch((err) => {
+        if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
+        if (coordinator && typeof coordinator.markFailed === 'function') {
+          coordinator.markFailed('hero_media', err);
+        }
+        clearProjectContent(root);
+        renderErrorState(root, {
+          onRetry: retryAction,
+          message: 'Unable to load project video. Please try again.'
+        });
+      });
+  }
+}
+
 /**
  * Renders the complete project detail page layout across 4 sections:
  * 1. Intro header row with category label and title
@@ -411,6 +563,10 @@ export function renderProject(
       existingMedia &&
       previousProject &&
       previousProject.image === p.image &&
+      (previousProject.imageSmall || '') === (p.imageSmall || '') &&
+      (previousProject.imageWidth ?? null) === (p.imageWidth ?? null) &&
+      (previousProject.imageHeight ?? null) === (p.imageHeight ?? null) &&
+      (previousProject.imageSmallWidth ?? null) === (p.imageSmallWidth ?? null) &&
       (previousProject.video || '') === (p.video || '')
     );
 
@@ -425,29 +581,72 @@ export function renderProject(
       }
     } else {
       if (p.video) {
-        mediaEl.innerHTML = `
-          <video class="project-video" controls playsinline preload="none" poster="${escapeHtml(p.image)}">
-            <source src="${escapeHtml(p.video)}" />
-            Your browser does not support video. <a href="${escapeHtml(p.video)}">Open the trailer</a>.
+        const safeVideoUrl = isSafeTrailerVideoUrl(p.video) ? String(p.video).trim() : '';
+        const safePosterUrl = p.image && isSafeTrailerVideoUrl(p.image) ? String(p.image).trim() : '';
+        if (mediaEl.dataset) delete mediaEl.dataset.hasRatio;
+        if (mediaEl.style && typeof mediaEl.style.removeProperty === 'function') {
+          mediaEl.style.removeProperty('--project-media-ar');
+          mediaEl.style.removeProperty('--project-media-ratio');
+        }
+        if (safeVideoUrl) {
+          const posterAttr = safePosterUrl ? ` poster="${escapeHtml(safePosterUrl)}"` : '';
+          mediaEl.innerHTML = `
+          <video class="project-video" controls playsinline preload="none"${posterAttr}>
+            <source src="${escapeHtml(safeVideoUrl)}" />
+            Your browser does not support video. <a href="${escapeHtml(safeVideoUrl)}">Open the trailer</a>.
           </video>
         `;
-        const video = mediaEl.querySelector('video');
-        if (video) {
-          let trackedPlay = false;
-          video.addEventListener('play', () => {
-            if (!trackedPlay) {
-              trackedPlay = true;
-              trackEvent('trailer_play', p.slug);
-            }
-          });
+          const video = mediaEl.querySelector('video');
+          if (video) {
+            let trackedPlay = false;
+            video.addEventListener('play', () => {
+              if (!trackedPlay) {
+                trackedPlay = true;
+                trackEvent('trailer_play', p.slug);
+              }
+            });
+          }
+        } else if (safePosterUrl) {
+          mediaEl.innerHTML = `
+          <img src="${escapeHtml(safePosterUrl)}" alt="${escapeHtml(p.title)} creative, shown in full" fetchpriority="high" decoding="sync" />
+        `;
+        } else {
+          mediaEl.innerHTML = `
+          <div class="empty-state" role="status"><p>Trailer preview is unavailable.</p></div>
+        `;
         }
       } else {
-        const isLocal = LOCAL_PROJECTS.some((n) => p.image === `/assets/${n}.webp`);
-        const srcSetAttr = isLocal ? `srcset="${escapeHtml(p.image.replace('.webp', '-small.webp'))} 800w, ${escapeHtml(p.image)} 1600w"` : '';
-        const sizesAttr = isLocal ? `sizes="(max-width: 800px) 100vw, 1600px"` : '';
-        mediaEl.innerHTML = `
-          <img src="${escapeHtml(p.image)}" ${srcSetAttr} ${sizesAttr} alt="${escapeHtml(p.title)} creative, shown in full" width="1600" height="900" fetchpriority="high" decoding="sync" />
+        const imgAttrs = buildProjectImageAttrs(p, { context: 'detail' });
+        const safeImgSrc = isSafeTrailerVideoUrl(imgAttrs.src) ? imgAttrs.src : '';
+        if (!safeImgSrc) {
+          if (mediaEl.dataset) delete mediaEl.dataset.hasRatio;
+          mediaEl.innerHTML = `
+          <div class="empty-state" role="status"><p>Project media is unavailable.</p></div>
         `;
+        } else {
+        const srcSetAttr = imgAttrs.srcset ? `srcset="${escapeHtml(imgAttrs.srcset)}"` : '';
+        const sizesAttr = imgAttrs.sizes ? `sizes="${escapeHtml(imgAttrs.sizes)}"` : '';
+        const hasKnownRatio =
+          imgAttrs.isDynamicResponsive ||
+          (Number.isInteger(p.imageWidth) && p.imageWidth > 0 && Number.isInteger(p.imageHeight) && p.imageHeight > 0);
+        if (hasKnownRatio && imgAttrs.width > 0 && imgAttrs.height > 0) {
+          if (mediaEl.dataset) mediaEl.dataset.hasRatio = 'true';
+          if (mediaEl.style && typeof mediaEl.style.setProperty === 'function') {
+            mediaEl.style.setProperty('--project-media-ar', `${imgAttrs.width} / ${imgAttrs.height}`);
+            mediaEl.style.setProperty('--project-media-ratio', String(imgAttrs.width / imgAttrs.height));
+          }
+        } else {
+          if (mediaEl.dataset) delete mediaEl.dataset.hasRatio;
+          if (mediaEl.style && typeof mediaEl.style.removeProperty === 'function') {
+            mediaEl.style.removeProperty('--project-media-ar');
+            mediaEl.style.removeProperty('--project-media-ratio');
+          }
+        }
+        const ratioStyleAttr = hasKnownRatio ? `style="aspect-ratio: ${imgAttrs.width} / ${imgAttrs.height};"` : '';
+        mediaEl.innerHTML = `
+          <img ${srcSetAttr} ${sizesAttr} ${ratioStyleAttr} src="${escapeHtml(safeImgSrc)}" alt="${escapeHtml(p.title)} creative, shown in full" width="${imgAttrs.width}" height="${imgAttrs.height}" fetchpriority="high" decoding="sync" />
+        `;
+        }
       }
     }
   }
@@ -465,34 +664,46 @@ export function renderProject(
 
   // 4. Keep Exploring Section (genuinely below the fold; render with loading="lazy")
   const exploreGrid = root.getElementById ? root.getElementById('explore-grid') : root.querySelector('#explore-grid');
-  if (exploreGrid && Array.isArray(allProjects) && allProjects.length > 1) {
-    const others = allProjects.filter((x) => x && x.id !== p.id).slice(0, 3);
-    exploreGrid.innerHTML = others.map((x, i) => renderProjectCard(x, i, { eager: false })).join('');
-    setupTrailerPreviews(exploreGrid);
+  if (exploreGrid) {
+    const others = Array.isArray(allProjects)
+      ? allProjects.filter((x) => x && x.published !== false && x.id !== p.id).slice(0, 3)
+      : [];
+    if (others.length > 0) {
+      if (exploreGrid.dataset) {
+        delete exploreGrid.dataset.relatedState;
+      }
+      exploreGrid.innerHTML = others.map((x, i) => renderProjectCard(x, i, { eager: false })).join('');
+      setupTrailerPreviews(exploreGrid);
+    } else {
+      stopActiveTrailerPreview();
+      exploreGrid.innerHTML = '';
+      if (exploreGrid.dataset) {
+        exploreGrid.dataset.relatedState = 'empty';
+      }
+    }
   }
 }
 
 /**
- * Phase 5C Stage G1: Route Lifecycle Contract — Mount Project Details Page.
- * Orchestrates synchronous fallback rendering, readiness coordination, and hero media decode.
+ * Route Lifecycle Contract — Mount Project Details Page (database-only unified path).
+ * Every project slug resolves strictly from the authoritative /api/v1/load response.
  * Safe, idempotent, and cancellation-aware.
  *
  * @param {object} [context]
  * @param {Document|HTMLElement} [context.root=document]
  * @param {Function} [context.fetchContent=loadPublicContent]
- * @param {Array<object>} [context.fallbackProjects=defaultProjects]
  * @param {boolean} [context.forceRetry=false]
  * @param {string} [context.slug]
  * @param {string} [context.url]
  * @param {string} [context.search]
  * @param {number|string} [context.operationId]
  * @param {AbortSignal} [context.signal]
+ * @param {Function} [context.trackEvent=track]
  * @returns {Promise<object>} Active ReadinessCoordinator instance
  */
 export async function mountProject({
   root = document,
   fetchContent = loadPublicContent,
-  fallbackProjects = defaultProjects,
   forceRetry = false,
   slug: providedSlug = '',
   url = '',
@@ -516,13 +727,15 @@ export async function mountProject({
     window.__MONDO_RETRY_INTENT__ = false;
   }
 
-  // Abort previous project operation if active
+  // Abort previous project operation and clear stale DOM/media before starting a new load
   if (activeProjectAbortController) {
     try {
       activeProjectAbortController.abort();
     } catch (_) { }
     activeProjectAbortController = null;
   }
+  clearProjectContent(root);
+  clearProjectErrorState(root);
 
   const operationAbortController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
   activeProjectAbortController = operationAbortController;
@@ -549,7 +762,15 @@ export async function mountProject({
 
   const opSignal = operationAbortController ? operationAbortController.signal : null;
 
-  const retryAction = () => mountProject({ root, fetchContent, fallbackProjects, forceRetry: true, slug: providedSlug, url, search });
+  const retryAction = () => mountProject({
+    root,
+    fetchContent,
+    forceRetry: true,
+    slug: providedSlug,
+    url,
+    search,
+    trackEvent
+  });
   if (typeof window !== 'undefined') {
     window.__MONDO_RETRY_PROJECT__ = retryAction;
   }
@@ -569,26 +790,22 @@ export async function mountProject({
       typeof window !== 'undefined' ? window.location.search : search
     );
   }
-  let projects = fallbackProjects;
-
-  // Detect whether a watchdog already fired before project.js arrived (AQ1-R1-03 late recovery)
-  const recoveringFromWatchdog = !forceRetry && Boolean(
-    typeof window !== 'undefined' && window.__MONDO_WATCHDOG_FIRED__
-  );
 
   // Clear any legacy loading-shell / quiet-mark DOM if present
   const legacyShellEl = root.getElementById ? root.getElementById('mondo-loading-shell') : root.querySelector('#mondo-loading-shell');
-  if (legacyShellEl && legacyShellEl.parentNode) {
+  if (legacyShellEl && legacyShellEl.parentNode && typeof legacyShellEl.parentNode.removeChild === 'function') {
     legacyShellEl.parentNode.removeChild(legacyShellEl);
   }
   const legacyQmEl = root.getElementById ? root.getElementById('mondo-quiet-mark') : root.querySelector('#mondo-quiet-mark');
-  if (legacyQmEl && legacyQmEl.parentNode) {
+  if (legacyQmEl && legacyQmEl.parentNode && typeof legacyQmEl.parentNode.removeChild === 'function') {
     legacyQmEl.parentNode.removeChild(legacyQmEl);
   }
 
+  const isOpActive = () => opId === activeProjectOperationId && !(opSignal && opSignal.aborted);
+
   // Signal completion helper across module boundaries
   const notifyProjectReady = () => {
-    if (opId !== activeProjectOperationId) return;
+    if (!isOpActive()) return;
     if (typeof window !== 'undefined') {
       if (window.__MONDO_WATCHDOG_FIRED__) return;
       window.__MONDO_BOOTSTRAP_STATE__ = 'ready';
@@ -606,13 +823,13 @@ export async function mountProject({
     onThreshold: () => {},
     onLongWait: () => {},
     onReady: () => {
-      if (opId !== activeProjectOperationId) return;
+      if (!isOpActive()) return;
       notifyProjectReady();
       coordinator.dismiss();
     },
     onFallback: ({ name } = {}) => {
-      if (opId !== activeProjectOperationId) return;
-      // Do NOT notify project ready if hero media or critical visual dependency timed out or fell back!
+      if (!isOpActive()) return;
+      // Do NOT notify project ready if hero media or critical visual dependency timed out or fell back
       if (name === 'hero_media') {
         return;
       }
@@ -622,8 +839,9 @@ export async function mountProject({
       coordinator.dismiss();
     },
     onDismiss: ({ state } = {}) => {
-      if (opId !== activeProjectOperationId) return;
+      if (!isOpActive()) return;
       if (state === 'FAILED' && !coordinator.isReady()) {
+        clearProjectContent(root);
         renderErrorState(root, {
           onRetry: retryAction,
           message: 'Unable to load project media. Please try again.'
@@ -647,237 +865,115 @@ export async function mountProject({
     coordinator.register('project_styles', waitForStylesheetReady(root, 3500), { critical: true, timeoutMs: 3500 });
   }
 
-  // 1. Check Canonical Defaults synchronously
-  let currentProject = projects.find((x) => x.slug === slug);
-  if (currentProject) {
-    coordinator.register('project_data', Promise.resolve(currentProject), { critical: true });
-    renderProject(currentProject, projects, { root, trackEvent, trackView: true });
-    coordinator.markReady('project_data', currentProject);
-
-    // Hero media readiness: wait for image decode with extended observation
-    const heroImg = root.querySelector('#project-media img');
-    const heroVideo = root.querySelector('#project-media video');
-    if (heroImg) {
-      coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
-      waitForImageDecode(heroImg, 2500, { keepListening: true, signal: opSignal })
-        .then((result) => {
-          if (opId !== activeProjectOperationId || result.status === 'aborted') return;
-          if (result.status === 'decoded' || result.status === 'complete' || result.status === 'loaded' || (heroImg.naturalWidth > 0)) {
-            heroImg.classList.add('is-decoded');
-            if (heroImg.style) {
-              heroImg.style.visibility = '';
-              heroImg.style.opacity = '1';
-            }
-            coordinator.markReady('hero_media', result);
-          } else if (result.status === 'error' || result.status === 'decode_fallback') {
-            coordinator.markFailed('hero_media', result.error);
-            renderErrorState(root, {
-              onRetry: retryAction,
-              message: 'Unable to load project media. Please try again.'
-            });
-          }
-        })
-        .catch((err) => {
-          if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
-          coordinator.markFailed('hero_media', err);
-          renderErrorState(root, {
-            onRetry: retryAction,
-            message: 'Unable to load project media. Please try again.'
-          });
-        });
-    } else if (heroVideo) {
-      coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
-      waitForVideoReady(heroVideo, 2500, { requireFirstFrame: true, signal: opSignal })
-        .then((result) => {
-          if (opId !== activeProjectOperationId || result.status === 'aborted') return;
-          if (result.status === 'poster_ready' || result.status === 'frame_ready' || result.status === 'frame_loaded' || result.status === 'metadata_ready') {
-            coordinator.markReady('hero_media', result);
-          } else {
-            coordinator.markFailed('hero_media', result.error);
-            renderErrorState(root, {
-              onRetry: retryAction,
-              message: 'Unable to load project video. Please try again.'
-            });
-          }
-        })
-        .catch((err) => {
-          if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
-          coordinator.markFailed('hero_media', err);
-          renderErrorState(root, {
-            onRetry: retryAction,
-            message: 'Unable to load project video. Please try again.'
-          });
-        });
-    } else {
-      coordinator.markReady('hero_media');
-    }
-
-    coordinator.start();
-
-    // Background asynchronous hydration (non-critical, does not block the shell or initial rendering)
-    fetchContent()
-      .then((data) => {
-        if (opId !== activeProjectOperationId) return;
-        if (data && Array.isArray(data.projects)) {
-          const freshProjects = data.projects;
-          const found = freshProjects.find((x) => x.slug === slug);
-          if (found) {
-            const main = root.getElementById ? root.getElementById('project-main') : root.querySelector('#project-main');
-            const isErrorState = (coordinator && coordinator.getState() === 'FAILED') ||
-              (main && main.classList && main.classList.contains('has-project-error'));
-            if (!isErrorState) {
-              const projectUnchanged = areProjectsEquivalent(currentProject, found);
-              const relatedUnchanged = areRelatedProjectsEquivalent(projects, freshProjects, found.id);
-
-              if (!projectUnchanged || !relatedUnchanged) {
-                // Legitimate project update from API: reconcile without duplicate view tracking
-                renderProject(found, freshProjects, {
-                  root,
-                  trackEvent,
-                  trackView: false,
-                  previousProject: currentProject
-                });
-                currentProject = found;
-                projects = freshProjects;
-              }
-            }
-          }
-        }
-      })
-      .catch((err) => {
-        // Non-critical background refresh failure: canonical content is already rendered
-        console.warn('[Project Details] Background update skipped:', err.message);
-      });
-
-    return coordinator;
-  }
-
-  // 2. Custom Project (not found in canonical defaults)
-  // Register critical project_data dependency
+  // Unified database-authoritative async path for every project slug
   coordinator.register('project_data', null, { critical: true, timeoutMs: 3000 });
   coordinator.start();
 
-  let fetchPromise = null;
-  let timedOutOrFailed = false;
-  let lateReconciled = false;
+  const applyProjectPayload = (data, { isLate = false } = {}) => {
+    if (!isOpActive()) return false;
 
-  try {
-    // Bounded fetch with 3,000ms timeout
-    fetchPromise = Promise.resolve(fetchContent());
-    let timerId = null;
-    const timeoutPromise = new Promise((_, reject) => {
-      timerId = setTimeout(() => reject(new Error('Request timed out.')), 3000);
-    });
-    const data = await Promise.race([fetchPromise, timeoutPromise]);
-    if (timerId) clearTimeout(timerId);
-    if (opId !== activeProjectOperationId) return coordinator;
+    const isValidObj = Boolean(data && typeof data === 'object' && !Array.isArray(data));
+    if (isValidObj && data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+      updateFooterSocials(data.settings, root);
+    }
 
-    if (data && Array.isArray(data.projects)) {
-      projects = data.projects;
-      const found = projects.find((x) => x.slug === slug);
-      if (found) {
-        renderProject(found, projects, { root, trackEvent, trackView: true });
+    const hasValidStatus =
+      isValidObj &&
+      (data.projectsStatus === undefined ||
+        data.projectsStatus === 'complete' ||
+        data.projectsStatus === 'partial');
 
-        // Hero media readiness: register BEFORE settling project_data to prevent premature terminal READY state
-        const heroImg = root.querySelector('#project-media img');
-        const heroVideo = root.querySelector('#project-media video');
-        if (heroImg) {
-          coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
-          waitForImageDecode(heroImg, 2500, { keepListening: true, signal: opSignal })
-            .then((result) => {
-              if (opId !== activeProjectOperationId || result.status === 'aborted') return;
-              if (result.status === 'decoded' || result.status === 'complete' || result.status === 'loaded' || (heroImg.naturalWidth > 0)) {
-                heroImg.classList.add('is-decoded');
-                if (heroImg.style) {
-                  heroImg.style.visibility = '';
-                  heroImg.style.opacity = '1';
-                }
-                coordinator.markReady('hero_media', result);
-              } else if (result.status === 'error' || result.status === 'decode_fallback') {
-                coordinator.markFailed('hero_media', result.error);
-                renderErrorState(root, {
-                  onRetry: retryAction,
-                  message: 'Unable to load project media. Please try again.'
-                });
-              }
-            })
-            .catch((err) => {
-              if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
-              coordinator.markFailed('hero_media', err);
-              renderErrorState(root, {
-                onRetry: retryAction,
-                message: 'Unable to load project media. Please try again.'
-              });
-            });
-        } else if (heroVideo) {
-          coordinator.register('hero_media', null, { critical: true, visual: true, allowFallback: false, timeoutMs: 2500 });
-          waitForVideoReady(heroVideo, 2500, { requireFirstFrame: true, signal: opSignal })
-            .then((result) => {
-              if (opId !== activeProjectOperationId || result.status === 'aborted') return;
-              if (result.status === 'poster_ready' || result.status === 'frame_ready' || result.status === 'frame_loaded' || result.status === 'metadata_ready') {
-                coordinator.markReady('hero_media', result);
-              } else {
-                coordinator.markFailed('hero_media', result.error);
-                renderErrorState(root, {
-                  onRetry: retryAction,
-                  message: 'Unable to load project video. Please try again.'
-                });
-              }
-            })
-            .catch((err) => {
-              if (opId !== activeProjectOperationId || (opSignal && opSignal.aborted)) return;
-              coordinator.markFailed('hero_media', err);
-              renderErrorState(root, {
-                onRetry: retryAction,
-                message: 'Unable to load project video. Please try again.'
-              });
-            });
-        }
-
-        coordinator.markReady('project_data', found);
-      } else {
-        // Confirmed absence: slug not in database
-        renderNotFound(root);
-        coordinator.markReady('project_data', null);
-      }
-    } else {
-      // Ambiguous payload: treat as recoverable error
+    if (!isValidObj || data.ok === false || !Array.isArray(data.projects) || !hasValidStatus) {
+      clearProjectContent(root);
       renderErrorState(root, {
         onRetry: retryAction,
         message: 'Could not load project information.'
       });
-      coordinator.markFallback('project_data', 'invalid_payload');
+      if (!isLate) {
+        coordinator.markFallback('project_data', 'invalid_payload');
+      }
+      return false;
     }
+
+    const freshProjects = data.projects;
+    const isPartial = data.projectsStatus === 'partial';
+    const found = freshProjects.find((x) => x && x.slug === slug && x.published !== false);
+
+    if (found) {
+      renderProject(found, freshProjects, { root, trackEvent, trackView: true });
+      attachHeroMediaReadiness(root, coordinator, opId, opSignal, retryAction);
+      if (!isLate) {
+        coordinator.markReady('project_data', found);
+      }
+      return true;
+    }
+
+    if (isPartial) {
+      // Missing slug in a partial catalog cannot prove absence — stay recoverable (Case 3)
+      clearProjectContent(root);
+      renderErrorState(root, {
+        onRetry: retryAction,
+        message: 'This project could not be verified right now. Please try again.'
+      });
+      if (!isLate) {
+        coordinator.markFallback('project_data', 'partial_missing');
+      }
+      return false;
+    }
+
+    // Complete authoritative catalog without matching published slug (incl. empty [] or unpublished)
+    clearProjectContent(root);
+    renderNotFound(root);
+    if (!isLate) {
+      coordinator.markReady('project_data', null);
+    }
+    return true;
+  };
+
+  let fetchPromise = null;
+  let timerId = null;
+  let timedOutOrFailed = false;
+  let lateReconciled = false;
+
+  try {
+    if (!isOpActive()) return coordinator;
+    // Bounded fetch with 3,000ms UI recovery threshold
+    fetchPromise = Promise.resolve(forceRetry ? fetchContent({ fresh: true }) : fetchContent());
+    const timeoutPromise = new Promise((_, reject) => {
+      timerId = setTimeout(() => reject(new Error('Request timed out.')), 3000);
+    });
+    const data = await Promise.race([fetchPromise, timeoutPromise]);
+    if (timerId) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    if (!isOpActive()) return coordinator;
+
+    applyProjectPayload(data, { isLate: false });
   } catch (err) {
-    if (opId !== activeProjectOperationId) return coordinator;
+    if (timerId) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    if (!isOpActive()) return coordinator;
     timedOutOrFailed = true;
-    // Network failure, 500, or timeout: DO NOT render 404! Render recoverable error state.
+    // Network failure, 503, malformed response, or timeout: DO NOT render not-found!
+    clearProjectContent(root);
     renderErrorState(root, {
       onRetry: retryAction,
-      message: err.message || 'We could not connect to the studio service. Please check your network.'
+      message: err?.message || 'We could not connect to the studio service. Please check your network.'
     });
-    coordinator.markFallback('project_data', err.message);
+    coordinator.markFallback('project_data', err?.message || 'fetch_failed');
 
-    // One-shot pilot reconciliation if an in-flight timed-out fetch later resolves with valid project data
+    // One-shot late reconciliation when an in-flight timed-out fetch eventually resolves
     if (fetchPromise && typeof fetchPromise.then === 'function') {
       fetchPromise
         .then((lateData) => {
-          if (opId !== activeProjectOperationId || !timedOutOrFailed || lateReconciled) return;
-          if (lateData && Array.isArray(lateData.projects)) {
-            const lateFound = lateData.projects.find((x) => x.slug === slug);
-            if (lateFound) {
-              lateReconciled = true;
-              projects = lateData.projects;
-              renderProject(lateFound, projects, {
-                root,
-                trackEvent,
-                trackView: false,
-                previousProject: null
-              });
-            }
-          }
+          if (!isOpActive() || !timedOutOrFailed || lateReconciled) return;
+          lateReconciled = true;
+          applyProjectPayload(lateData, { isLate: true });
         })
-        .catch(() => { /* already showing recoverable error state */ });
+        .catch(() => { /* already showing recoverable error state (Case 3) */ });
     }
   }
 
@@ -936,8 +1032,9 @@ export function unmountProject({ root = document } = {}) {
     delete scopeEl.dataset.projectInitialized;
   }
 
-  // Clear non-destructive error host if present
+  // Clear non-destructive error host and stale project content/media
   clearProjectErrorState(root);
+  clearProjectContent(root);
 
   // Reset project view tracking state for future visits
   resetProjectTrackingState();
@@ -947,13 +1044,12 @@ export function unmountProject({ root = document } = {}) {
 export { mountProject as mount, unmountProject as unmount };
 
 /**
- * Orchestrator initializing the project detail view (Phase 5C.3.3 Pilot):
+ * Orchestrator initializing the project detail view:
  * Preserved for backward compatibility with direct document loads.
  *
  * @param {object} [options]
  * @param {Document|HTMLElement} [options.root=document]
  * @param {Function} [options.fetchContent=loadPublicContent]
- * @param {Array<object>} [options.fallbackProjects=defaultProjects]
  * @param {boolean} [options.forceRetry=false]
  * @param {Function} [options.trackEvent=track]
  * @returns {Promise<object>} Active ReadinessCoordinator instance
@@ -961,9 +1057,8 @@ export { mountProject as mount, unmountProject as unmount };
 export async function initProjectPage({
   root = document,
   fetchContent = loadPublicContent,
-  fallbackProjects = defaultProjects,
   forceRetry = false,
   trackEvent = track
 } = {}) {
-  return mountProject({ root, fetchContent, fallbackProjects, forceRetry, trackEvent });
+  return mountProject({ root, fetchContent, forceRetry, trackEvent });
 }

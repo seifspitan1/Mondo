@@ -155,3 +155,54 @@ body:not(.admin-page) .work-page-grid .work-toolbar .work-home-btn {
     transform: none !important;
   }
 }
+
+/* -----------------------------------------------------------------------------
+   5. DATABASE-ONLY CATALOG STATES (P06-FIX-C)
+   Neutral loading placeholders reserve initial card row geometry without fake
+   titles, fake images, or permanent min-height on empty/error states.
+   ----------------------------------------------------------------------------- */
+.work-skeleton {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  overflow: hidden;
+}
+
+.work-skeleton__media {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  background: rgba(237, 248, 255, 0.03);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.work-skeleton__meta {
+  min-height: 70px;
+  background-color: var(--color-surface);
+}
+
+.work-partial-notice {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.work-partial-notice p {
+  margin: 0;
+}
+
+.work-unavailable-state {
+  grid-column: 1 / -1;
+}
+
+.work-retry-btn {
+  margin-top: 4px;
+}

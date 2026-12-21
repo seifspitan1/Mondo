@@ -87,6 +87,7 @@ export function resolveCleanMorphElements(root = typeof document !== 'undefined'
     videoEl,
     switchBridgeCanvas: queryById(root, 'lcm-switch-bridge'),
     soundBtn: queryById(root, 'lcm-sound-btn'),
+    scrollCueBtn: queryById(root, 'lcm-scroll-cue'),
     fallbackWrap: queryById(root, 'film-autoplay-fallback'),
     fallbackBtn: queryById(root, 'film-autoplay-btn'),
     resilienceWrap: queryById(root, 'lcm-resilience-wrap'),
@@ -122,6 +123,7 @@ export function createMorphAndVisibilityController({
     clipEl,
     frameEl: providedFrameEl,
     soundBtn,
+    scrollCueBtn = null,
     resilienceWrap,
     revEls,
     lineEls
@@ -129,6 +131,7 @@ export function createMorphAndVisibilityController({
 
   let G = null;
   let lastLocalRect = { x: 0, y: 0, w: 1440, h: 900 };
+  let staticHeroMode = reducedMotion;
   let coveringHeaderState = !reducedMotion;
   let lastVisibilityMetrics = {
     rect: null,
@@ -144,8 +147,26 @@ export function createMorphAndVisibilityController({
   let io = null;
   let destroyed = false;
 
+  function detectStaticHero() {
+    if (reducedMotion) return true;
+    const vw =
+      (stickyEl && typeof stickyEl.getBoundingClientRect === 'function' && stickyEl.getBoundingClientRect().width) ||
+      window.innerWidth ||
+      document.documentElement?.clientWidth ||
+      1440;
+    if (vw <= 1023) return true;
+    if (typeof window.matchMedia === 'function') {
+      try {
+        if (window.matchMedia('(max-width: 1180px) and (hover: none) and (pointer: coarse)').matches) {
+          return true;
+        }
+      } catch { /* ignore */ }
+    }
+    return false;
+  }
+
   function progress() {
-    if (reducedMotion) return 1;
+    if (reducedMotion || staticHeroMode) return 1;
     const range = sceneEl.offsetHeight - stickyEl.offsetHeight;
     if (range <= 1) return 1;
     const top = sceneEl.getBoundingClientRect().top;
@@ -156,6 +177,9 @@ export function createMorphAndVisibilityController({
     if (destroyed) return;
     const hdrH = headerEl ? headerEl.getBoundingClientRect().height || 87 : 87;
     document.documentElement.style.setProperty('--hdr', `${hdrH}px`);
+
+    staticHeroMode = detectStaticHero();
+    sceneEl.classList.toggle('is-static-hero', staticHeroMode);
 
     const disc = discWrap.offsetHeight || 76;
     heroStageEl.style.setProperty('--lcm-disc-h', `${disc}px`);
@@ -185,7 +209,7 @@ export function createMorphAndVisibilityController({
     const tx0 = (Sw - fw) / 2;
     const ty0 = (Sh - fh) / 2;
 
-    const stageH = Math.max(1, Sh - (reducedMotion ? 0 : hdrH));
+    const stageH = Math.max(1, Sh - (staticHeroMode ? 0 : hdrH));
     const markH = Math.min(stageH * 1.05, T.h * 2.25);
     const markW = (markH * 633) / 861;
     bgMarkEl.style.width = `${markW}px`;
@@ -259,8 +283,8 @@ export function createMorphAndVisibilityController({
     if (destroyed || !G) return;
     const { T, Sw, Sh, W, H } = G;
 
-    const effectiveP = reducedMotion ? 1 : p;
-    const e = reducedMotion ? 1 : easeInOutCubic(smoothstep(0.0, 0.62, effectiveP));
+    const effectiveP = staticHeroMode ? 1 : p;
+    const e = staticHeroMode ? 1 : easeInOutCubic(smoothstep(0.0, 0.62, effectiveP));
 
     const s = lerp(G.s0, G.s1, e);
     const tx = lerp(G.tx0, T.x, e);
@@ -276,7 +300,7 @@ export function createMorphAndVisibilityController({
     clipEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
 
     const dockedRadius = Sw <= 380 ? 14 : (Sw <= 639 ? 16 : 20);
-    const radiusBlend = reducedMotion ? 1 : smoothstep(0.25, 1.0, e);
+    const radiusBlend = staticHeroMode ? 1 : smoothstep(0.25, 1.0, e);
     const currentRadius = dockedRadius * radiusBlend;
 
     const safeScale = Math.max(0.0001, s);
@@ -296,7 +320,7 @@ export function createMorphAndVisibilityController({
 
     const activeFrameEl = providedFrameEl || (clipEl.parentElement && typeof clipEl.parentElement.querySelector === 'function' ? clipEl.parentElement.querySelector('#lcm-film-frame') : null);
     if (activeFrameEl) {
-      const frameOpacity = reducedMotion ? 1 : smoothstep(0.60, 1.0, e);
+      const frameOpacity = staticHeroMode ? 1 : smoothstep(0.60, 1.0, e);
       activeFrameEl.style.opacity = frameOpacity.toFixed(3);
       if (frameOpacity > 0.002) {
         activeFrameEl.style.width = `${C.w.toFixed(2)}px`;
@@ -306,24 +330,27 @@ export function createMorphAndVisibilityController({
       }
     }
 
-    const shouldCoverHeader = !reducedMotion && C.y < G.hdrH - 0.5;
-    if (coveringHeaderState !== shouldCoverHeader) {
+    const shouldCoverHeader = !staticHeroMode && C.y < G.hdrH - 0.5;
+    if (
+      coveringHeaderState !== shouldCoverHeader ||
+      (sceneEl.classList && typeof sceneEl.classList.contains === 'function' && sceneEl.classList.contains('is-covering-header') !== shouldCoverHeader)
+    ) {
       coveringHeaderState = shouldCoverHeader;
       sceneEl.classList.toggle('is-covering-header', shouldCoverHeader);
       clipEl.style.pointerEvents = shouldCoverHeader ? 'auto' : 'none';
     }
 
-    const stageTopOffset = reducedMotion ? 0 : G.hdrH;
+    const stageTopOffset = staticHeroMode ? 0 : G.hdrH;
     const tRelY = T.y - stageTopOffset;
-    const m = reducedMotion ? 1 : smoothstep(0.5, 0.88, effectiveP);
+    const m = staticHeroMode ? 1 : smoothstep(0.5, 0.88, effectiveP);
     const mx = T.x + T.w / 2 - G.markW / 2 + (G.mobile ? 0 : T.w * 0.18);
     const my = tRelY + T.h / 2 - G.markH / 2;
     bgMarkEl.style.opacity = (m * (G.mobile ? 0.05 : 0.075)).toFixed(3);
     bgMarkEl.style.transform = `translate3d(${mx.toFixed(1)}px, ${(my + (1 - m) * 40).toFixed(1)}px, 0) scale(${lerp(1.08, 1, m).toFixed(4)})`;
 
-    let anyCopyVisible = reducedMotion;
+    let anyCopyVisible = staticHeroMode;
     for (const { el, range } of revEls) {
-      const t = reducedMotion ? 1 : easeInOutCubic(smoothstep(range[0], range[1], effectiveP));
+      const t = staticHeroMode ? 1 : easeInOutCubic(smoothstep(range[0], range[1], effectiveP));
       el.style.opacity = t.toFixed(3);
       el.style.transform = `translate3d(0, ${((1 - t) * 22).toFixed(2)}px, 0)`;
       if (t >= 0.12) anyCopyVisible = true;
@@ -331,11 +358,11 @@ export function createMorphAndVisibilityController({
     heroCopyEl.classList.toggle('is-interactive', anyCopyVisible);
 
     for (const { el, range } of lineEls) {
-      const t = reducedMotion ? 1 : easeInOutCubic(smoothstep(range[0], range[1], effectiveP));
+      const t = staticHeroMode ? 1 : easeInOutCubic(smoothstep(range[0], range[1], effectiveP));
       el.style.transform = `translate3d(0, ${((1 - t) * 108).toFixed(2)}%, 0)`;
     }
 
-    const d = reducedMotion ? 1 : easeInOutCubic(smoothstep(0.64, 0.84, effectiveP));
+    const d = staticHeroMode ? 1 : easeInOutCubic(smoothstep(0.64, 0.84, effectiveP));
     discWrap.style.opacity = d.toFixed(3);
     discWrap.style.clipPath = `inset(0 ${((1 - d) * 100).toFixed(2)}% 0 0)`;
     discWrap.style.transform = 'none';
@@ -350,6 +377,16 @@ export function createMorphAndVisibilityController({
       soundBtn.classList.toggle('is-hidden', reducedMotion);
       soundBtn.tabIndex = reducedMotion ? -1 : 0;
       soundBtn.setAttribute('aria-hidden', reducedMotion ? 'true' : 'false');
+    }
+
+    if (scrollCueBtn) {
+      const cueAlpha = staticHeroMode ? 0 : (1 - smoothstep(0.015, 0.16, effectiveP));
+      const cueHidden = staticHeroMode || cueAlpha <= 0.01;
+      scrollCueBtn.style.opacity = cueAlpha.toFixed(3);
+      scrollCueBtn.style.transform = `translate3d(-50%, ${((1 - cueAlpha) * 10).toFixed(2)}px, 0)`;
+      scrollCueBtn.classList.toggle('is-hidden', cueHidden);
+      scrollCueBtn.tabIndex = cueHidden ? -1 : 0;
+      scrollCueBtn.setAttribute('aria-hidden', cueHidden ? 'true' : 'false');
     }
 
     if (resilienceWrap) {
@@ -383,7 +420,7 @@ export function createMorphAndVisibilityController({
    * Synchronizes instant jump with Lenis inertia when active on desktop,
    * falling back safely to native instant scroll otherwise.
    */
-  function scrollToProgress(targetProgress) {
+  function scrollToProgress(targetProgress, { smooth = false } = {}) {
     if (destroyed) return;
     const range = Math.max(0, sceneEl.offsetHeight - stickyEl.offsetHeight);
     const topDoc = sceneEl.getBoundingClientRect().top + window.scrollY;
@@ -394,15 +431,17 @@ export function createMorphAndVisibilityController({
     }
     if (window.__MONDO_LENIS__ && typeof window.__MONDO_LENIS__.scrollTo === 'function') {
       try {
-        window.__MONDO_LENIS__.scrollTo(y, { immediate: true });
+        window.__MONDO_LENIS__.scrollTo(y, smooth ? { duration: 1.05 } : { immediate: true });
       } catch {
-        window.scrollTo({ top: y, behavior: 'instant' });
+        window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'instant' });
       }
     } else {
-      window.scrollTo({ top: y, behavior: 'instant' });
+      window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'instant' });
     }
-    lastSeenP = -1;
-    updateMorphGeometry(progress());
+    if (!smooth) {
+      lastSeenP = -1;
+      updateMorphGeometry(progress());
+    }
   }
 
   function refresh() {
@@ -412,14 +451,20 @@ export function createMorphAndVisibilityController({
     updateMorphGeometry(progress());
   }
 
+  function onScrollCueClick() {
+    if (!staticHeroMode) {
+      scrollToProgress(0.92, { smooth: true });
+    }
+  }
+
   function onHeroFocusIn() {
-    if (!reducedMotion && progress() < 0.75) {
+    if (!staticHeroMode && progress() < 0.75) {
       scrollToProgress(0.85);
     }
   }
 
   function onHeaderFocusIn() {
-    if (!reducedMotion && coveringHeaderState && progress() < 0.75) {
+    if (!staticHeroMode && coveringHeaderState && progress() < 0.75) {
       scrollToProgress(0.75);
     }
   }
@@ -435,6 +480,7 @@ export function createMorphAndVisibilityController({
   window.addEventListener('resize', onResize, { passive: true });
   heroCopyEl.addEventListener('focusin', onHeroFocusIn);
   headerEl?.addEventListener('focusin', onHeaderFocusIn);
+  scrollCueBtn?.addEventListener('click', onScrollCueClick);
 
   if (typeof IntersectionObserver === 'function') {
     io = new IntersectionObserver(
@@ -481,6 +527,7 @@ export function createMorphAndVisibilityController({
       window.removeEventListener('resize', onResize);
       heroCopyEl.removeEventListener('focusin', onHeroFocusIn);
       headerEl?.removeEventListener('focusin', onHeaderFocusIn);
+      scrollCueBtn?.removeEventListener('click', onScrollCueClick);
     }
   };
 }

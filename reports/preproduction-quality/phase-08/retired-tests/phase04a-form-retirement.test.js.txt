@@ -1,0 +1,141 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import app from '../server.js';
+import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { renderPackagesHtml } from '../public/js/features/packages/package-toggle.js';
+import { renderProject } from '../public/js/features/project/project-page.js';
+import { renderWorkEmptyState } from '../public/js/features/work/filter.js';
+
+const ROOT_DIR = process.cwd();
+
+describe('MONDO Phase 04A/04B — Form Removal & Inert CTA Regression Suite', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('removes all /start href targets from static public HTML documents while preserving visual CTAs', () => {
+    const htmlFiles = [
+      'public/index.html',
+      'public/work/index.html',
+      'public/work/project.html',
+      'public/privacy/index.html'
+    ];
+
+    for (const relPath of htmlFiles) {
+      const content = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+      assert.doesNotMatch(
+        content,
+        /href=["'][^"']*\/start\b/,
+        `${relPath} must not contain any href targeting /start`
+      );
+    }
+
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert.match(indexHtml, /<article class="service-row">/);
+    assert.doesNotMatch(indexHtml, /<a class="service-row"/);
+    assert.match(indexHtml, /Game Thumbnails/);
+    assert.match(indexHtml, /Game Trailers/);
+    assert.match(indexHtml, /Creative Testing/);
+    assert.match(indexHtml, /Let’s talk LAB/);
+    assert.match(indexHtml, /Let’s talk LAUNCH/);
+    assert.match(indexHtml, /Let’s talk creative/);
+    assert.doesNotMatch(indexHtml, /package-note|Every scope is agreed before we create|Need something different\? Let’s talk\./);
+    assert.match(indexHtml, /Let’s talk about it/);
+    assert.match(indexHtml, /Let’s make it stand out/);
+    assert.match(indexHtml, /href="\/privacy">Privacy<\/a>/);
+
+    const privacyHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/privacy/index.html'), 'utf8');
+    assert.doesNotMatch(privacyHtml, /our project form/i);
+    assert.match(privacyHtml, /href="\/privacy">Privacy<\/a>/);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/start/index.html')), false);
+  });
+
+  it('keeps service-row full-width styling and central Discord button styling intact in CSS', () => {
+    const packagesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/packages.css'), 'utf8');
+    const homeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/home.css'), 'utf8');
+    assert.match(packagesCss, /\.contact-discord-btn\s*\{[\s\S]*background-color:\s*#050608;/);
+    assert.match(homeCss, /\.service-row\s*\{[\s\S]*width:\s*100%;[\s\S]*text-align:\s*left;/);
+  });
+
+  it('dynamically rendered Packages, Project Detail, and Work empty states never emit /start links', () => {
+    const oneOffHtml = renderPackagesHtml(defaultSettings.packages, false);
+    const monthlyHtml = renderPackagesHtml(defaultSettings.packages, true);
+    for (const html of [oneOffHtml, monthlyHtml]) {
+      assert.doesNotMatch(html, /href="\/start|data-cta-inert/);
+      assert.match(html, /href="#contact-mondo"/);
+    }
+
+    const intro = { innerHTML: '' };
+    const media = { innerHTML: '', firstElementChild: null, querySelector: () => null };
+    const story = { innerHTML: '' };
+    const explore = { innerHTML: '' };
+    const mockRoot = {
+      title: '',
+      getElementById: (id) => ({
+        'project-intro-wrap': intro,
+        'project-media': media,
+        'project-story': story,
+        'explore-grid': explore
+      }[id] || null),
+      querySelector: () => null
+    };
+    renderProject(defaultProjects[0], defaultProjects, { root: mockRoot, trackEvent: () => {} });
+    assert.doesNotMatch(intro.innerHTML, /href="\/start|data-cta-inert/);
+    assert.match(intro.innerHTML, /<a class="button button-outline" href="\/#contact-mondo">/);
+    assert.match(intro.innerHTML, /Create something like this/);
+
+    const workEmpty = renderWorkEmptyState('Trailers');
+    assert.doesNotMatch(workEmpty, /href="\/start|data-cta-inert/);
+    assert.match(workEmpty, /<a class="text-link" href="\/#contact-mondo">/);
+    assert.match(workEmpty, /Let’s talk about your trailer/);
+  });
+
+  it('obsolete enquiry modules and GET /start route are permanently removed (HTTP 404)', async () => {
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/js/start.js')), false);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/js/features/enquiry')), false);
+
+    const urls = [
+      '/start',
+      '/start/',
+      '/start/index.html',
+      '/start?service=Game%20Thumbnails&package=MONDO%20LAB'
+    ];
+
+    for (const u of urls) {
+      const res = await fetch(`${baseUrl}${u}`);
+      assert.equal(res.status, 404, `Expected HTTP 404 for GET ${u}`);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const body = await res.text();
+      assert.doesNotMatch(body, /<!doctype html>|<form\b|id="enquiry-form"|MONDO — Creative Studio/i);
+    }
+  });
+
+  it('/api/v1/enquiries is permanently unreachable across all HTTP methods (HTTP 404)', async () => {
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'api/v1/enquiries.js')), false);
+
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
+        method,
+        headers: method === 'GET' ? {} : { origin: baseUrl, 'Content-Type': 'application/json' },
+        body: method === 'GET' ? undefined : JSON.stringify({ id: 'a1b2c3d4-1111-4222-8333-444455556666', status: 'New' })
+      });
+      assert.equal(res.status, 404, `Removed endpoint must return 404 for ${method}`);
+    }
+  });
+});

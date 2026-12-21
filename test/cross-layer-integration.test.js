@@ -1,17 +1,18 @@
+import http from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import app from '../server.js';
-import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
-import { signAdminToken, COOKIE_NAME } from '../src/services/auth.service.js';
-import { getProjects, getProjectBySlug } from '../src/services/project.service.js';
-import { getSettings } from '../src/services/settings.service.js';
-import { submitEnquiry, getEnquiries, updateEnquiryStatus, deleteEnquiry } from '../src/services/enquiry.service.js';
-import { enquiryStatuses } from '../src/schemas/enquiry.schema.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
+import { _resetSupabaseClientForTesting } from '../src/config/supabase.js';
+import { getProjectBySlug } from '../src/services/project.service.js';
+import { settingsSchema } from '../src/schemas/settings.schema.js';
 import { matchesSignature, allowedMediaTypes } from '../src/utils/signatures.js';
 import { renderProjectCard } from '../public/js/features/work/card.js';
 import { renderPackageCard, renderPackagesHtml } from '../public/js/features/packages/package-toggle.js';
-import { filterEnquiries, INBOX_STATUSES } from '../public/js/features/admin/inbox/inbox-tab.js';
+import { generateDashboardShellHtml } from '../public/js/features/admin/dashboard.js';
+import { createAdminStore } from '../public/js/features/admin/state.js';
 import { uploadProjectMedia } from '../public/js/features/admin/projects/project-upload.js';
 
 let server;
@@ -60,32 +61,82 @@ test('Scenario A — Project Publishing: Full cross-layer lifecycle from Admin t
     featured: false
   };
 
-  // 1. Verify default fallback projects load publicly
-  const resPublic = await fetch(`${baseUrl}/api/v1/load`);
-  assert.equal(resPublic.status, 200);
-  const publicData = await resPublic.json();
-  assert.equal(publicData.ok, true);
-  assert.ok(publicData.projects.length >= 5);
+  // 1. Unconfigured DB fails closed with 503 no-store (DB-only cutover, zero seeded fallback)
+  const origUrl = process.env.SUPABASE_URL;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  _resetSupabaseClientForTesting();
 
-  // 2. Verify Work collection HTML rendering with public card component
-  const renderedCard = renderProjectCard(testProject, 0);
-  assert.match(renderedCard, /Stellar Odyssey/);
-  assert.match(renderedCard, /href="\/work\/stellar-odyssey"/);
-  assert.match(renderedCard, /cosmic-egg\.webp/);
-  assert.match(renderedCard, /video-label/);
+  const dbRows = [...defaultProjects, hiddenProject].map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    data: p,
+    updated_at: '2026-12-20T00:00:00.000Z'
+  }));
+  const mockDb = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url, 'http://127.0.0.1');
+    if (reqUrl.pathname.startsWith('/rest/v1/mondo_projects')) {
+      const total = dbRows.length;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Range': `0-${total - 1}/${total}`
+      });
+      res.end(JSON.stringify(dbRows));
+      return;
+    }
+    if (reqUrl.pathname.startsWith('/rest/v1/mondo_settings')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify([]));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: 'Not found' }));
+  });
 
-  // 3. Verify that hidden projects are excluded from public lists
-  const renderedHiddenCard = renderProjectCard(hiddenProject, 1);
-  assert.match(renderedHiddenCard, /Secret Unannounced Game/);
-  assert.equal(publicData.projects.some(p => p.slug === hiddenProject.slug), false);
+  try {
+    const unconfRes = await fetch(`${baseUrl}/api/v1/load`);
+    assert.equal(unconfRes.status, 503);
+    assert.equal(unconfRes.headers.get('cache-control'), 'no-store');
 
-  // 4. Verify slug resolution via project service
-  const foundDefault = await getProjectBySlug('rainbow-orchard');
-  assert.ok(foundDefault);
-  assert.equal(foundDefault.title, 'Rainbow Orchard');
+    await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+    process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-service-role-key-cross-layer';
+    _resetSupabaseClientForTesting();
 
-  const missingSlug = await getProjectBySlug('non-existent-game-slug');
-  assert.equal(missingSlug, null);
+    const resPublic = await fetch(`${baseUrl}/api/v1/load`);
+    assert.equal(resPublic.status, 200);
+    const publicData = await resPublic.json();
+    assert.equal(publicData.ok, true);
+    assert.equal(publicData.projects.length, 5);
+
+    // 2. Verify Work collection HTML rendering with public card component
+    const renderedCard = renderProjectCard(testProject, 0);
+    assert.match(renderedCard, /Stellar Odyssey/);
+    assert.match(renderedCard, /href="\/work\/stellar-odyssey"/);
+    assert.match(renderedCard, /cosmic-egg\.webp/);
+    assert.match(renderedCard, /video-label/);
+
+    // 3. Verify that hidden projects are excluded from public lists
+    const renderedHiddenCard = renderProjectCard(hiddenProject, 1);
+    assert.match(renderedHiddenCard, /Secret Unannounced Game/);
+    assert.equal(publicData.projects.some(p => p.slug === hiddenProject.slug), false);
+
+    // 4. Verify slug resolution via project service
+    const foundDefault = await getProjectBySlug('rainbow-orchard');
+    assert.ok(foundDefault);
+    assert.equal(foundDefault.title, 'Rainbow Orchard');
+
+    const missingSlug = await getProjectBySlug('non-existent-game-slug');
+    assert.equal(missingSlug, null);
+  } finally {
+    if (mockDb.listening) await new Promise((resolve) => mockDb.close(resolve));
+    if (origUrl !== undefined) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -128,85 +179,33 @@ test('Scenario B — Package Updates: Hydration, toggle switching, and CTA routi
   assert.match(monthlyHtml, /KEEP THE MOMENTUM/);
   assert.ok(!monthlyHtml.includes('MONDO ULTRA LAB'));
 
-  // 3. Verify Package CTA URL generation
+  // 3. Verify Package CTA preserves label and routes to #contact-mondo
   const cardHtml = renderPackageCard(testPackages[0], 0, false);
-  assert.match(cardHtml, /href="\/start\?service=Custom%20Project&package=MONDO%20ULTRA%20LAB"/);
+  assert.match(cardHtml, /<a class="button button-outline" href="#contact-mondo">/);
+  assert.match(cardHtml, /Let’s talk ULTRA LAB/);
+  assert.doesNotMatch(cardHtml, /href="\/start|data-cta-inert/);
 });
 
 // ---------------------------------------------------------------------------
-// Scenario C: Enquiry Lifecycle Cross-Layer Journey
+// Scenario C: Admin Dashboard & Settings Schema Cross-Layer Alignment
 // ---------------------------------------------------------------------------
-test('Scenario C — Enquiry Lifecycle: Validation, admin inbox filtration, and state updates', async () => {
-  const enquiries = [
-    {
-      id: 'enq-001',
-      name: 'Sarah Connor',
-      email: 'sarah@cyberdyne.test',
-      discord: 'sarah#1984',
-      gameUrl: 'https://steam.test/cyberdyne',
-      service: 'Game Trailers',
-      packageName: 'MONDO LAUNCH',
-      goal: 'Need a teaser trailer for our upcoming dystopian RPG release.',
-      budget: '$2,500 - $5,000',
-      status: 'New',
-      createdAt: '2026-10-27T10:00:00Z'
-    },
-    {
-      id: 'enq-002',
-      name: 'Marcus Wright',
-      email: 'marcus@resistance.test',
-      discord: 'marcus#2018',
-      gameUrl: '',
-      service: 'Game Thumbnails',
-      packageName: 'MONDO LAB',
-      goal: 'Looking for 3 punchy thumbnails for Steam capsule testing.',
-      budget: '$500 - $1,000',
-      status: 'Contacted',
-      createdAt: '2026-10-27T11:00:00Z'
-    },
-    {
-      id: 'enq-003',
-      name: 'John Connor',
-      email: 'john@future.test',
-      discord: '',
-      gameUrl: 'https://itch.io/john-game',
-      service: 'Creative Testing',
-      packageName: '',
-      goal: 'Need A/B thumbnail variations to optimize our CTR.',
-      budget: '$1,000 - $2,500',
-      status: 'Quoted',
-      createdAt: '2026-10-27T12:00:00Z'
-    }
-  ];
+test('Scenario C — Admin Dashboard Shell & Settings Parity: Only Projects, Packages, Studio and valid schema', async () => {
+  const parsed = settingsSchema.safeParse(defaultSettings);
+  assert.equal(parsed.success, true);
 
-  // 1. Filter by status
-  const newEnquiries = filterEnquiries(enquiries, 'New', '');
-  assert.equal(newEnquiries.length, 1);
-  assert.equal(newEnquiries[0].id, 'enq-001');
+  const store = createAdminStore({
+    tab: 'Inbox',
+    projects: defaultProjects,
+    settings: parsed.data
+  });
+  // Retired tab name safely normalizes to Projects
+  assert.equal(store.getState().tab, 'Projects');
 
-  const contactedEnquiries = filterEnquiries(enquiries, 'Contacted', '');
-  assert.equal(contactedEnquiries.length, 1);
-  assert.equal(contactedEnquiries[0].id, 'enq-002');
-
-  // 2. Search query across name, email, service, goal
-  const searchByName = filterEnquiries(enquiries, 'All', 'Sarah');
-  assert.equal(searchByName.length, 1);
-
-  const searchByEmail = filterEnquiries(enquiries, 'All', 'resistance.test');
-  assert.equal(searchByEmail.length, 1);
-
-  const searchByGoal = filterEnquiries(enquiries, 'All', 'Steam capsule');
-  assert.equal(searchByGoal.length, 1);
-
-  const searchEmpty = filterEnquiries(enquiries, 'All', 'completely-nonexistent-keyword');
-  assert.equal(searchEmpty.length, 0);
-
-  // 3. Status enum validation - parity between frontend and backend
-  assert.deepEqual(INBOX_STATUSES, ['New', 'Contacted', 'Quoted', 'Won', 'Closed']);
-  assert.deepEqual(INBOX_STATUSES, enquiryStatuses);
-  for (const s of enquiryStatuses) {
-    assert.ok(INBOX_STATUSES.includes(s));
-  }
+  const html = generateDashboardShellHtml(store.getState());
+  assert.match(html, /data-tab="Projects"/);
+  assert.match(html, /data-tab="Packages"/);
+  assert.match(html, /data-tab="Studio"/);
+  assert.doesNotMatch(html, /data-tab="Inbox"|admin-metrics|New enquiries|Briefs received/);
 });
 
 // ---------------------------------------------------------------------------
@@ -271,8 +270,8 @@ test('Scenario E — Concurrency & Failure Recovery: Upload guards and unconfigu
   assert.equal(state.updatedFields, null);
   assert.equal(state.uploading, false);
 
-  // 2. Unconfigured DB failure recovery
-  const resUnconf = await fetch(`${baseUrl}/api/v1/enquiries`, {
+  // 2. Removed public submission endpoint returns 404 cleanly
+  const resRemoved = await fetch(`${baseUrl}/api/v1/enquiries`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -283,14 +282,13 @@ test('Scenario E — Concurrency & Failure Recovery: Upload guards and unconfigu
       name: 'Safe User',
       email: 'safe@test.com',
       service: 'Game Thumbnails',
-      goal: 'Testing safe degradation when database is unavailable.',
+      goal: 'Testing safe 404 after endpoint removal.',
       consent: true
     })
   });
-  // Must return 503 Service Unavailable, not 500 crash or unhandled rejection
-  assert.equal(resUnconf.status, 503);
-  const json = await resUnconf.json();
-  assert.match(json.error, /database service is not configured/i);
+  assert.equal(resRemoved.status, 404);
+  const json = await resRemoved.json();
+  assert.match(json.error, /not found/i);
 });
 
 test('teardown cross-layer integration test server', async () => {

@@ -137,6 +137,16 @@ test('Phase 5B.3A / P06-UAT-R2: Homepage removes Intro gate while retaining Intr
   assert.equal(indexHtml.includes('/assets/intro/mondo-rim.png'), false);
   assert.equal(indexHtml.includes('/assets/intro/mondo-depth.png'), false);
 
+  // Clean Morph Film Frame-0 poster preload & brand preload preserved (migrated from retired intro-preload-optimization)
+  assert.ok(
+    indexHtml.includes('<link rel="preload" as="image" href="/assets/mondo-mark.webp" type="image/webp" />'),
+    'Homepage must preload /assets/mondo-mark.webp'
+  );
+  assert.ok(
+    indexHtml.includes('<link rel="preload" as="image" href="/assets/film/a-r5/poster-frame0-1080p.v5.webp" type="image/webp" fetchpriority="high" />'),
+    'Homepage must preload Film Frame-0 poster with fetchpriority="high"'
+  );
+
   const assets = [
     'mondo-white.png',
     'mondo-black.png',

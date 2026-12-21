@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { defaultSettings } from '../lib/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 import {
   projectSchema,
   settingsSchema,
-  enquirySchema,
   eventSchema,
   matchesSignature,
   allowedMediaTypes,
@@ -22,24 +22,6 @@ import {
 import { getProjects, getSettings } from '../lib/content.js';
 import loadHandler from '../api/v1/load.js';
 import eventsHandler from '../api/v1/events.js';
-
-function mockBrief(overrides = {}) {
-  return {
-    id: crypto.randomUUID(),
-    name: 'MONDO QA Studio',
-    email: 'qa@example.test',
-    discord: '',
-    gameUrl: 'https://www.roblox.com/games/123',
-    service: 'Game Thumbnails',
-    packageName: '',
-    goal: 'A launch thumbnail for a playful new game.',
-    budget: '',
-    deadline: '',
-    consent: true,
-    website: '',
-    ...overrides
-  };
-}
 
 // 1. Creative records and package quantities
 test('default creative records and editable package data validate', async () => {
@@ -65,33 +47,6 @@ test('default creative records and editable package data validate', async () => 
 
   // Check no published trailers lack video
   assert.equal(defaultProjects.some((p) => p.category === 'Trailers' && p.published && !p.video), false);
-});
-
-// 2. Enquiry validation, consent, honeypot, Unicode support
-test('required consent, readable briefs, and safe links are enforced', () => {
-  const invalidCases = [
-    { consent: false },
-    { email: 'broken' },
-    { goal: 'short' },
-    { website: 'bot.example' },
-    { gameUrl: 'javascript:alert(1)' },
-    { gameUrl: 'https://' },
-    { gameUrl: 'https://user:pass@example.test' }
-  ];
-
-  for (const change of invalidCases) {
-    const res = enquirySchema.safeParse(mockBrief(change));
-    assert.equal(res.success, false, `Expected failure for ${JSON.stringify(change)}`);
-  }
-
-  // Unicode and Arabic brief validation
-  const arabicBrief = mockBrief({
-    gameUrl: '',
-    name: 'سيف',
-    goal: 'محتاج ثمنيل للعبة روبلوكس الجديدة'
-  });
-  const res = enquirySchema.safeParse(arabicBrief);
-  assert.equal(res.success, true, 'Arabic text should validate cleanly');
 });
 
 // 3. Same-origin check
@@ -175,29 +130,70 @@ test('login throttling blocks IP after 5 failed attempts', () => {
 });
 
 // 6. Public vs admin data separation
-test('public content endpoint never exposes hidden projects or enquiries', async () => {
-  let status = 0;
-  let jsonResult = null;
-  const mockReq = { method: 'GET', headers: {} };
-  const mockRes = {
-    setHeader: () => {},
-    status: (s) => {
-      status = s;
-      return {
-        json: (data) => {
-          jsonResult = data;
-        }
-      };
-    }
+test('public content endpoint fails closed when unconfigured and never exposes hidden projects or enquiries when configured', async () => {
+  const callLoad = async () => {
+    let status = 0;
+    let jsonResult = null;
+    const mockReq = { method: 'GET', headers: {} };
+    const mockRes = {
+      setHeader: () => {},
+      status: (s) => {
+        status = s;
+        return {
+          json: (data) => {
+            jsonResult = data;
+          }
+        };
+      }
+    };
+    await loadHandler(mockReq, mockRes);
+    return { status, jsonResult };
   };
 
-  await loadHandler(mockReq, mockRes);
-  assert.equal(status, 200);
-  assert.equal(jsonResult.ok, true);
-  assert.equal(Array.isArray(jsonResult.projects), true);
-  assert.equal(jsonResult.projects.every((p) => p.published), true);
-  assert.equal(jsonResult.enquiries, undefined);
-  assert.equal(jsonResult.credentials, undefined);
+  // Unconfigured DB-only contract: 503 PROJECTS_UNAVAILABLE
+  const unconf = await callLoad();
+  assert.equal(unconf.status, 503);
+  assert.equal(unconf.jsonResult.ok, false);
+  assert.equal(unconf.jsonResult.code, 'PROJECTS_UNAVAILABLE');
+  assert.equal(unconf.jsonResult.projects, undefined);
+
+  // Configured loopback Supabase mock: 200 published-only, no enquiries/credentials
+  const http = await import('node:http');
+  const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const rows = [
+    { id: defaultProjects[0].id, slug: defaultProjects[0].slug, data: JSON.stringify(defaultProjects[0]), updated_at: '2026-12-20T00:00:00.000Z' },
+    { id: 'hidden-x', slug: 'hidden-x', data: JSON.stringify({ ...defaultProjects[1], id: 'hidden-x', slug: 'hidden-x', published: false }), updated_at: '2026-12-20T00:00:00.000Z' }
+  ];
+  const mockDb = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/rest/v1/mondo_projects') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Range': `0-${rows.length - 1}/${rows.length}` });
+      return res.end(JSON.stringify(rows));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end('[]');
+  });
+  await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+  try {
+    process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-local-service-role-key-0123456789';
+    _resetSupabaseClientForTesting();
+    const okRes = await callLoad();
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.jsonResult.ok, true);
+    assert.equal(Array.isArray(okRes.jsonResult.projects), true);
+    assert.equal(okRes.jsonResult.projects.length, 1);
+    assert.equal(okRes.jsonResult.projects.every((p) => p.published), true);
+    assert.equal(okRes.jsonResult.enquiries, undefined);
+    assert.equal(okRes.jsonResult.credentials, undefined);
+  } finally {
+    await new Promise((resolve) => mockDb.close(resolve));
+    process.env.SUPABASE_URL = prevUrl;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+    _resetSupabaseClientForTesting();
+  }
 });
 
 // 7. File signature validation
@@ -228,11 +224,11 @@ test('file signature validation accurately matches PNG, JPEG, WebP, MP4, WebM', 
 });
 
 // 8. Event tracking validation
-test('analytics events validate types and reject manufactured enquiry_submitted', async () => {
+test('analytics events validate active types and reject retired form_start and enquiry_submitted', async () => {
   assert.equal(eventSchema.safeParse({ type: 'project_open', slug: 'cat-battle' }).success, true);
   assert.equal(eventSchema.safeParse({ type: 'trailer_play', slug: '' }).success, true);
-  assert.equal(eventSchema.safeParse({ type: 'form_start', slug: '' }).success, true);
 
-  // Cannot manufacture enquiry_submitted
+  // Retired legacy form events must be rejected
+  assert.equal(eventSchema.safeParse({ type: 'form_start', slug: '' }).success, false);
   assert.equal(eventSchema.safeParse({ type: 'enquiry_submitted', slug: '' }).success, false);
 });

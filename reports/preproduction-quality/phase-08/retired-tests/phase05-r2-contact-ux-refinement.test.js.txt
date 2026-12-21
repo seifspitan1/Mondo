@@ -1,0 +1,251 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import app from '../server.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { renderPackagesHtml } from '../public/js/features/packages/package-toggle.js';
+import { updateCentralDiscordCta } from '../public/js/features/home/home-page.js';
+import {
+  scrollToAnchor,
+  getAnchorScrollY,
+  triggerContactHighlight,
+  clearContactHighlight
+} from '../public/js/features/navigation/navigation.js';
+
+const ROOT_DIR = process.cwd();
+
+describe('MONDO Phase 05-R2 — Contact Ozai, Centered CTA Arrival & Homepage Interaction Cleanup', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('1. Removes package footer note completely from HTML, CSS, and bundle (One-off & Monthly)', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert.equal(indexHtml.includes('package-note'), false);
+    assert.equal(indexHtml.includes('Every scope is agreed before we create'), false);
+    assert.equal(indexHtml.includes('Need something different?'), false);
+
+    const packagesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/packages.css'), 'utf8');
+    assert.equal(packagesCss.includes('.package-note'), false);
+
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+    assert.equal(styleBundle.includes('package-note'), false);
+
+    for (const monthly of [false, true]) {
+      const pkgHtml = renderPackagesHtml(defaultSettings.packages, monthly);
+      assert.equal(pkgHtml.includes('package-note'), false);
+      assert.equal(pkgHtml.includes('Every scope is agreed'), false);
+      assert.equal((pkgHtml.match(/href="#contact-mondo"/g) || []).length, 3);
+    }
+  });
+
+  it('2. Renames central contact button to Contact Ozai while preserving #contact-mondo and pending/outbound behavior', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert.match(indexHtml, /<span class="contact-discord-btn__primary">Contact Ozai<\/span>/);
+    assert.equal(indexHtml.includes('Contact MONDO'), false);
+    assert.match(indexHtml, /id="contact-mondo"/);
+    assert.match(indexHtml, /via Discord/);
+    assert.match(indexHtml, /class="contact-discord-btn__icon"/);
+
+    const homePageSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/home/home-page.js'), 'utf8');
+    assert.match(homePageSrc, /Contact Ozai/);
+    assert.equal(homePageSrc.includes('Contact MONDO'), false);
+
+    const homeBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/js/home.bundle.js'), 'utf8');
+    assert.match(homeBundle, /Contact Ozai/);
+    assert.equal(homeBundle.includes('Contact MONDO'), false);
+
+    // Fallback DISCORD_CTA_INNER uses Contact Ozai when no existing button is present
+    const container = { innerHTML: '', querySelector: () => null };
+    const mockRoot = { getElementById: (id) => (id === 'contact-mondo' ? container : null), querySelector: () => null };
+    updateCentralDiscordCta({ discordUrl: '' }, mockRoot);
+    assert.match(container.innerHTML, /Contact Ozai/);
+    assert.match(container.innerHTML, /via Discord/);
+    assert.match(container.innerHTML, /data-contact-destination="pending"/);
+  });
+
+  it('3. Defines temporary .is-contact-highlighted & :hover electric-blue CSS state (persistent :target superseded in R3)', () => {
+    const packagesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/packages.css'), 'utf8');
+    assert.match(packagesCss, /#contact-mondo\.is-contact-highlighted\s+\.contact-discord-btn/);
+    assert.equal(packagesCss.includes(':target'), false);
+    assert.equal(packagesCss.includes('is-contact-targeted'), false);
+    assert.match(packagesCss, /\.contact-discord-btn:hover\s*\{[\s\S]*background-color:\s*#3F5FFF;[\s\S]*border-color:\s*#3F5FFF;/);
+
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+    assert.match(styleBundle, /#contact-mondo\.is-contact-highlighted \.contact-discord-btn/);
+    assert.equal(styleBundle.includes('is-contact-targeted'), false);
+
+    const classes = new Set();
+    const classList = {
+      add(cls) { classes.add(cls); },
+      remove(cls) { classes.delete(cls); }
+    };
+    const mockRoot = { getElementById: (id) => (id === 'contact-mondo' ? { id: 'contact-mondo', classList } : null) };
+
+    assert.equal(triggerContactHighlight(mockRoot.getElementById('contact-mondo')), true);
+    assert.equal(classes.has('is-contact-highlighted'), true);
+
+    clearContactHighlight(mockRoot);
+    assert.equal(classes.has('is-contact-highlighted'), false);
+  });
+
+  it('3b. Centers #contact-mondo vertically in visible viewport, handles boundaries, stops inertia, honors reduced motion, and focuses button', () => {
+    let scrolledTo = null;
+    let stoppedInertia = false;
+    let focusedOpts = null;
+    const classes = new Set();
+
+    const btnMock = {
+      offsetHeight: 112,
+      getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      focus(opts) { focusedOpts = opts; }
+    };
+    const sectionMock = {
+      id: 'contact-mondo',
+      classList: {
+        add(cls) { classes.add(cls); },
+        remove(cls) { classes.delete(cls); }
+      },
+      getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      querySelector: (sel) => (sel === '.contact-discord-btn' ? btnMock : null)
+    };
+
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevHist = globalThis.history;
+
+    let pushedUrl = null;
+    globalThis.history = { pushState: (_s, _t, u) => { pushedUrl = u; globalThis.window.location.hash = u; } };
+    globalThis.document = {
+      documentElement: { scrollTop: 0, clientHeight: 900, scrollHeight: 6000 },
+      body: { scrollHeight: 6000 },
+      getElementById: (id) => (id === 'contact-mondo' ? sectionMock : null),
+      querySelector: (sel) => (sel === '.site-header' ? { offsetHeight: 87 } : null)
+    };
+    globalThis.window = {
+      pageYOffset: 0,
+      innerWidth: 1440,
+      innerHeight: 900,
+      location: { hash: '' },
+      matchMedia: () => ({ matches: false }),
+      __MONDO_STOP_INERTIA__: () => { stoppedInertia = true; },
+      scrollTo: (opts) => { scrolledTo = opts; }
+    };
+
+    try {
+      // Desktop 1440x900: 2910 + 112/2 - 900/2 = 2516
+      const ok = scrollToAnchor('#contact-mondo', { smooth: true, updateHistory: true });
+      assert.equal(ok, true);
+      assert.equal(pushedUrl, '#contact-mondo');
+      assert.equal(stoppedInertia, true);
+      assert.equal(scrolledTo.top, 2516);
+      assert.equal(scrolledTo.behavior, 'smooth');
+      assert.deepEqual(focusedOpts, { preventScroll: true });
+      assert.equal(classes.has('is-contact-highlighted'), true);
+
+      // Mobile 390x844: 2910 + 56 - 422 = 2544
+      globalThis.window.innerWidth = 390;
+      globalThis.window.innerHeight = 844;
+      assert.equal(getAnchorScrollY('#contact-mondo'), 2544);
+
+      // Ultra-short viewport 1440x200: must not place button under 87px header (max = 2910 - 87 - 16 = 2807)
+      globalThis.window.innerWidth = 1440;
+      globalThis.window.innerHeight = 200;
+      assert.equal(getAnchorScrollY('#contact-mondo'), 2807);
+
+      // Document bottom boundary clamp (scrollHeight 3000, vh 900 => max 2100)
+      globalThis.window.innerHeight = 900;
+      globalThis.document.documentElement.scrollHeight = 3000;
+      globalThis.document.body.scrollHeight = 3000;
+      assert.equal(getAnchorScrollY('#contact-mondo'), 2100);
+
+      // Reduced motion triggers instant scroll
+      globalThis.document.documentElement.scrollHeight = 6000;
+      globalThis.document.body.scrollHeight = 6000;
+      globalThis.window.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') });
+      scrollToAnchor('#contact-mondo', { smooth: true });
+      assert.equal(scrolledTo.behavior, 'instant');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.history = prevHist;
+    }
+  });
+
+  it('4. Converts Services rows to noninteractive static items and removes trailing service arrows', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    const servicesMatch = indexHtml.match(/<section id="services"[\s\S]*?<\/section>/);
+    assert.ok(servicesMatch, 'Homepage must include #services section');
+    const servicesHtml = servicesMatch[0];
+
+    assert.equal((servicesHtml.match(/<article class="service-row">/g) || []).length, 3);
+    assert.equal(servicesHtml.includes('<a '), false, 'Services section must contain zero links');
+    assert.equal(servicesHtml.includes('<button'), false, 'Services section must contain zero buttons');
+    assert.equal(servicesHtml.includes('href='), false, 'Services section must contain zero href attributes');
+    assert.equal(servicesHtml.includes('service-arrow'), false, 'Services section must remove .service-arrow');
+    assert.match(servicesHtml, /01[\s\S]*Game Thumbnails[\s\S]*One frame\. A whole reason to play\./);
+    assert.match(servicesHtml, /02[\s\S]*Game Trailers[\s\S]*Show the fun\. Build the anticipation\./);
+    assert.match(servicesHtml, /03[\s\S]*Creative Testing[\s\S]*Find the idea your players respond to\./);
+
+    const homeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/home.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+    for (const css of [homeCss, overridesCss, styleBundle]) {
+      assert.equal(css.includes('service-arrow'), false);
+      assert.equal(css.includes('.service-row:hover'), false);
+    }
+  });
+
+  it('5. Removes all four Process-step diagonal arrows while preserving timeline, numbers, headings, and other site arrows', () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    const processMatch = indexHtml.match(/<section id="process"[\s\S]*?<\/section>/);
+    assert.ok(processMatch, 'Homepage must include #process section');
+    const processHtml = processMatch[0];
+
+    assert.equal(processHtml.includes('<svg'), false, '#process must contain zero diagonal arrow SVGs');
+    assert.match(processHtml, /01[\s\S]*Understand/);
+    assert.match(processHtml, /02[\s\S]*Find the hook/);
+    assert.match(processHtml, /03[\s\S]*Bring it to life/);
+    assert.match(processHtml, /04[\s\S]*Make your move/);
+
+    const homeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/home.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    assert.equal(/\.step-top\s*>\s*svg/.test(homeCss), false);
+    assert.equal(/\.step-top\s*>\s*svg/.test(overridesCss), false);
+    assert.match(homeCss, /\.process-grid>article::before/);
+    assert.match(homeCss, /\.process-grid>article:not\(:last-child\)::after/);
+
+    // Other site arrows preserved
+    assert.match(indexHtml, /Explore our work[\s\S]*?<svg/);
+    assert.match(indexHtml, /Explore all work[\s\S]*?<svg/);
+    assert.match(indexHtml, /Let’s talk LAB[\s\S]*?<svg/);
+    assert.match(indexHtml, /Let’s make it stand out[\s\S]*?<svg/);
+  });
+
+  it('6. Preserves Phase 05-R1 Selected Work monochrome-to-color hover, Admin Visual Calm, and /start 404', async () => {
+    const homeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/home.css'), 'utf8');
+    assert.match(homeCss, /\.selected-work\s+\.project-card\s+\.project-cover\s*>\s*img[\s\S]*grayscale\(100%\)\s+brightness\(0\.82\)/);
+    assert.match(homeCss, /\.selected-work\s+\.project-card:hover\s+\.project-cover\s*>\s*img[\s\S]*grayscale\(0%\)\s+brightness\(1\)/);
+
+    const adminCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/admin.css'), 'utf8');
+    assert.match(adminCss, /\.admin-page \*[\s\S]*transition:\s*none !important;[\s\S]*animation:\s*none !important;/);
+
+    const resStart = await fetch(`${baseUrl}/start`, { redirect: 'manual' });
+    assert.equal(resStart.status, 404);
+  });
+});

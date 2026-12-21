@@ -8,7 +8,7 @@
   <meta name="description" content="Make your game the next click with MONDO." />
   <meta property="og:title" content="MONDO — Make your game the next click." />
   <meta property="og:description" content="Game thumbnails and trailers. Big ideas, built around your game." />
-  <meta property="og:image" content="/assets/rainbow-orchard.webp" />
+  <meta property="og:image" content="/assets/film/poster-brand-mark.webp" />
   <meta name="robots" content="noindex, nofollow" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
@@ -126,6 +126,12 @@
           </svg>
         </button>
 
+        <button type="button" class="lcm-scroll-cue" id="lcm-scroll-cue"
+          aria-label="Scroll to reveal homepage">
+          <span class="lcm-scroll-cue__label">SCROLL</span>
+          <span class="lcm-scroll-cue__stem" aria-hidden="true"></span>
+        </button>
+
         <div class="film-autoplay-fallback" id="film-autoplay-fallback" hidden>
           <button type="button" class="film-autoplay-btn" id="film-autoplay-btn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -174,68 +180,10 @@
         </div>
       </div>
 
-      <div class="work-grid" id="selected-work-grid">
-        <!-- Rendered statically and hydrated -->
-        <a class="project-card" href="/work/rainbow-orchard">
-          <div class="project-cover">
-            <img src="/assets/rainbow-orchard.webp"
-              srcset="/assets/rainbow-orchard-small.webp 800w, /assets/rainbow-orchard.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="Rainbow Orchard — thumbnails creative" width="1600" height="900" loading="lazy" decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Rainbow Orchard</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <a class="project-card" href="/work/cat-battle">
-          <div class="project-cover">
-            <img src="/assets/cat-battle.webp"
-              srcset="/assets/cat-battle-small.webp 800w, /assets/cat-battle.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw" alt="Cat Battles — thumbnails creative"
-              width="1600" height="900" loading="lazy" decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>Cat Battles</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
-
-        <a class="project-card" href="/work/cosmic-egg">
-          <div class="project-cover">
-            <img src="/assets/cosmic-egg.webp"
-              srcset="/assets/cosmic-egg-small.webp 800w, /assets/cosmic-egg.webp 1600w"
-              sizes="(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw"
-              alt="The Cosmic Upgrade — thumbnails creative" width="1600" height="900" loading="lazy"
-              decoding="async" />
-            <span class="project-view"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2">
-                <path d="M7 7h10v10" />
-                <path d="M7 17 17 7" />
-              </svg></span>
-          </div>
-          <div class="project-meta">
-            <div>
-              <h3>The Cosmic Upgrade</h3>
-              <p>Game thumbnail</p>
-            </div>
-          </div>
-        </a>
+      <div class="work-grid" id="selected-work-grid" data-catalog-state="loading" aria-busy="true" aria-label="Loading projects">
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
+        <div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>
       </div>
     </section>
 
@@ -316,7 +264,9 @@
         </div>
       </div>
 
-      <div class="packages-stage packages-sculpted-totem" id="packages-stage">
+      <div class="packages-stage" id="packages-stage">
+        <img src="/assets/mondo-mark.webp" alt="" class="packages-brand-mark" width="633" height="861"
+          decoding="async" aria-hidden="true" />
         <div class="packages-grid packages-3d-preview" id="packages-grid">
         <!-- Default One-off packages -->
         <article class="package-card">

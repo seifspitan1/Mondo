@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../server.js';
-import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS } from './fixtures/projects.fixture.js';
 import { signAdminToken, COOKIE_NAME } from '../lib/auth.js';
 
 let server;
@@ -30,32 +31,17 @@ test('GET /api/v1/load characterization: methods, headers, and payload schema', 
     assert.equal(json.error, 'Method not allowed.');
   }
 
-  // Valid GET
+  // Valid GET under unconfigured DB returns 503 + no-store (Option L-A, P06-FIX-C)
   const res = await fetch(`${baseUrl}/api/v1/load`);
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 503);
   assert.equal(res.headers.get('content-type')?.includes('application/json'), true);
-  assert.equal(res.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
 
   const body = await res.json();
-  assert.equal(body.ok, true);
-  assert.equal(Array.isArray(body.projects), true);
-  assert.equal(body.projects.length, 5);
-  // Verify only published projects returned
-  for (const p of body.projects) {
-    assert.equal(p.published, true);
-    assert.ok(p.id);
-    assert.ok(p.slug);
-    assert.ok(p.title);
-    assert.ok(p.category);
-    assert.ok(p.image);
-  }
-  // Verify settings schema
-  assert.ok(body.settings);
-  assert.equal(typeof body.settings.tagline, 'string');
-  assert.equal(Array.isArray(body.settings.packages), true);
-  assert.equal(Array.isArray(body.settings.services), true);
-  assert.equal(Array.isArray(body.settings.faqs), true);
-  // Confidential information check
+  assert.equal(body.ok, false);
+  assert.equal(body.code, 'PROJECTS_UNAVAILABLE');
+  assert.equal(body.error, 'Portfolio projects are temporarily unavailable.');
+  assert.equal(body.projects, undefined);
   assert.equal(body.enquiries, undefined);
   assert.equal(body.user, undefined);
 });
@@ -128,7 +114,7 @@ test('POST /api/v1/login characterization: method, CSRF, auth failure, and succe
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /SameSite=Lax/i);
     assert.match(setCookie, /Path=\//i);
-    assert.match(setCookie, /Max-Age=604800/i);
+    assert.match(setCookie, /Max-Age=86400/i);
   } finally {
     if (origPass) process.env.ADMIN_PASSWORD = origPass;
     else delete process.env.ADMIN_PASSWORD;
@@ -217,7 +203,7 @@ test('POST /api/v1/save characterization: authorization, validation, and unconfi
   const unauth = await fetch(`${baseUrl}/api/v1/save`, {
     method: 'POST',
     headers: { origin: baseUrl, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'project', data: defaultProjects[0] })
+    body: JSON.stringify({ type: 'project', data: TEST_PROJECTS[0] })
   });
   assert.equal(unauth.status, 403);
   const unauthJson = await unauth.json();
@@ -234,12 +220,28 @@ test('POST /api/v1/save characterization: authorization, validation, and unconfi
       'Content-Type': 'application/json',
       cookie: `${COOKIE_NAME}=${token}`
     },
-    body: JSON.stringify({ type: 'project', data: defaultProjects[0] })
+    body: JSON.stringify({ type: 'project', mode: 'create', data: TEST_PROJECTS[0] })
   });
   // Since Supabase is not configured, expect 503
   assert.equal(saveProjectRes.status, 503);
+  assert.equal(saveProjectRes.headers.get('cache-control'), 'no-store');
   const saveJson = await saveProjectRes.json();
   assert.match(saveJson.error, /Database service is not configured/);
+
+  // Missing mode rejected with 400 INVALID_MUTATION_MODE
+  const modelessRes = await fetch(`${baseUrl}/api/v1/save`, {
+    method: 'POST',
+    headers: {
+      origin: baseUrl,
+      'Content-Type': 'application/json',
+      cookie: `${COOKIE_NAME}=${token}`
+    },
+    body: JSON.stringify({ type: 'project', data: TEST_PROJECTS[0] })
+  });
+  assert.equal(modelessRes.status, 400);
+  assert.equal(modelessRes.headers.get('cache-control'), 'no-store');
+  const modelessJson = await modelessRes.json();
+  assert.equal(modelessJson.code, 'INVALID_MUTATION_MODE');
 
   // Validation failure (invalid project data)
   const invalidProjectRes = await fetch(`${baseUrl}/api/v1/save`, {
@@ -251,6 +253,7 @@ test('POST /api/v1/save characterization: authorization, validation, and unconfi
     },
     body: JSON.stringify({
       type: 'project',
+      mode: 'create',
       data: { id: '', slug: 'Invalid slug!!!', title: 'A' }
     })
   });
@@ -293,76 +296,24 @@ test('POST /api/v1/upload characterization: auth, method, and payload size bound
 });
 
 // ---------------------------------------------------------------------------
-// 7. /api/v1/enquiries Contract
+// 7. Removed /api/v1/enquiries Contract
 // ---------------------------------------------------------------------------
-test('/api/v1/enquiries characterization: methods, Content-Type, honeypot, and auth', async () => {
-  // Method constraint on disallowed method
-  const disallowed = await fetch(`${baseUrl}/api/v1/enquiries`, { method: 'PUT' });
-  assert.equal(disallowed.status, 405);
-  assert.equal(disallowed.headers.get('allow'), 'GET, POST, PATCH, DELETE');
-
-  // POST without same-origin
-  const csrf = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      origin: 'https://evil.example.org',
-      host: 'localhost'
-    },
-    body: JSON.stringify({})
-  });
-  assert.equal(csrf.status, 403);
-
-  // POST with invalid Content-Type
-  const wrongType = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      origin: baseUrl
-    },
-    body: 'name=Test'
-  });
-  assert.equal(wrongType.status, 415);
-  const wrongTypeJson = await wrongType.json();
-  assert.equal(wrongTypeJson.error, 'Invalid request.');
-
-  // Admin GET unauthenticated
-  const unauthGet = await fetch(`${baseUrl}/api/v1/enquiries`);
-  assert.equal(unauthGet.status, 403);
-
-  // Admin GET authenticated (without database configured, fails gracefully with 503)
+test('/api/v1/enquiries characterization: endpoint permanently removed and returns 404', async () => {
   process.env.JWT_SECRET = 'a-super-secret-jwt-key-with-over-32-chars';
   const token = signAdminToken('admin');
-  const authGet = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    headers: { cookie: `${COOKIE_NAME}=${token}` }
-  });
-  assert.equal(authGet.status, 503);
-  const authGetJson = await authGet.json();
-  assert.match(authGetJson.error, /Database service is not configured/);
 
-  // Admin PATCH missing id or status
-  const badPatch = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    method: 'PATCH',
-    headers: {
-      origin: baseUrl,
-      'Content-Type': 'application/json',
-      cookie: `${COOKIE_NAME}=${token}`
-    },
-    body: JSON.stringify({})
-  });
-  assert.equal(badPatch.status, 400);
-
-  // Admin DELETE missing id
-  const badDelete = await fetch(`${baseUrl}/api/v1/enquiries`, {
-    method: 'DELETE',
-    headers: {
-      origin: baseUrl,
-      'Content-Type': 'application/json',
-      cookie: `${COOKIE_NAME}=${token}`
-    },
-    body: JSON.stringify({})
-  });
-  assert.equal(badDelete.status, 400);
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE', 'PUT']) {
+    const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
+      method,
+      headers: {
+        origin: baseUrl,
+        'Content-Type': 'application/json',
+        cookie: `${COOKIE_NAME}=${token}`
+      },
+      body: method === 'GET' ? undefined : JSON.stringify({})
+    });
+    assert.equal(res.status, 404, `Expected 404 for ${method} /api/v1/enquiries`);
+  }
 });
 
 // ---------------------------------------------------------------------------

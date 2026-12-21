@@ -1,15 +1,44 @@
 import { icons } from '../../../shared/icons.js';
 import { adminIcons } from '../admin-icons.js';
 import { escapeHtml } from '../../../shared/dom.js';
-import { reorderProjects as reorderProjectsApi } from '../../../shared/api.js';
+import { checkSession as defaultCheckSession } from '../../../shared/api.js';
+import { reorderProjects as reorderProjectsApi } from './project-reorder-api.js';
 import { confirmCloseEditor, confirmCloseEditorOnTabSwitch, hasUnsavedProjectChanges } from '../ui/dialogs.js';
 import { syncNotices } from '../ui/notices.js';
 import { generateProjectEditorHtml, bindProjectEditorEvents } from './project-editor.js';
 
 let inFlightReorder = false;
 
+export const MAX_PROJECT_ORDER = 9999;
+
 export function resetReorderLock() {
   inFlightReorder = false;
+}
+
+/**
+ * Computes the next numeric order value for a newly created project using
+ * max(valid existing order) + 1 across both published and unpublished records.
+ * Returns 0 for an empty catalog and clamps safely to schema maximum (9999).
+ * Never renumbers existing projects.
+ * @param {Array<object>} projects
+ * @returns {number}
+ */
+export function computeNextProjectOrder(projects) {
+  if (!Array.isArray(projects) || projects.length === 0) {
+    return 0;
+  }
+  let maxOrder = -1;
+  for (const project of projects) {
+    if (!project || typeof project !== 'object') continue;
+    const ord = Number(project.order);
+    if (Number.isInteger(ord) && ord >= 0 && ord <= MAX_PROJECT_ORDER) {
+      if (ord > maxOrder) maxOrder = ord;
+    }
+  }
+  if (maxOrder < 0) {
+    return 0;
+  }
+  return Math.min(maxOrder + 1, MAX_PROJECT_ORDER);
 }
 
 /**
@@ -105,7 +134,7 @@ export function generateProjectsTabHtml(state) {
   const projectList = Array.isArray(state.projects) ? state.projects : [];
   const visibleProjects = getVisibleProjects(projectList, activeCategory);
   const visibleCount = visibleProjects.length;
-  const isReorderDisabled = Boolean(state.reordering || state.busy);
+  const isReorderDisabled = Boolean(state.reordering || state.busy || state.deleting || state.uploading);
 
   return `
     <div class="admin-toolbar admin-projects-toolbar">
@@ -246,6 +275,12 @@ export function renderProjectsTab(target, store, context = {}) {
     const currentCategory = resolveProjectCategoryTab(currentState);
     if (normalized === currentCategory) return;
 
+    if (currentState.deleting) {
+      store.notice('Wait until the project deletion completes before switching categories.', true);
+      syncNotices(store);
+      return;
+    }
+
     if (currentState.uploading) {
       store.notice('Wait until the active upload completes before switching categories.', true);
       syncNotices(store);
@@ -304,6 +339,11 @@ export function renderProjectsTab(target, store, context = {}) {
   // Add project button
   container.querySelector('#add-project-btn')?.addEventListener('click', () => {
     const currentState = store.getState();
+    if (currentState.deleting) {
+      store.notice('Wait until the project deletion completes before creating a new project.', true);
+      syncNotices(store);
+      return;
+    }
     if (currentState.uploading) {
       store.notice('Wait until the active upload completes before creating a new project.', true);
       syncNotices(store);
@@ -320,6 +360,7 @@ export function renderProjectsTab(target, store, context = {}) {
       title: '',
       category: activeCategory,
       image: '',
+      imageSmall: '',
       video: '',
       description: '',
       objective: '',
@@ -328,10 +369,10 @@ export function renderProjectsTab(target, store, context = {}) {
       published: false,
       featured: false,
       concept: false,
-      order: currentState.projects.length
+      order: computeNextProjectOrder(currentState.projects)
     };
 
-    store.setEditor(newProject);
+    store.setEditor(newProject, { mode: 'create' });
     store.notice('');
     syncNotices(store);
     renderProjectsTab(container, store, context);
@@ -349,6 +390,12 @@ export function renderProjectsTab(target, store, context = {}) {
         return;
       }
 
+      if (currentState.deleting) {
+        store.notice('Wait until the project deletion completes before switching projects.', true);
+        syncNotices(store);
+        return;
+      }
+
       if (currentState.uploading) {
         store.notice('Wait until the active upload completes before switching projects.', true);
         syncNotices(store);
@@ -361,7 +408,7 @@ export function renderProjectsTab(target, store, context = {}) {
 
       const p = currentState.projects.find((x) => x.id === id);
       if (p) {
-        store.setEditor({ ...p });
+        store.setEditor({ ...p }, { mode: 'update' });
         store.notice('');
         syncNotices(store);
         renderProjectsTab(container, store, context);
@@ -377,7 +424,7 @@ export function renderProjectsTab(target, store, context = {}) {
         e.stopPropagation();
       }
       const currentState = store.getState();
-      if (inFlightReorder || currentState.reordering || currentState.busy) {
+      if (inFlightReorder || currentState.reordering || currentState.busy || currentState.deleting || currentState.uploading) {
         return;
       }
 
@@ -407,6 +454,15 @@ export function renderProjectsTab(target, store, context = {}) {
       swapped[toIndex] = temp;
       const nextProjects = swapped.map((p, idx) => ({ ...p, order: idx }));
 
+      const capturedUser = currentState.user;
+      const capturedResetSeq = currentState.sessionResetSeq || 0;
+      const isSameSession = (st) => {
+        if ((st?.sessionResetSeq || 0) !== capturedResetSeq) return false;
+        if (capturedUser) {
+          return Boolean(st?.user && String(st.user.username || '') === String(capturedUser.username || ''));
+        }
+        return true;
+      };
       inFlightReorder = true;
       store.setReordering(true);
       store.setProjects(nextProjects);
@@ -425,28 +481,110 @@ export function renderProjectsTab(target, store, context = {}) {
       try {
         const orderedIds = nextProjects.map((p) => p.id);
         const res = await reorderFn(orderedIds);
-        const confirmedProjects = Array.isArray(res?.projects) ? res.projects : nextProjects;
-        store.setProjects(confirmedProjects);
         const postState = store.getState();
+        if (!isSameSession(postState)) {
+          return;
+        }
+        const confirmedProjects = Array.isArray(res?.projects) ? res.projects : nextProjects;
+        const deletedIds = Array.isArray(postState.deletedProjectIds) ? postState.deletedProjectIds : [];
+        const safeConfirmed = deletedIds.length > 0
+          ? confirmedProjects.filter((p) => p && !deletedIds.includes(p.id))
+          : confirmedProjects;
+        store.setProjects(safeConfirmed);
         if (postState.editor) {
-          const confirmedEditorTarget = confirmedProjects.find((p) => p.id === postState.editor.id);
+          const confirmedEditorTarget = safeConfirmed.find((p) => p.id === postState.editor.id);
           if (confirmedEditorTarget) {
             store.updateEditor({ order: confirmedEditorTarget.order });
           }
         }
         store.notice(res?.message || 'Order saved.');
       } catch (err) {
-        store.setProjects(previousProjects);
-        if (store.getState().editor && previousEditorOrder !== null) {
-          store.updateEditor({ order: previousEditorOrder });
+        const reconcileFn = context.checkSession || defaultCheckSession;
+        const code = String(err?.code || '').trim();
+        const isPreWriteDefinitive =
+          code === 'UNCONFIGURED' ||
+          code === 'INVALID_PROJECT_RECORD' ||
+          code === 'INCOMPLETE_SCAN';
+        const isAmbiguous = Boolean(
+          !isPreWriteDefinitive && (
+            err?.isAmbiguous ||
+            err?.isNetworkError ||
+            err?.status >= 500 ||
+            code === 'MUTATION_OUTCOME_UNKNOWN' ||
+            code === 'UNEXPECTED_UPDATE_RESULT' ||
+            code === 'REORDER_PARTIAL_FAILURE' ||
+            (typeof err?.partialCount === 'number' && err.partialCount > 0)
+          )
+        );
+        const isConflict = err?.status === 409 || err?.status === 404 || code === 'REORDER_CONFLICT';
+        let reconciled = false;
+        if ((isConflict || isAmbiguous) && typeof reconcileFn === 'function') {
+          try {
+            const session = await reconcileFn();
+            const latestState = store.getState();
+            if (!isSameSession(latestState)) {
+              return;
+            }
+            if (session && session.authenticated && Array.isArray(session.projects)) {
+              const latestDelIds = Array.isArray(latestState.deletedProjectIds)
+                ? latestState.deletedProjectIds
+                : [];
+              const authoritative = latestDelIds.length > 0
+                ? session.projects.filter((p) => p && !latestDelIds.includes(p.id))
+                : session.projects;
+              store.setProjects(authoritative);
+              const postErrState = store.getState();
+              if (postErrState.editor) {
+                const match = authoritative.find((p) => p.id === postErrState.editor.id);
+                if (match) {
+                  store.updateEditor({ order: match.order });
+                }
+              }
+              reconciled = true;
+            }
+          } catch {
+            reconciled = false;
+          }
         }
-        store.notice(err.message || 'Could not save project order.', true);
+        const errState = store.getState();
+        if (!isSameSession(errState)) {
+          return;
+        }
+        if (reconciled) {
+          if (isAmbiguous) {
+            store.notice(
+              typeof err?.partialCount === 'number' && err.partialCount > 0
+                ? 'Order update stopped partway through. Displayed order reflects the latest saved workspace state.'
+                : 'Could not confirm whether all order changes were saved. Displayed order reflects the latest saved workspace state.',
+              true
+            );
+          } else {
+            store.notice(err.message || 'Project list changed while reordering. Refresh to see the latest order.', true);
+          }
+        } else {
+          const deletedIds = Array.isArray(errState.deletedProjectIds) ? errState.deletedProjectIds : [];
+          const safePrev = deletedIds.length > 0
+            ? previousProjects.filter((p) => p && !deletedIds.includes(p.id))
+            : previousProjects;
+          store.setProjects(safePrev);
+          if (errState.editor && previousEditorOrder !== null && !deletedIds.includes(errState.editor.id)) {
+            store.updateEditor({ order: previousEditorOrder });
+          }
+          store.notice(
+            isAmbiguous
+              ? 'Could not confirm the final project order due to a connection issue. Displayed order may be outdated — refresh the workspace before reordering again.'
+              : (err.message || 'Could not save project order.'),
+            true
+          );
+        }
       } finally {
         inFlightReorder = false;
         store.setReordering(false);
-        syncNotices(store);
-        renderProjectsTab(container, store, context);
-        focusReorderControl(container, id, dir);
+        if (isSameSession(store.getState())) {
+          syncNotices(store);
+          renderProjectsTab(container, store, context);
+          focusReorderControl(container, id, dir);
+        }
       }
     });
   });

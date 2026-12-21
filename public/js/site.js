@@ -4,9 +4,11 @@ import { initNavigation } from './features/navigation/navigation.js';
 import { initLenis } from './features/navigation/lenis-scroll.js';
 import { renderProjectCard } from './features/work/card.js';
 import { icons } from './shared/icons.js';
-import { track } from './shared/api.js';
+import { track, loadPublicContent } from './shared/api.js';
+import { updateFooterSocials } from './shared/footer-socials.js';
 import { initQuietMark } from './features/transitions/quiet-mark.js';
 import { initOfflinePreparation } from './shared/offline-preparation.js';
+import { initFrostCursor, FROST_CURSOR_CONFIG } from './features/cursor/frost-cursor.js';
 import {
   isHybridPilotEnabled,
   DEFAULT_HYBRID_PILOT_ENABLED,
@@ -53,12 +55,44 @@ export {
   renderProjectCard,
   icons,
   track,
+  loadPublicContent,
+  updateFooterSocials,
   initQuietMark,
   initOfflinePreparation,
   isHybridPilotEnabled,
   DEFAULT_HYBRID_PILOT_ENABLED,
-  initLenis
+  initLenis,
+  initFrostCursor,
+  FROST_CURSOR_CONFIG
 };
+
+export function hydrateStandaloneFooterSocials({
+  root = document,
+  fetchContent = loadPublicContent
+} = {}) {
+  if (!root || typeof root.querySelector !== 'function') return Promise.resolve(false);
+  const hasPageContentLoader = Boolean(
+    (typeof root.getElementById === 'function' && (
+      root.getElementById('selected-work-grid') ||
+      root.getElementById('work-grid') ||
+      root.getElementById('project-main')
+    )) ||
+    root.querySelector('#selected-work-grid, #work-grid, #project-main')
+  );
+  if (hasPageContentLoader) return Promise.resolve(false);
+  if (!root.querySelector('.footer-social-links')) return Promise.resolve(false);
+
+  return Promise.resolve()
+    .then(() => fetchContent())
+    .then((data) => {
+      if (data && typeof data === 'object' && !Array.isArray(data) && data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+        updateFooterSocials(data.settings, root);
+        return true;
+      }
+      return false;
+    })
+    .catch(() => false);
+}
 
 if (typeof document !== 'undefined') {
   const bootstrap = () => {
@@ -67,6 +101,8 @@ if (typeof document !== 'undefined') {
     initHybridNavigationPilot();
     initQuietMark();
     initOfflinePreparation();
+    initFrostCursor();
+    hydrateStandaloneFooterSocials({ root: document });
   };
 
   if (document.readyState === 'loading') {

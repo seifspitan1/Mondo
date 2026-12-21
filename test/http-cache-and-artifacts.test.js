@@ -28,7 +28,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
     assert.equal(vercelConfig.version, 2, 'vercel.json version must be 2');
     assert.equal(vercelConfig.cleanUrls, true, 'cleanUrls must remain true');
     assert.ok(Array.isArray(vercelConfig.rewrites), 'rewrites must be an array');
-    assert.equal(vercelConfig.rewrites.length, 10, 'All 10 required rewrite rules must be present');
+    assert.equal(vercelConfig.rewrites.length, 9, 'All 9 required active rewrite rules must be present');
 
     const projectRewrite = vercelConfig.rewrites.find((r) => r.source === '/work/:slug');
     assert.ok(projectRewrite, 'Rewrite for /work/:slug must exist');
@@ -80,7 +80,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
   await t.test('TEST-04: vercel.json configures revalidation headers for public HTML documents', () => {
     const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
-    const htmlRoutes = ['/', '/work', '/work/:slug', '/start', '/privacy'];
+    const htmlRoutes = ['/', '/work', '/work/:slug', '/privacy'];
 
     for (const route of htmlRoutes) {
       const rule = vercelConfig.headers.find((h) => h.source === route);
@@ -88,6 +88,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
       const cc = rule.headers.find((h) => h.key.toLowerCase() === 'cache-control');
       assert.equal(cc.value, 'public, max-age=0, must-revalidate', `${route} must require revalidation`);
     }
+    assert.equal(vercelConfig.headers.find((h) => h.source === '/start'), undefined);
   });
 
   await t.test('TEST-05: vercel.json protects admin workspace from shared and browser caching', () => {
@@ -144,18 +145,28 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
     assert.equal(resRootJs.headers.get('cache-control'), 'public, max-age=0, must-revalidate');
   });
 
-  await t.test('TEST-09: Server delivers HTML routes with immediate revalidation headers', async () => {
-    const routes = ['/', '/work', '/work/rainbow-orchard', '/start', '/privacy'];
+  await t.test('TEST-09: Server delivers active HTML routes with revalidation headers and returns 404 on /start', async () => {
+    const routes = [
+      { path: '/', expectedStatus: 200 },
+      { path: '/work', expectedStatus: 200 },
+      { path: '/work/rainbow-orchard', expectedStatus: 200 },
+      { path: '/privacy', expectedStatus: 200 }
+    ];
     for (const r of routes) {
-      const res = await fetch(`${baseUrl}${r}`);
-      assert.equal(res.status, 200, `Route ${r} must return 200`);
+      const res = await fetch(`${baseUrl}${r.path}`);
+      assert.equal(res.status, r.expectedStatus, `Route ${r.path} must return ${r.expectedStatus}`);
       assert.match(res.headers.get('content-type'), /text\/html/);
       assert.equal(
         res.headers.get('cache-control'),
         'public, max-age=0, must-revalidate',
-        `${r} must have revalidation header`
+        `${r.path} must have revalidation header`
       );
     }
+
+    const resStart = await fetch(`${baseUrl}/start`);
+    assert.equal(resStart.status, 404);
+    assert.equal(resStart.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(resStart.headers.get('content-type') || '', /text\/html/);
   });
 
   await t.test('TEST-10: Server delivers /admin with private no-store headers', async () => {
@@ -166,25 +177,84 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
   });
 
   // 3. API CACHE-CONTROL VERIFICATION
-  await t.test('TEST-11: GET /api/v1/load returns 60s shared CDN cache header with SWR', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/load`);
-    assert.equal(res.status, 200);
-    const cc = res.headers.get('cache-control');
-    assert.equal(cc, 'public, s-maxage=60, stale-while-revalidate=300');
+  await t.test('TEST-11: GET /api/v1/load returns 503 no-store when unconfigured and 200 60s SWR when healthy DB is available', async () => {
+    const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
+    const { TEST_PROJECTS } = await import('./fixtures/projects.fixture.js');
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    const body = await res.json();
-    assert.equal(body.ok, true);
-    assert.ok(Array.isArray(body.projects), 'projects array must be returned');
-    assert.ok(body.settings, 'settings object must be returned');
+    // A. Unconfigured DB-only contract: 503 no-store (zero defaultProjects fallback)
+    process.env.SUPABASE_URL = '';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+    _resetSupabaseClientForTesting();
+    const unconfRes = await fetch(`${baseUrl}/api/v1/load`);
+    assert.equal(unconfRes.status, 503);
+    assert.equal(unconfRes.headers.get('cache-control'), 'no-store');
+
+    // B. Healthy configured loopback Supabase PostgREST mock: 200 60s shared CDN cache + SWR
+    let mode = 'healthy';
+    const mockDb = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname === '/rest/v1/mondo_projects') {
+        const rows = TEST_PROJECTS.slice(0, 2).map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          data: JSON.stringify(p),
+          updated_at: '2026-12-20T02:42:51.846013+00:00'
+        }));
+        if (mode === 'partial') {
+          rows.push({ id: 'bad', slug: 'bad', data: '{corrupt', updated_at: '2026-12-20T02:42:51.846013+00:00' });
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Content-Range': `0-${rows.length - 1}/${rows.length}`
+        });
+        return res.end(JSON.stringify(rows));
+      }
+      if (u.pathname === '/rest/v1/mondo_settings') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end('[]');
+      }
+      res.writeHead(404);
+      return res.end();
+    });
+    await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+    try {
+      process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-local-service-role-key-0123456789';
+      _resetSupabaseClientForTesting();
+
+      const res = await fetch(`${baseUrl}/api/v1/load`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+      const body = await res.json();
+      assert.equal(body.ok, true);
+      assert.ok(Array.isArray(body.projects), 'projects array must be returned');
+      assert.equal(body.projects.length, 2);
+      assert.ok(body.settings, 'settings object must be returned');
+
+      // C. Partial catalog: 200 no-store
+      mode = 'partial';
+      const partialRes = await fetch(`${baseUrl}/api/v1/load`);
+      assert.equal(partialRes.status, 200);
+      assert.equal(partialRes.headers.get('cache-control'), 'no-store');
+      const partialBody = await partialRes.json();
+      assert.equal(partialBody.projectsStatus, 'partial');
+    } finally {
+      await new Promise((resolve) => mockDb.close(resolve));
+      process.env.SUPABASE_URL = prevUrl;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+      _resetSupabaseClientForTesting();
+    }
   });
 
-  await t.test('TEST-12: Private API endpoints return private, uncacheable headers', async () => {
+  await t.test('TEST-12: Private API endpoints return private, uncacheable headers and removed enquiries returns 404', async () => {
     const resSession = await fetch(`${baseUrl}/api/v1/session`);
     assert.match(resSession.headers.get('cache-control'), /private/);
     assert.match(resSession.headers.get('cache-control'), /no-store/);
 
     const resEnquiries = await fetch(`${baseUrl}/api/v1/enquiries`);
-    assert.match(resEnquiries.headers.get('cache-control'), /private/);
+    assert.equal(resEnquiries.status, 404);
     assert.match(resEnquiries.headers.get('cache-control'), /no-store/);
   });
 
@@ -210,8 +280,8 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
     // Verify exactly 1 CSS canonical + 1 CSS hashed
     assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS bundles in public/dist/css');
-    // Verify exactly 7 JS canonical + 7 JS hashed
-    assert.equal(jsFiles.length, 14, 'Must have exactly 14 JS bundles in public/dist/js');
+    // Verify exactly 6 JS canonical + 6 JS hashed
+    assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS bundles in public/dist/js');
   });
 
   await t.test('TEST-14: Service Worker transition allowlist assets are all reachable with safe headers', async () => {

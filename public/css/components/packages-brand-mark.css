@@ -1,0 +1,78 @@
+/* =============================================================================
+   MONDO — PACKAGES & PRICING STATIC BRAND MARK (R9)
+   Displays the original, unmodified navbar logo (/assets/mondo-mark.webp) as a
+   standard static <img> centered above the 3-card orbital package composition.
+   -----------------------------------------------------------------------------
+   - Zero 3D geometry, WebGL, shaders, filters, shadows, opacity changes, or motion.
+   - Strictly scoped under `.packages-stage` so `packages-3d-preview.css` remains
+     untouched while its legacy ::after background-image mark (which applied
+     opacity: 0.92 and drop-shadow) is suppressed.
+   - Preserves `.packages-3d-preview.packages-grid::before` orbital grounding.
+   ============================================================================= */
+
+.packages-stage {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Keep the 3-card orbital grid in front of the static mark (z-index: 2 vs 1)
+   so the center card naturally overlaps only the lower chin tips on desktop. */
+.packages-stage > .packages-3d-preview.packages-grid {
+  position: relative;
+  z-index: 2;
+}
+
+/* Suppress the legacy R8-R4 ::after CSS mark so only the unmodified <img> renders. */
+.packages-stage > .packages-3d-preview.packages-grid::after {
+  content: none;
+  display: none;
+}
+
+/* Hide the centerpiece mark on non-orbital package counts (card count != 3). */
+.packages-stage.is-non-orbital-count > .packages-brand-mark {
+  display: none;
+}
+
+/* Desktop (>= 1181px): centered horizontally with zero transforms or effects. */
+.packages-stage > .packages-brand-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -164px;
+  z-index: 1;
+  width: 158.25px;
+  height: auto;
+  max-width: none;
+  margin-inline: auto;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Compact desktop (1024px - 1180px): proportionally scaled and positioned. */
+@media (max-width: 1180px) and (min-width: 1024px) {
+  .packages-stage > .packages-brand-mark {
+    top: -140px;
+    width: 133px;
+  }
+}
+
+/* Tablet & Mobile (<= 1023px): freestanding centered mark above card stack. */
+@media (max-width: 1023px) {
+  .packages-stage > .packages-brand-mark {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    width: 126px;
+    margin: 0 auto 20px;
+  }
+}
+
+@media (max-width: 380px) {
+  .packages-stage > .packages-brand-mark {
+    width: 114px;
+    margin: 0 auto 16px;
+  }
+}

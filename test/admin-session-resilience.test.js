@@ -5,7 +5,8 @@ import { checkSession } from '../public/js/shared/api.js';
 import { createAdminStore } from '../public/js/features/admin/state.js';
 import { createAdminApp } from '../public/js/features/admin/admin-app.js';
 import { generateServerErrorHtml, renderServerError, handleLogout } from '../public/js/features/admin/auth.js';
-import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { defaultSettings } from '../lib/defaults.js';
+import { TEST_PROJECTS as defaultProjects } from './fixtures/projects.fixture.js';
 
 // Helper for lightweight mock DOM element
 function createMockElement(tag = 'div') {
@@ -94,9 +95,7 @@ test('checkSession returns authenticated payload on HTTP 200 success', async () 
         authenticated: true,
         user: { username: 'studio_director', role: 'admin' },
         projects: defaultProjects,
-        settings: defaultSettings,
-        enquiries: [],
-        activity: {}
+        settings: defaultSettings
       };
     }
   });
@@ -260,9 +259,7 @@ test('createAdminApp Retry restores dashboard after transient server failure', a
         authenticated: true,
         user: { username: 'recovered_admin' },
         projects: defaultProjects,
-        settings: defaultSettings,
-        enquiries: [],
-        activity: {}
+        settings: defaultSettings
       };
     }
   };

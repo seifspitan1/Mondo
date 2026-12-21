@@ -1,18 +1,62 @@
 import { getSupabase } from '../config/supabase.js';
-import { settingsSchema } from '../schemas/settings.schema.js';
+import {
+  settingsSchema,
+  discordStudioUrlSchema,
+  xStudioUrlSchema,
+  firstError
+} from '../schemas/settings.schema.js';
+
+function createUnconfiguredError() {
+  const error = new Error('Database service is not configured.');
+  error.status = 503;
+  error.code = 'UNCONFIGURED';
+  return error;
+}
+
+function createInvalidSettingsError(issue) {
+  const error = new Error('Stored studio settings contain invalid data and must be repaired before saving.');
+  error.status = 500;
+  error.code = 'INVALID_SETTINGS_RECORD';
+  error.issue = String(issue || 'Invalid settings record.').slice(0, 160);
+  return error;
+}
+
+/**
+ * Normalizes only invalid legacy `xUrl` / `discordUrl` values in a shallow
+ * in-memory copy before read-time schema validation so legacy links cannot
+ * discard persisted custom packages, FAQs, services, or tagline.
+ * Never mutates `raw` and is never used on write paths.
+ * @param {*} raw
+ * @returns {*}
+ */
+export function normalizeLegacyStudioLinksForRead(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw;
+  }
+  const candidate = { ...raw };
+  if (candidate.xUrl !== undefined && !xStudioUrlSchema.safeParse(candidate.xUrl).success) {
+    candidate.xUrl = '';
+  }
+  if (candidate.discordUrl !== undefined && !discordStudioUrlSchema.safeParse(candidate.discordUrl).success) {
+    candidate.discordUrl = '';
+  }
+  return candidate;
+}
 
 /**
  * Fetches the singleton studio settings record from mondo_settings table.
- * Returns parsed settings object or null if not found or on error.
+ * - Absent row (`0` rows): returns `null`.
+ * - Valid row (including legacy invalid `xUrl`/`discordUrl` normalized in memory): returns parsed settings.
+ * - Existing invalid row (malformed JSON or unrelated schema error): logs sanitized warning and
+ *   throws `INVALID_SETTINGS_RECORD` (500) when `strict: true`, or returns `null` when `strict: false`.
+ * @param {object} [options]
+ * @param {boolean} [options.strict=false]
  * @returns {Promise<object | null>}
  */
-export async function findStudioSettings() {
+export async function findStudioSettings({ strict = false } = {}) {
   const supabase = getSupabase();
   if (!supabase) {
-    const error = new Error('Database service is not configured.');
-    error.status = 503;
-    error.code = 'UNCONFIGURED';
-    throw error;
+    throw createUnconfiguredError();
   }
 
   let data;
@@ -41,14 +85,55 @@ export async function findStudioSettings() {
     throw dbErr;
   }
 
-  if (data?.data) {
-    const raw = typeof data.data === 'string' ? JSON.parse(data.data) : data.data;
-    const parsed = settingsSchema.safeParse(raw);
-    if (parsed.success) {
-      return parsed.data;
-    }
+  if (!data) {
+    return null;
   }
 
+  let raw;
+  if (typeof data.data === 'string') {
+    try {
+      raw = JSON.parse(data.data);
+    } catch {
+      console.warn('[settings.repository] Invalid studio settings record:', {
+        key: 'studio',
+        reason: 'INVALID_JSON'
+      });
+      if (strict) {
+        throw createInvalidSettingsError('Malformed JSON in studio settings data column.');
+      }
+      return null;
+    }
+  } else {
+    raw = data.data;
+  }
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    console.warn('[settings.repository] Invalid studio settings record:', {
+      key: 'studio',
+      reason: 'INVALID_SCHEMA',
+      issue: 'Settings data is not a JSON object.'
+    });
+    if (strict) {
+      throw createInvalidSettingsError('Settings data is not a JSON object.');
+    }
+    return null;
+  }
+
+  const candidate = normalizeLegacyStudioLinksForRead(raw);
+  const parsed = settingsSchema.safeParse(candidate);
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  const issue = firstError(parsed.error);
+  console.warn('[settings.repository] Invalid studio settings record:', {
+    key: 'studio',
+    reason: 'INVALID_SCHEMA',
+    issue: String(issue).slice(0, 160)
+  });
+  if (strict) {
+    throw createInvalidSettingsError(issue);
+  }
   return null;
 }
 
@@ -60,7 +145,7 @@ export async function findStudioSettings() {
 export async function upsertStudioSettings(settings) {
   const supabase = getSupabase();
   if (!supabase) {
-    throw new Error('Supabase client is not available');
+    throw createUnconfiguredError();
   }
 
   return await supabase

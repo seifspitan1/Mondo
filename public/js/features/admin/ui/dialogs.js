@@ -30,6 +30,10 @@ const EDITABLE_PROJECT_FIELDS = [
   'category',
   'order',
   'image',
+  'imageSmall',
+  'imageWidth',
+  'imageHeight',
+  'imageSmallWidth',
   'video',
   'description',
   'objective',
@@ -63,6 +67,7 @@ export function hasUnsavedProjectChanges(state) {
       editor.title ||
       editor.slug ||
       editor.image ||
+      editor.imageSmall ||
       editor.video ||
       editor.description ||
       editor.objective ||

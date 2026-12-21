@@ -93,13 +93,60 @@
   }
 }
 
-/* Narrow mobile (320px - 380px): proportionally tuned corner radius & padding */
-@media (max-width: 380px) {
+/* Mobile (<= 639px): compact proportions for the homepage 2-column thumbnail grid */
+@media (max-width: 639px) {
   .selected-work #selected-work-grid .project-card {
-    --selected-work-card-radius: 14px;
+    --selected-work-card-radius: 12px;
   }
 
   .selected-work #selected-work-grid .project-card .project-meta {
-    padding: 13px 15px 14px;
+    padding: 10px 11px 11px;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-meta h3 {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-meta p {
+    font-size: 10.5px;
+    margin: 3px 0 0 0;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-view {
+    top: 7px;
+    right: 7px;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-view svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .selected-work #selected-work-grid .project-card .video-label {
+    bottom: 6px;
+    right: 6px;
+    padding: 3px 6px;
+    font-size: 8.5px;
+    gap: 4px;
+    border-radius: 5px;
+  }
+}
+
+/* Narrow mobile (320px - 380px): proportionally tuned corner radius & padding */
+@media (max-width: 380px) {
+  .selected-work #selected-work-grid .project-card {
+    --selected-work-card-radius: 11px;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-meta {
+    padding: 9px 9px 10px;
+  }
+
+  .selected-work #selected-work-grid .project-card .project-meta h3 {
+    font-size: 12px;
   }
 }

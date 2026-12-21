@@ -13,11 +13,11 @@ import { findStudioSettings, upsertStudioSettings } from '../repositories/settin
  */
 export async function getSettings({ strict = false } = {}) {
   try {
-    const settings = await findStudioSettings();
+    const settings = await findStudioSettings({ strict });
     if (settings) {
       return settings;
     }
-    // Database query succeeded with 0 overrides: return defaultSettings
+    // Database query succeeded with 0 overrides (or non-strict public invalid fallback): return defaultSettings
     return defaultSettings;
   } catch (err) {
     if (strict) {
@@ -31,7 +31,8 @@ export async function getSettings({ strict = false } = {}) {
 
 /**
  * Strict admin read: returns studio settings.
- * Requires verified database access; throws if database is unconfigured or failing.
+ * Allows defaultSettings only when the studio settings row is absent (0 rows).
+ * Throws if the database is unconfigured, failing, or the existing stored row is invalid.
  * @returns {Promise<object>}
  */
 export async function getAdminSettings() {
@@ -40,6 +41,8 @@ export async function getAdminSettings() {
 
 /**
  * Validates and persists studio settings into Supabase.
+ * Fails closed before writing if an existing stored settings row is invalid
+ * or cannot be verified, preventing accidental overwrite with defaults.
  * @param {object} settingsInput
  * @returns {Promise<{ ok: boolean, settings: object }>}
  */
@@ -47,6 +50,7 @@ export async function saveSettings(settingsInput) {
   if (!isSupabaseConfigured()) {
     const error = new Error('Database service is not configured. Please set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
     error.status = 503;
+    error.code = 'UNCONFIGURED';
     throw error;
   }
 
@@ -56,6 +60,9 @@ export async function saveSettings(settingsInput) {
     error.status = 400;
     throw error;
   }
+
+  // Pre-write integrity guard: fail closed if an existing row is invalid or unreachable.
+  await findStudioSettings({ strict: true });
 
   const { error } = await upsertStudioSettings(parsed.data);
 

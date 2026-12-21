@@ -25,14 +25,13 @@ describe('MONDO Phase 5D-C.2A: Global JavaScript Bundle Optimization & Hybrid Ru
       assert.equal(siteModule.DEFAULT_HYBRID_PILOT_ENABLED, false);
     });
 
-    it('manifest.json reflects optimized site.bundle.js size under 35 KB (reduced from ~135.9 KB)', () => {
+    it('manifest.json contains js/site.js with required shared modules (size budgets enforced in test/bundle-budgets.test.js)', () => {
       const manifestPath = path.join(distDir, 'manifest.json');
       assert.ok(fs.existsSync(manifestPath), 'manifest.json must exist');
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
       const siteBundle = manifest.bundles['js/site.js'];
       assert.ok(siteBundle, 'js/site.js must be present in manifest');
-      assert.ok(siteBundle.size < 35000, `site.bundle.js (${siteBundle.size} B) must be under 35,000 bytes`);
       assert.ok(siteBundle.size > 20000, `site.bundle.js (${siteBundle.size} B) must contain required shared modules`);
     });
 
@@ -160,17 +159,18 @@ describe('MONDO Phase 5D-C.2A: Global JavaScript Bundle Optimization & Hybrid Ru
   });
 
   describe('3. Build Output Integrity & Cache Safety', () => {
-    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 7 JS canonical + 7 JS hashed', () => {
+    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 6 JS canonical + 6 JS hashed', () => {
       const cssFiles = fs.readdirSync(path.join(distDir, 'css'));
       const jsFiles = fs.readdirSync(path.join(distDir, 'js'));
 
       assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS files (canonical + hashed)');
-      assert.equal(jsFiles.length, 14, 'Must have exactly 14 JS files (7 canonical + 7 hashed)');
+      assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS files (6 canonical + 6 hashed)');
 
-      const expectedCanonicalJs = ['home', 'site', 'intro', 'work', 'project', 'start', 'admin'];
+      const expectedCanonicalJs = ['home', 'site', 'intro', 'work', 'project', 'admin'];
       for (const entry of expectedCanonicalJs) {
         assert.ok(jsFiles.includes(`${entry}.bundle.js`), `${entry}.bundle.js must exist`);
       }
+      assert.equal(jsFiles.some((f) => f.startsWith('start.bundle')), false, 'Removed start bundle must not exist');
     });
 
     it('all generated bundles in manifest match their on-disk byte size', () => {

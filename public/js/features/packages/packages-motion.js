@@ -6,7 +6,7 @@
  * A. ONE-TIME SCROLL ENTRANCE
  *    Plays ONCE when the user first scrolls into the Packages presentation area
  *    (or on direct anchor navigation / page load at #packages).
- *    - Sculpted MONDO Totem: descends from above (-75px, opacity 0, scale 0.96 -> 0px, 1, 1).
+ *    - Static MONDO Brand Mark: remains completely stationary and un-animated.
  *    - Left orbital card: enters from lower-left (-100px X, +45px Y, opacity 0).
  *    - Right orbital card: enters from lower-right (+100px X, +45px Y, opacity 0).
  *    - Center featured card: rises from below (+110px Y, opacity 0, scale 0.97).
@@ -22,7 +22,7 @@
  *      (leading-edge stagger left -> right: 0, 1, 2).
  *    - Monthly -> One-off: outgoing Monthly slides RIGHT OUT, incoming One-off enters LEFT IN
  *      (exact mirror stagger right -> left: 2, 1, 0).
- *    - The Sculpted MONDO Totem remains mounted and completely stationary as the visual anchor.
+ *    - The static MONDO brand mark remains mounted and completely stationary as the visual anchor.
  *    - Outgoing snapshot layer is strictly inert, aria-hidden, non-focusable, ID-stripped,
  *      aligned dynamically via offsetTop/offsetLeft/width across all breakpoints, and fully
  *      removed on completion or rapid interruption.
@@ -31,13 +31,6 @@
 
 export const PACKAGES_MOTION_CONFIG = Object.freeze({
   entrance: Object.freeze({
-    totem: Object.freeze({
-      yOffset: -75,
-      scale: 0.96,
-      duration: 950,
-      delay: 0,
-      easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
-    }),
     sideCards: Object.freeze({
       xOffset: 100,
       yOffset: 45,
@@ -53,8 +46,6 @@ export const PACKAGES_MOTION_CONFIG = Object.freeze({
       easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
     }),
     compactDesktop: Object.freeze({
-      totemY: -64,
-      totemDuration: 920,
       sideX: 84,
       sideY: 38,
       sideDuration: 820,
@@ -64,8 +55,6 @@ export const PACKAGES_MOTION_CONFIG = Object.freeze({
       centerDelay: 210
     }),
     tablet: Object.freeze({
-      totemY: -45,
-      totemDuration: 820,
       sideX: 28,
       sideY: 32,
       sideDuration: 760,
@@ -75,8 +64,6 @@ export const PACKAGES_MOTION_CONFIG = Object.freeze({
       centerDelay: 180
     }),
     mobile: Object.freeze({
-      totemY: -36,
-      totemDuration: 760,
       sideX: 20,
       sideY: 28,
       sideDuration: 680,
@@ -219,10 +206,6 @@ function getEntranceProfile() {
   const e = PACKAGES_MOTION_CONFIG.entrance;
   if (w <= 640) {
     return {
-      totemY: e.mobile.totemY,
-      totemScale: e.totem.scale,
-      totemDuration: e.mobile.totemDuration,
-      totemDelay: e.totem.delay,
       sideX: e.mobile.sideX,
       sideY: e.mobile.sideY,
       sideDuration: e.mobile.sideDuration,
@@ -231,15 +214,11 @@ function getEntranceProfile() {
       centerScale: e.centerCard.scale,
       centerDuration: e.mobile.centerDuration,
       centerDelay: e.mobile.centerDelay,
-      easing: e.totem.easing
+      easing: e.sideCards.easing
     };
   }
   if (w <= 1023) {
     return {
-      totemY: e.tablet.totemY,
-      totemScale: e.totem.scale,
-      totemDuration: e.tablet.totemDuration,
-      totemDelay: e.totem.delay,
       sideX: e.tablet.sideX,
       sideY: e.tablet.sideY,
       sideDuration: e.tablet.sideDuration,
@@ -248,15 +227,11 @@ function getEntranceProfile() {
       centerScale: e.centerCard.scale,
       centerDuration: e.tablet.centerDuration,
       centerDelay: e.tablet.centerDelay,
-      easing: e.totem.easing
+      easing: e.sideCards.easing
     };
   }
   if (w <= 1180) {
     return {
-      totemY: e.compactDesktop.totemY,
-      totemScale: e.totem.scale,
-      totemDuration: e.compactDesktop.totemDuration,
-      totemDelay: e.totem.delay,
       sideX: e.compactDesktop.sideX,
       sideY: e.compactDesktop.sideY,
       sideDuration: e.compactDesktop.sideDuration,
@@ -265,14 +240,10 @@ function getEntranceProfile() {
       centerScale: e.centerCard.scale,
       centerDuration: e.compactDesktop.centerDuration,
       centerDelay: e.compactDesktop.centerDelay,
-      easing: e.totem.easing
+      easing: e.sideCards.easing
     };
   }
   return {
-    totemY: e.totem.yOffset,
-    totemScale: e.totem.scale,
-    totemDuration: e.totem.duration,
-    totemDelay: e.totem.delay,
     sideX: e.sideCards.xOffset,
     sideY: e.sideCards.yOffset,
     sideDuration: e.sideCards.duration,
@@ -281,7 +252,7 @@ function getEntranceProfile() {
     centerScale: e.centerCard.scale,
     centerDuration: e.centerCard.duration,
     centerDelay: e.centerCard.delay,
-    easing: e.totem.easing
+    easing: e.sideCards.easing
   };
 }
 
@@ -367,7 +338,7 @@ function isStageSufficientlyVisible(stage) {
   }
   const rect = stage.getBoundingClientRect();
   const winH = window.innerHeight || 800;
-  // Require at least ~140px (or 22% of viewport on shorter screens) of the cards/totem
+  // Require at least ~140px (or 22% of viewport on shorter screens) of the packages
   // presentation stage to have entered the viewport, never merely the section heading.
   const entryBuffer = Math.min(140, Math.round(winH * 0.22));
   return rect.top <= (winH - entryBuffer) && rect.bottom > 60;
@@ -385,8 +356,8 @@ function isIntroOrVeilActive(root) {
 }
 
 /**
- * Plays the one-time scroll entrance animation across the Sculpted MONDO Totem
- * and the three orbital package cards.
+ * Plays the one-time scroll entrance animation across the three orbital package cards
+ * (the static MONDO brand mark remains completely stationary).
  *
  * @param {object} [options]
  * @param {HTMLElement} options.stage - Packages stage container (#packages-stage)
@@ -428,35 +399,15 @@ export function playPackagesEntrance({ stage, grid } = {}) {
     return Promise.resolve();
   }
 
-  const totemRig = typeof stage.querySelector === 'function'
-    ? stage.querySelector('.packages-totem-rig')
-    : null;
-
   const profile = getEntranceProfile();
-  const animatedEls = totemRig ? [totemRig, ...cards] : [...cards];
+  const animatedEls = [...cards];
   const anims = [];
 
   setWillChange(animatedEls, 'transform, opacity');
 
-  // Attach all animations with `fill: 'backwards'` BEFORE removing `.is-awaiting-entrance`
+  // Attach all card animations with `fill: 'backwards'` BEFORE removing `.is-awaiting-entrance`
   // so delayed side/center cards hold opacity: 0 during their stagger delay without flickering.
-  if (totemRig && typeof totemRig.animate === 'function') {
-    try {
-      const totemAnim = totemRig.animate(
-        [
-          { translate: `0px ${profile.totemY}px 0`, opacity: 0, scale: String(profile.totemScale) },
-          { translate: '0px 0px 0', opacity: 1, scale: '1' }
-        ],
-        {
-          duration: profile.totemDuration,
-          delay: profile.totemDelay,
-          easing: profile.easing,
-          fill: 'backwards'
-        }
-      );
-      anims.push(totemAnim);
-    } catch { }
-  }
+  // The static Packages brand mark remains completely stationary and un-animated.
 
   // Left card (Card 1): enters from lower-left
   try {
@@ -725,7 +676,7 @@ export function initPackagesMotion({
  * - Monthly -> One-off (toMonthly = false):
  *     outgoing Monthly slides RIGHT OUT (0 -> +dist), incoming One-off enters LEFT IN (-dist -> 0)
  *     with exact mirror stagger right -> left (card 2, 1, 0).
- * - Sculpted MONDO Totem remains mounted and completely stationary throughout.
+ * - Static MONDO brand mark remains mounted and completely stationary throughout.
  *
  * @param {object} [options]
  * @param {HTMLElement} options.stage - Packages stage container (#packages-stage)
@@ -793,7 +744,7 @@ export function transitionPackageGroups({ stage, grid, toMonthly, renderNext, on
       outgoingClone.setAttribute('data-transition-layer', 'outgoing');
 
       // Align pixel-perfect over #packages-grid across desktop, tablet, and mobile
-      // (crucial on <= 1023px where freestanding totem sits above #packages-grid)
+      // (crucial on <= 1023px where freestanding brand mark sits above #packages-grid)
       if (outgoingClone.style) {
         if (typeof grid.offsetTop === 'number') {
           outgoingClone.style.top = `${grid.offsetTop}px`;

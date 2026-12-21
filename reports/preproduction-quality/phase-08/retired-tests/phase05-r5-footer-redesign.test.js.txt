@@ -1,0 +1,246 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import app from '../server.js';
+import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import { updateFooterSocials } from '../public/js/shared/footer-socials.js';
+import {
+  updateFooterSocials as homeUpdateFooterSocials,
+  mountHome,
+  unmountHome
+} from '../public/js/features/home/home-page.js';
+import { initNavigation } from '../public/js/features/navigation/navigation.js';
+import { isSameDocumentLink, isEligibleLink } from '../public/js/features/transitions/quiet-mark.js';
+
+const ROOT_DIR = process.cwd();
+const PUBLIC_HTML_PAGES = [
+  'public/index.html',
+  'public/work/index.html',
+  'public/work/project.html',
+  'public/privacy/index.html'
+];
+
+function extractFooter(html, fileLabel) {
+  const match = html.match(/<footer\s+class="site-footer container">([\s\S]*?)<\/footer>/);
+  assert.ok(match, `${fileLabel} must contain <footer class="site-footer container">`);
+  return match[1];
+}
+
+describe('MONDO Phase 05-R5 — Minimal Footer Redesign & Studio Access Removal (Refined in Phase 05-R6)', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('1. Removes oversized footer watermark (.footer-bg-mark / .footer-bg-logo) while preserving original footer brand artwork across all public pages and CSS', () => {
+    const footerCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/layout/footer.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    for (const [label, css] of [
+      ['footer.css', footerCss],
+      ['overrides.css', overridesCss],
+      ['style.bundle.css', styleBundle]
+    ]) {
+      assert.equal(css.includes('footer-bg-mark'), false, `${label} must not reference .footer-bg-mark`);
+      assert.equal(css.includes('footer-bg-logo'), false, `${label} must not reference .footer-bg-logo`);
+    }
+
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      assert.equal(footer.includes('footer-bg-mark'), false, `${rel} footer must not include .footer-bg-mark`);
+      assert.equal(footer.includes('footer-bg-logo'), false, `${rel} footer must not include .footer-bg-logo`);
+
+      // Original MONDO mark and wordmark assets preserved
+      assert.match(footer, /<a class="brand footer-brand" href="\/" aria-label="MONDO home">/);
+      assert.match(footer, /<img[^>]+src="\/assets\/mondo-mark\.webp"[^>]+class="brand-mark"/);
+      assert.match(footer, /<img[^>]+src="\/assets\/mondo-wordmark\.svg"[^>]+class="brand-wordmark"/);
+
+      // Legacy tagline copy removed across all pages
+      assert.equal(footer.includes('Good games deserve'), false, `${rel} footer must remove legacy tagline`);
+      assert.equal(footer.includes('Made for the next click'), false, `${rel} footer must remove bottom tagline`);
+    }
+  });
+
+  it('2. Completely removes Studio access link, icon, and /admin anchor from every public footer while keeping /admin/ and Admin auth functional', async () => {
+    const footerCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/layout/footer.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    assert.equal(footerCss.includes('.footer-bottom>a'), false, 'footer.css must remove unused .footer-bottom>a rule');
+    assert.equal(footerCss.includes('.footer-bottom a:hover'), false, 'footer.css must remove unused .footer-bottom a:hover rule');
+    assert.equal(styleBundle.includes('.footer-bottom>a'), false, 'style.bundle.css must not contain .footer-bottom>a');
+
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      assert.doesNotMatch(footer, /studio\s+access/i, `${rel} footer must not contain Studio access text`);
+      assert.doesNotMatch(footer, /href=["']\/admin\/?["']/i, `${rel} footer must not link to /admin`);
+
+      const bottomMatch = footer.match(/<div class="footer-bottom">([\s\S]*?)<\/div>/);
+      assert.ok(bottomMatch, `${rel} must contain .footer-bottom`);
+      const bottomHtml = bottomMatch[1].trim();
+      assert.match(bottomHtml, /© <span id="footer-year">2026<\/span> MONDO/);
+      assert.equal(bottomHtml.includes('<button'), false, `${rel} .footer-bottom must contain no buttons`);
+      assert.equal(bottomHtml.includes('<svg'), false, `${rel} .footer-bottom must contain no arrow SVG`);
+    }
+
+    // Verify /admin and /admin/ remain accessible directly via URL with no-store headers
+    for (const route of ['/admin', '/admin/']) {
+      const res = await fetch(`${baseUrl}${route}`);
+      assert.equal(res.status, 200, `${route} must remain accessible (HTTP 200)`);
+      assert.match(res.headers.get('cache-control') || '', /no-store/);
+      const body = await res.text();
+      assert.match(body, /id="admin-root"/);
+      assert.match(body, /admin\.bundle\.js/);
+    }
+
+    const sessionRes = await fetch(`${baseUrl}/api/v1/session`);
+    assert.equal(sessionRes.status, 200);
+    const sessionJson = await sessionRes.json();
+    assert.equal(sessionJson.authenticated, false);
+
+    const adminAuthSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/admin/auth.js'), 'utf8');
+    assert.match(adminAuthSrc, /STUDIO ACCESS/);
+    assert.match(adminAuthSrc, /id="login-form"/);
+  });
+
+  it('3. Preserves Privacy link, dynamic year behavior, and Quiet Mark routing', () => {
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      assert.match(footer, /<nav class="footer-nav" aria-label="Footer navigation">/);
+      assert.match(footer, /<a class="footer-privacy-link" href="\/privacy">Privacy<\/a>/);
+      assert.equal((footer.match(/href="\/privacy"/g) || []).length, 1, `${rel} must have exactly 1 Privacy link`);
+    }
+
+    const yearNode = { textContent: '2026' };
+    const mockRoot = {
+      querySelector: () => null,
+      getElementById: (id) => (id === 'footer-year' ? yearNode : null)
+    };
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.document = { documentElement: { classList: { contains: () => false } }, getElementById: () => null, querySelector: () => null };
+    globalThis.window = { location: { hash: '' }, addEventListener: () => {} };
+    try {
+      initNavigation({ root: mockRoot });
+      assert.equal(yearNode.textContent, String(new Date().getFullYear()));
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+
+    const prevLoc = globalThis.location;
+    const mkAnchor = (href, raw) => ({
+      href,
+      getAttribute: (k) => (k === 'href' ? raw : null),
+      hasAttribute: () => false
+    });
+    try {
+      globalThis.location = new URL('http://localhost:3005/');
+      const privacyAnchor = mkAnchor('http://localhost:3005/privacy', '/privacy');
+      assert.equal(isSameDocumentLink(privacyAnchor), false);
+      assert.equal(isEligibleLink(privacyAnchor), true, '/privacy must cross-navigate from /');
+    } finally {
+      globalThis.location = prevLoc;
+    }
+  });
+
+  it('4. Safely disables obsolete footer-social link injection (superseded in Phase 05-R6) while keeping Studio settings intact', async () => {
+    assert.equal(homeUpdateFooterSocials, updateFooterSocials, 'home-page.js must re-export shared updateFooterSocials');
+
+    const socialEl = {
+      innerHTML: '<a href="https://discord.gg/old">Discord</a>',
+      hidden: false,
+      setAttribute() {}
+    };
+    const mockRoot = { querySelector: (sel) => (sel === '.footer-social-links' ? socialEl : null) };
+
+    updateFooterSocials({
+      discordUrl: 'https://discord.gg/mondo-studio',
+      xUrl: 'https://x.com/mondo_studio',
+      email: 'hello@mondo.studio'
+    }, mockRoot);
+    assert.equal(socialEl.innerHTML, '', 'updateFooterSocials must never inject social links into the footer in Phase 05-R6');
+    assert.equal(socialEl.hidden, true);
+
+    const homeBody = { dataset: {} };
+    const homeRoot = {
+      body: homeBody,
+      documentElement: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    await mountHome({
+      root: homeRoot,
+      fetchContent: async () => ({
+        ok: true,
+        projects: defaultProjects,
+        settings: { ...defaultSettings, discordUrl: 'https://discord.gg/mondo-studio' }
+      })
+    });
+    unmountHome({ root: homeRoot });
+  });
+
+  it('5. Defines clean desktop/mobile responsive rules, accessible focus rings, and 44px mobile touch targets', () => {
+    const footerCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/layout/footer.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    assert.match(footerCss, /\.site-footer\s*\{[\s\S]*font-family:\s*var\(--font-body\);/);
+    assert.equal(/\.site-footer\s*\{[^}]*overflow:\s*hidden/.test(footerCss), false);
+    assert.match(footerCss, /\.footer-top\s*\{[\s\S]*display:\s*flex;[\s\S]*justify-content:\s*space-between;/);
+    assert.match(footerCss, /\.footer-privacy-link:focus-visible\s*\{[\s\S]*outline:\s*2px solid var\(--color-ice\);/);
+    assert.match(overridesCss, /\.footer-top\s*\{[\s\S]*flex-direction:\s*column;/);
+    assert.match(overridesCss, /\.footer-privacy-link\s*\{[\s\S]*min-height:\s*44px;/);
+    assert.match(styleBundle, /\.footer-nav\{display:flex/);
+  });
+
+  it('6. Preserves CTA banner visual/structural parity, bundle budget (<35KB), and retired route 404 isolation', async () => {
+    for (const [rel, expectedHref] of [
+      ['public/index.html', '#contact-mondo'],
+      ['public/work/index.html', '/#contact-mondo'],
+      ['public/work/project.html', '/#contact-mondo']
+    ]) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const bannerMatch = html.match(/<section class="cta-banner">([\s\S]*?)<\/section>/);
+      assert.ok(bannerMatch, `${rel} must preserve .cta-banner`);
+      const banner = bannerMatch[1];
+      assert.match(banner, /YOUR NEXT CHAPTER/);
+      assert.match(banner, /Got a game<br \/>worth showing\?/);
+      assert.match(banner, /Let’s make it stand out/);
+      assert.match(banner, new RegExp(`href="${expectedHref.replace('/', '\\/')}"`));
+      assert.match(banner, /<div class="cta-art" aria-hidden="true">[\s\S]*\/assets\/mondo-mark\.webp"[^>]+width="400"[^>]+height="570"/);
+    }
+
+    const homeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/home.css'), 'utf8');
+    assert.match(homeCss, /\.cta-banner\s*\{[\s\S]*border:\s*1px solid var\(--color-border\);[\s\S]*min-height:\s*340px;[\s\S]*padding:\s*48px 48px;[\s\S]*background-color:\s*#08090b;/);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/dist/manifest.json'), 'utf8'));
+    assert.ok(manifest.bundles['js/site.js'].size < 35000, `site.bundle.js must remain < 35,000 bytes (got ${manifest.bundles['js/site.js'].size})`);
+
+    const startRes = await fetch(`${baseUrl}/start`, { redirect: 'manual' });
+    assert.equal(startRes.status, 404);
+    const enqRes = await fetch(`${baseUrl}/api/v1/enquiries`, { method: 'POST', headers: { origin: baseUrl } });
+    assert.equal(enqRes.status, 404);
+  });
+});

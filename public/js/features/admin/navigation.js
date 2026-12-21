@@ -27,6 +27,12 @@ export function bindNavigationEvents(rootContainer, store, context = {}) {
         return;
       }
 
+      if (state.deleting) {
+        store.notice('Wait until the project deletion completes before switching sections.', true);
+        syncNotices(store);
+        return;
+      }
+
       if (state.uploading) {
         store.notice('Wait until the active upload completes before switching sections.', true);
         syncNotices(store);
@@ -53,6 +59,11 @@ export function bindNavigationEvents(rootContainer, store, context = {}) {
   // Sign out buttons (desktop sidebar & mobile top utility bar)
   const triggerLogout = async () => {
     const state = store.getState();
+    if (state.deleting) {
+      store.notice('Wait until the project deletion completes before signing out.', true);
+      syncNotices(store);
+      return;
+    }
     if ((state.dirty || hasUnsavedProjectChanges(state)) && !confirmSignOutWithUnsavedChanges()) {
       return;
     }

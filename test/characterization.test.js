@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../server.js';
 import { escapeHtml, renderProjectCard } from '../public/js/site.js';
-import { defaultProjects, defaultSettings } from '../lib/defaults.js';
+import { defaultSettings } from '../src/config/defaults.js';
+import { TEST_PROJECTS } from './fixtures/projects.fixture.js';
 import { getProjects, getProjectBySlug, getSettings } from '../lib/content.js';
 
 let server;
@@ -39,8 +40,8 @@ test('API handlers enforce HTTP method constraints with 405 and Allow header', a
   }
 });
 
-// 2. HTTP 415 on /api/v1/enquiries when Content-Type is not application/json
-test('POST /api/v1/enquiries rejects non-JSON content-type with 415', async () => {
+// 2. HTTP 404 on removed /api/v1/enquiries endpoint after Phase 04B legacy removal
+test('POST /api/v1/enquiries returns 404 after permanent endpoint removal', async () => {
   const res = await fetch(`${baseUrl}/api/v1/enquiries`, {
     method: 'POST',
     headers: {
@@ -49,9 +50,9 @@ test('POST /api/v1/enquiries rejects non-JSON content-type with 415', async () =
     },
     body: 'plain-text'
   });
-  assert.equal(res.status, 415);
+  assert.equal(res.status, 404);
   const json = await res.json();
-  assert.equal(json.error, 'Invalid request.');
+  assert.match(json.error, /not found/i);
 });
 
 // 3. /api/v1/media rejects invalid or malformed keys with 404
@@ -86,33 +87,31 @@ test('escapeHtml safely escapes XML/HTML control characters', () => {
 });
 
 // 6. renderProjectCard output characterization
-test('renderProjectCard generates expected markup and local srcset', () => {
-  const localProject = defaultProjects[0]; // rainbow-orchard
+test('renderProjectCard generates expected markup and metadata-driven srcset', () => {
+  const localProject = TEST_PROJECTS[0]; // rainbow-orchard with explicit metadata
   const html = renderProjectCard(localProject, 0);
 
   assert.match(html, /class="project-card"/);
   assert.match(html, /href="\/work\/rainbow-orchard"/);
   assert.match(html, /rainbow-orchard-small\.webp 800w/);
   assert.match(html, /loading="eager"/); // index 0 is eager
-  assert.match(html, /class="concept-label"/);
+  assert.doesNotMatch(html, /class="concept-label"/);
 
-  const lazyProject = defaultProjects[4]; // 5th item
+  const lazyProject = TEST_PROJECTS[4]; // 5th item
   const lazyHtml = renderProjectCard(lazyProject, 4);
   assert.match(lazyHtml, /loading="lazy"/);
 });
 
-// 7. Content repository read contracts
-test('content module falls back gracefully to defaults when database is unconfigured', async () => {
-  const projects = await getProjects(false);
-  assert.equal(projects.length, 5);
-  assert.equal(projects[0].slug, 'rainbow-orchard');
-
-  const single = await getProjectBySlug('cat-battle');
-  assert.ok(single);
-  assert.equal(single.title, 'Cat Battles');
-
-  const missing = await getProjectBySlug('non-existent-project');
-  assert.equal(missing, null);
+// 7. Content repository read contracts (P06-FIX-C: projects fail closed 503; settings keep default fallback)
+test('content module rejects projects with 503 when database is unconfigured while keeping settings fallback', async () => {
+  await assert.rejects(
+    () => getProjects(false),
+    (err) => err.status === 503 && err.code === 'PROJECTS_UNAVAILABLE'
+  );
+  await assert.rejects(
+    () => getProjectBySlug('cat-battle'),
+    (err) => err.status === 503 && err.code === 'PROJECTS_UNAVAILABLE'
+  );
 
   const settings = await getSettings();
   assert.equal(settings.packages.length, 6);

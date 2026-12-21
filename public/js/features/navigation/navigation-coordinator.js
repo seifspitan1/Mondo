@@ -58,6 +58,7 @@ import {
 } from './route-registry.js';
 
 import { fetchRouteHtml } from './html-loader.js';
+import { escapeHtml } from '../../shared/dom.js';
 
 /**
  * Observable Effects 4-State Certainty Model (R2-01).
@@ -234,13 +235,13 @@ export function createNavigationCoordinator(options = {}) {
         if (routeType === 'project') {
           const host = document.querySelector('#project-error-host') || document.querySelector('#main');
           if (host) {
-            host.innerHTML = `<div class="project-error-boundary"><h2>Unable to load project</h2><p>${errorInfo?.message || 'An error occurred'}</p></div>`;
+            host.innerHTML = `<div class="project-error-boundary"><h2>Unable to load project</h2><p>${escapeHtml(errorInfo?.message || 'An error occurred')}</p></div>`;
             return true;
           }
         } else {
           const host = document.querySelector('#work-grid') || document.querySelector('#main');
           if (host) {
-            host.innerHTML = `<div class="work-error-boundary"><h2>Unable to load work portfolio</h2><p>${errorInfo?.message || 'An error occurred'}</p></div>`;
+            host.innerHTML = `<div class="work-error-boundary"><h2>Unable to load work portfolio</h2><p>${escapeHtml(errorInfo?.message || 'An error occurred')}</p></div>`;
             return true;
           }
         }

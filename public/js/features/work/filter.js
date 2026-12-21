@@ -1,6 +1,15 @@
 import { icons } from '../../shared/icons.js';
-import { renderProjectCard } from './card.js';
+import { escapeHtml } from '../../shared/dom.js';
+import { renderProjectCard, buildProjectImageAttrs } from './card.js';
 import { setupTrailerPreviews, stopActiveTrailerPreview } from './trailer-preview.js';
+
+export const CATALOG_STATES = Object.freeze({
+  LOADING: 'loading',
+  LOADED: 'loaded',
+  EMPTY: 'empty',
+  PARTIAL: 'partial',
+  UNAVAILABLE: 'unavailable'
+});
 
 /**
  * Pure filter function filtering projects by category and optional limit.
@@ -17,20 +26,93 @@ export function filterProjects(projects, category = 'All', limit = null) {
 }
 
 /**
- * Pure generator for the empty-state work grid markup.
- * @param {string} filter - Current category filter name
+ * Pure generator for the calm empty-state work grid markup.
+ * Distinguishes an empty published catalog from a category filter with zero matches.
+ * @param {string} [filter='All'] - Current category filter name
+ * @param {object} [options]
+ * @param {boolean} [options.hasProjects=false] - Whether published projects exist in the catalog
  * @returns {string} HTML string
  */
-export function renderWorkEmptyState(filter) {
+export function renderWorkEmptyState(filter = 'All', { hasProjects = false } = {}) {
+  const isAll = !filter || filter === 'All';
   const isTrailers = filter === 'Trailers';
+  const heading = isAll && !hasProjects
+    ? 'No projects published yet.'
+    : isTrailers
+      ? 'Something worth pressing play on.'
+      : 'No projects in this category yet.';
+  const body = isTrailers
+    ? 'Trailer projects will appear here as they’re added to the studio.'
+    : 'New creative projects will appear here as they’re added to the studio.';
+  const cta = isTrailers ? 'Let’s talk about your trailer' : 'Let’s talk about your project';
   return `
     <div class="empty-state" style="grid-column: 1 / -1;">
       ${icons.clapperboard(32)}
-      <h3>${isTrailers ? 'Something worth pressing play on.' : 'The next creative chapter.'}</h3>
-      <p>${isTrailers ? 'Trailer projects will appear here as they’re added to the studio.' : 'New creative projects will appear here as they’re added to the studio.'}</p>
-      <a class="text-link" href="/#contact-mondo">Let’s talk about your trailer ${icons.arrowUpRight(17)}</a>
+      <h3>${heading}</h3>
+      <p>${body}</p>
+      <a class="text-link" href="/#contact-mondo">${cta} ${icons.arrowUpRight(17)}</a>
     </div>
   `;
+}
+
+/**
+ * Renders neutral geometry-reserving loading placeholders into a project grid.
+ * Contains no project titles, images, or fake portfolio content.
+ * @param {HTMLElement} grid
+ */
+export function renderWorkLoadingState(grid) {
+  if (!grid) return;
+  stopActiveTrailerPreview();
+  if (grid.dataset) {
+    grid.dataset.catalogState = CATALOG_STATES.LOADING;
+  }
+  if (typeof grid.setAttribute === 'function') {
+    grid.setAttribute('aria-busy', 'true');
+    grid.setAttribute('aria-label', 'Loading projects');
+  }
+  grid.innerHTML =
+    '<div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>' +
+    '<div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>' +
+    '<div class="work-skeleton" aria-hidden="true"><div class="work-skeleton__media"></div><div class="work-skeleton__meta"></div></div>';
+}
+
+/**
+ * Renders a recoverable unavailable state with an explicit Retry action.
+ * Never presents a database/API failure as an empty catalog.
+ * @param {HTMLElement} grid
+ * @param {object} [options]
+ * @param {string} [options.message]
+ * @param {Function|null} [options.onRetry]
+ */
+export function renderWorkUnavailableState(grid, { message = '', onRetry = null } = {}) {
+  if (!grid) return;
+  stopActiveTrailerPreview();
+  if (grid.dataset) {
+    grid.dataset.catalogState = CATALOG_STATES.UNAVAILABLE;
+  }
+  if (typeof grid.removeAttribute === 'function') {
+    grid.removeAttribute('aria-busy');
+    grid.removeAttribute('aria-label');
+  }
+  const safeMessage = escapeHtml(
+    message || 'Portfolio projects are temporarily unavailable. Please try again.'
+  );
+  grid.innerHTML = `
+    <div class="empty-state work-unavailable-state" role="alert" style="grid-column: 1 / -1;">
+      ${icons.clapperboard(32)}
+      <h3>Projects temporarily unavailable.</h3>
+      <p>${safeMessage}</p>
+      <button type="button" class="button button-outline button-small work-retry-btn">Try again</button>
+    </div>
+  `;
+  const retryBtn = grid.querySelector ? grid.querySelector('.work-retry-btn') : null;
+  if (retryBtn && typeof onRetry === 'function' && typeof retryBtn.addEventListener === 'function') {
+    retryBtn.addEventListener('click', onRetry);
+  }
+}
+
+function buildPartialNoticeMarkup(withRetry = false) {
+  return `<div class="work-partial-notice" role="status"><p>Some projects could not be loaded right now. Showing available work.</p>${withRetry ? '<button type="button" class="button button-outline button-small work-retry-btn">Try again</button>' : ''}</div>`;
 }
 
 /** Homepage Selected Work grid id. */
@@ -48,24 +130,62 @@ function isEagerGridFor(grid, options = {}) {
 }
 
 /**
- * Renders filtered project cards or empty state into the target grid element.
+ * Renders filtered project cards, partial notice, or empty state into the target grid element.
  * Phase 05-R7: no default limit — every project in the supplied (already
  * published-only) collection that matches the filter is rendered.
  * @param {HTMLElement} grid - Target DOM grid element
  * @param {Array<object>} projects - Projects list
  * @param {string} [filter='All'] - Category filter
  * @param {number|null} [limit=null] - Optional explicit maximum (null = show all)
+ * @param {object} [options]
+ * @param {string} [options.catalogState='loaded']
+ * @param {Function|null} [options.onRetry=null]
  */
 export function renderFilteredProjectsGrid(grid, projects, filter = 'All', limit = null, options = {}) {
   if (!grid) return;
   stopActiveTrailerPreview();
+
+  const isPartial = options.catalogState === CATALOG_STATES.PARTIAL;
+  const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
+  const visibleTotal = filterProjects(projects, 'All', null).length;
   const displayList = filterProjects(projects, filter, limit);
+
+  if (typeof grid.removeAttribute === 'function') {
+    grid.removeAttribute('aria-busy');
+    grid.removeAttribute('aria-label');
+  }
+
   if (displayList.length > 0) {
     const isEagerGrid = isEagerGridFor(grid, options);
-    grid.innerHTML = displayList.map((p, i) => renderProjectCard(p, i, { eager: isEagerGrid ? i < 3 : false })).join('');
+    const notice = isPartial ? buildPartialNoticeMarkup(Boolean(onRetry)) : '';
+    grid.innerHTML = notice + displayList.map((p, i) => renderProjectCard(p, i, {
+      eager: isEagerGrid ? i < 3 : false,
+      fetchPriority: isEagerGrid && i === 0 ? 'high' : undefined
+    })).join('');
+    if (grid.dataset) {
+      grid.dataset.catalogState = isPartial ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
+    }
+    if (isPartial && onRetry && grid.querySelector) {
+      const retryBtn = grid.querySelector('.work-retry-btn');
+      if (retryBtn && typeof retryBtn.addEventListener === 'function') {
+        retryBtn.addEventListener('click', onRetry);
+      }
+    }
     setupTrailerPreviews(grid);
+  } else if (isPartial) {
+    // Active filter has zero matches in an incomplete catalog: keep it recoverable, not definitively empty.
+    renderWorkUnavailableState(grid, {
+      message: 'Some projects could not be loaded right now, so this category cannot be verified.',
+      onRetry
+    });
+    if (grid.dataset) {
+      grid.dataset.catalogState = CATALOG_STATES.PARTIAL;
+    }
   } else {
-    grid.innerHTML = renderWorkEmptyState(filter);
+    grid.innerHTML = renderWorkEmptyState(filter, { hasProjects: visibleTotal > 0 });
+    if (grid.dataset) {
+      grid.dataset.catalogState = CATALOG_STATES.EMPTY;
+    }
   }
 }
 
@@ -78,38 +198,6 @@ function categoryFromLabel(label) {
   if (label === 'Game thumbnail') return 'Thumbnails';
   if (label === 'Game trailer') return 'Trailers';
   return '';
-}
-
-/**
- * Reads the minimal project records represented by cards already rendered in a grid
- * (e.g. the static server-rendered fallback cards). Used so that category filters
- * work before API hydration and when the API request fails, without exposing any
- * project that is not already present in the markup.
- * @param {HTMLElement|null} grid
- * @returns {Array<{slug: string, title: string, image: string, category: string}>}
- */
-export function readRenderedProjectCards(grid) {
-  if (!grid || typeof grid.querySelectorAll !== 'function') return [];
-  const records = [];
-  for (const card of Array.from(grid.querySelectorAll('.project-card'))) {
-    const href = card.getAttribute ? (card.getAttribute('href') || card.getAttribute('data-href') || '') : '';
-    const slugMatch = href.match(/^\/work\/([^/?#]+)$/);
-    if (!slugMatch) continue;
-    const titleEl = card.querySelector ? card.querySelector('h3') : null;
-    const imgEl = card.querySelector ? card.querySelector('img') : null;
-    const labelEl = card.querySelector ? card.querySelector('.project-meta p') : null;
-    const category = (card.getAttribute && card.getAttribute('data-category')) ||
-      categoryFromLabel(labelEl ? (labelEl.textContent || '').trim() : '');
-    let slug = slugMatch[1];
-    try { slug = decodeURIComponent(slug); } catch { /* keep raw slug */ }
-    records.push({
-      slug,
-      title: titleEl ? (titleEl.textContent || '').trim() : '',
-      image: imgEl && imgEl.getAttribute ? (imgEl.getAttribute('src') || '') : '',
-      category
-    });
-  }
-  return records;
 }
 
 /**
@@ -128,10 +216,17 @@ function cardMatchesProject(card, p) {
     categoryFromLabel(labelEl ? (labelEl.textContent || '').trim() : '');
   const hasVideoBadge = Boolean(card.querySelector && card.querySelector('.video-label'));
   const cardVideo = card.getAttribute ? (card.getAttribute('data-video-src') || card.getAttribute('data-video') || '') : '';
+  const expectedImg = buildProjectImageAttrs(p, { context: 'card' });
+  const srcSetMatches =
+    !expectedImg.isDynamicResponsive ||
+    !imgEl ||
+    typeof imgEl.getAttribute !== 'function' ||
+    imgEl.getAttribute('srcset') === expectedImg.srcset;
   return Boolean(
     href === `/work/${p.slug}` &&
     (!titleEl || titleEl.textContent.trim() === p.title) &&
     (!imgEl || imgEl.getAttribute('src') === p.image) &&
+    srcSetMatches &&
     (!cardCategory || cardCategory === p.category) &&
     hasVideoBadge === Boolean(p.video) &&
     (!(p.category === 'Trailers' && p.video) || cardVideo === p.video)
@@ -139,58 +234,31 @@ function cardMatchesProject(card, p) {
 }
 
 /**
- * Whether the grid currently shows the empty-state block.
- * @param {HTMLElement} grid
- * @returns {boolean}
- */
-function gridHasEmptyState(grid) {
-  if (typeof grid.querySelector === 'function') {
-    return Boolean(grid.querySelector('.empty-state'));
-  }
-  return /class="empty-state"/.test(grid.innerHTML || '');
-}
-
-/**
- * Reconciles the grid's current cards with the expected filtered collection.
- * - Exact match: no DOM changes (no image re-creation / layout shift).
- * - Current cards are an in-order prefix of the expected list (e.g. the 3 static
- *   fallback cards followed by additional published projects): only the missing
- *   cards are appended, so already-loaded thumbnails are never recreated.
- * - Anything else (reorder, hidden project removed, empty state, changed data):
- *   full deterministic re-render. Never produces duplicates.
+ * Reconciles the grid when already showing exact matching cards; otherwise renders deterministically.
  * @param {HTMLElement} grid
  * @param {Array<object>} projects
  * @param {string} filter
  * @param {number|null} limit
+ * @param {object} options
  */
-function reconcileProjectsGrid(grid, projects, filter, limit) {
+function reconcileProjectsGrid(grid, projects, filter, limit, options = {}) {
   const expected = filterProjects(projects, filter, limit);
-  const cards = Array.from(grid.querySelectorAll('.project-card'));
-  const isPrefix = cards.length > 0 &&
-    cards.length <= expected.length &&
-    !gridHasEmptyState(grid) &&
+  const currentState = grid.dataset ? grid.dataset.catalogState : '';
+  const desiredState = options.catalogState === CATALOG_STATES.PARTIAL
+    ? CATALOG_STATES.PARTIAL
+    : (expected.length > 0 ? CATALOG_STATES.LOADED : CATALOG_STATES.EMPTY);
+  const cards = typeof grid.querySelectorAll === 'function'
+    ? Array.from(grid.querySelectorAll('.project-card'))
+    : [];
+  const exactMatch =
+    currentState === desiredState &&
+    cards.length > 0 &&
+    cards.length === expected.length &&
     cards.every((card, idx) => cardMatchesProject(card, expected[idx]));
 
-  if (!isPrefix) {
-    renderFilteredProjectsGrid(grid, projects, filter, limit);
-    return;
+  if (!exactMatch) {
+    renderFilteredProjectsGrid(grid, projects, filter, limit, options);
   }
-  if (cards.length === expected.length) return;
-
-  const isEagerGrid = isEagerGridFor(grid);
-  const html = expected
-    .slice(cards.length)
-    .map((p, i) => {
-      const index = cards.length + i;
-      return renderProjectCard(p, index, { eager: isEagerGrid ? index < 3 : false });
-    })
-    .join('');
-  if (typeof grid.insertAdjacentHTML === 'function') {
-    grid.insertAdjacentHTML('beforeend', html);
-  } else {
-    grid.innerHTML += html;
-  }
-  setupTrailerPreviews(grid);
 }
 
 /** Current filter data per grid, so re-hydration updates already-bound listeners. */
@@ -198,15 +266,17 @@ const filterStateByGrid = new WeakMap();
 
 /**
  * Binds category filter buttons (idempotent) and reconciles the homepage grid
- * with the supplied collection. May be called repeatedly on the same grid
- * (e.g. first with static fallback records, then with fresh API data); bound
- * listeners always read the most recently supplied collection.
+ * with the supplied collection and explicit catalog state.
+ * During `loading` or `unavailable`, clicking a filter updates the active button
+ * and invokes `onFilterChange` without rendering a false empty state.
  * @param {Array<object>} projects - Projects data array (published-only, ordered)
  * @param {object} [options]
  * @param {Document|HTMLElement} [options.root=document]
  * @param {string} [options.selector='.selected-work .filter-list button']
  * @param {string} [options.gridId='selected-work-grid']
  * @param {number|null} [options.limit=null] - Optional explicit maximum (null = show all)
+ * @param {string} [options.catalogState='loaded']
+ * @param {Function|null} [options.onRetry=null]
  * @param {Function} [options.onFilterChange]
  */
 export function setupWorkFilter(projects, {
@@ -214,6 +284,8 @@ export function setupWorkFilter(projects, {
   selector = '.selected-work .filter-list button',
   gridId = HOME_WORK_GRID_ID,
   limit = null,
+  catalogState = CATALOG_STATES.LOADED,
+  onRetry = null,
   onFilterChange
 } = {}) {
   const filterBtns = root.querySelectorAll(selector);
@@ -221,13 +293,18 @@ export function setupWorkFilter(projects, {
   if (!grid || !filterBtns.length) return;
 
   const list = Array.isArray(projects) ? projects : [];
-  filterStateByGrid.set(grid, { projects: list, limit, onFilterChange });
+  filterStateByGrid.set(grid, { projects: list, limit, catalogState, onRetry, onFilterChange });
 
-  if (grid.id === HOME_WORK_GRID_ID && typeof grid.querySelectorAll === 'function') {
+  const isPendingOrDown =
+    catalogState === CATALOG_STATES.LOADING || catalogState === CATALOG_STATES.UNAVAILABLE;
+
+  if (!isPendingOrDown && grid.id === HOME_WORK_GRID_ID && typeof grid.querySelectorAll === 'function') {
     const activeBtn = Array.from(filterBtns).find((b) => b.classList && b.classList.contains('active'));
     const activeFilter = activeBtn && activeBtn.getAttribute ? (activeBtn.getAttribute('data-filter') || 'All') : 'All';
-    reconcileProjectsGrid(grid, list, activeFilter, limit);
-    setupTrailerPreviews(grid);
+    reconcileProjectsGrid(grid, list, activeFilter, limit, { catalogState, onRetry });
+    if (filterProjects(list, activeFilter, limit).length > 0) {
+      setupTrailerPreviews(grid);
+    }
   }
 
   filterBtns.forEach((btn) => {
@@ -242,9 +319,14 @@ export function setupWorkFilter(projects, {
       btn.classList.add('active');
       btn.setAttribute('aria-pressed', 'true');
 
-      const state = filterStateByGrid.get(grid) || { projects: list, limit, onFilterChange };
+      const state = filterStateByGrid.get(grid) || { projects: list, limit, catalogState, onRetry, onFilterChange };
       const filter = btn.getAttribute('data-filter') || 'All';
-      renderFilteredProjectsGrid(grid, state.projects, filter, state.limit);
+      if (state.catalogState !== CATALOG_STATES.LOADING && state.catalogState !== CATALOG_STATES.UNAVAILABLE) {
+        renderFilteredProjectsGrid(grid, state.projects, filter, state.limit, {
+          catalogState: state.catalogState,
+          onRetry: state.onRetry
+        });
+      }
 
       if (typeof state.onFilterChange === 'function') {
         state.onFilterChange(filter);

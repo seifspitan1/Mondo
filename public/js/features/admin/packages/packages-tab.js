@@ -2,6 +2,21 @@ import { escapeHtml } from '../../../shared/dom.js';
 import { markDirty } from '../ui/form-state.js';
 
 /**
+ * Splits package feature textarea input on LF/CRLF, trims surrounding whitespace,
+ * and removes blank-only lines while preserving feature order, wording, and
+ * intentional non-empty duplicate lines.
+ * @param {string} value
+ * @returns {Array<string>}
+ */
+export function normalizePackageFeatures(value) {
+  if (typeof value !== 'string') return [];
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+/**
  * Resolves the active Packages sub-tab key ('one-off' or 'monthly').
  * Defaults to 'one-off'.
  * @param {Object} state
@@ -245,7 +260,7 @@ export function renderPackagesTab(target, store) {
     });
 
     art.querySelector('.pkg-features')?.addEventListener('input', (e) => {
-      packages[idx].features = e.target.value.split('\n');
+      packages[idx].features = normalizePackageFeatures(e.target.value);
       markDirty(store, 'Packages');
     });
 

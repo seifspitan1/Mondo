@@ -6,7 +6,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import app from '../server.js';
 import { getSlugFromPath } from '../public/js/features/project/project-page.js';
-import { defaultProjects } from '../public/js/shared/defaults.js';
+import { TEST_PROJECTS } from './fixtures/projects.fixture.js';
 import { DEFAULT_HYBRID_PILOT_ENABLED, isHybridPilotEnabled } from '../public/js/features/navigation/coordinator-binding.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -101,10 +101,10 @@ test('P0 Project Routing Regression: pure getSlugFromPath helper accuracy', () =
     'getSlugFromPath must support ?slug= query param on project.html'
   );
 
-  // Verify all 5 slugs exist in defaultProjects
+  // Verify all 5 migrated fixture slugs are valid complete project records
   for (const slug of VALID_PROJECT_SLUGS) {
-    const proj = defaultProjects.find((p) => p.slug === slug);
-    assert.ok(proj, `Default project for slug "${slug}" must exist in defaultProjects`);
+    const proj = TEST_PROJECTS.find((p) => p.slug === slug);
+    assert.ok(proj, `Migrated project fixture for slug "${slug}" must exist`);
     assert.ok(proj.title, `Project "${slug}" must have a title`);
     assert.ok(proj.description, `Project "${slug}" must have a description`);
     assert.ok(proj.objective, `Project "${slug}" must have an objective`);
@@ -183,11 +183,11 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     assert.match(workHtml, /<title>Our work — MONDO<\/title>/);
     assert.match(workHtml, /id="work-grid"/);
 
-    // Start enquiry
+    // Removed start enquiry route returns 404 without application HTML
     const startRes = await fetch(`${baseUrl}/start`);
-    assert.equal(startRes.status, 200);
-    const startHtml = await startRes.text();
-    assert.match(startHtml, /<title>Start a project — MONDO<\/title>/);
+    assert.equal(startRes.status, 404);
+    const startBody = await startRes.text();
+    assert.doesNotMatch(startBody, /<!doctype html>|<form\b|id="enquiry-form"/i);
 
     // Privacy
     const privRes = await fetch(`${baseUrl}/privacy`);

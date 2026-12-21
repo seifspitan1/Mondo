@@ -1,0 +1,318 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import app from '../server.js';
+import { defaultProjects, defaultSettings } from '../src/config/defaults.js';
+import {
+  DEVELOPER_CREDIT_URL,
+  isValidDeveloperUrl,
+  applyDeveloperCredit,
+  initNavigation
+} from '../public/js/features/navigation/navigation.js';
+import { updateFooterSocials } from '../public/js/shared/footer-socials.js';
+import {
+  updateCentralDiscordCta,
+  mountHome,
+  unmountHome
+} from '../public/js/features/home/home-page.js';
+import { mountWork, unmountWork } from '../public/js/features/work/work-page.js';
+
+const ROOT_DIR = process.cwd();
+const PUBLIC_HTML_PAGES = [
+  'public/index.html',
+  'public/work/index.html',
+  'public/work/project.html',
+  'public/privacy/index.html'
+];
+
+function extractFooter(html, label) {
+  const match = html.match(/<footer\s+class="site-footer container">([\s\S]*?)<\/footer>/);
+  assert.ok(match, `${label} must contain <footer class="site-footer container">`);
+  return match[1];
+}
+
+describe('MONDO Phase 05-R6 — Signature Brand Footer & Developer Credit', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('1. Keeps Privacy (/privacy) as the only right-side navigation link and removes Our work, Packages, Start a project, and social links across all public footers', () => {
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      // Right-side nav contains strictly 1 link: Privacy -> /privacy
+      const navMatch = footer.match(/<nav class="footer-nav"[^>]*>([\s\S]*?)<\/nav>/);
+      assert.ok(navMatch, `${rel} footer must contain <nav class="footer-nav">`);
+      const navLinks = navMatch[1].match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || [];
+      assert.equal(navLinks.length, 1, `${rel} .footer-nav must contain exactly 1 anchor`);
+      assert.equal(navLinks[0].trim(), '<a class="footer-privacy-link" href="/privacy">Privacy</a>');
+
+      // Total anchors in static footer: 2 (brand -> /, privacy -> /privacy)
+      const allFooterAnchors = footer.match(/<a\b[^>]*>/g) || [];
+      assert.equal(allFooterAnchors.length, 2, `${rel} static footer must contain only brand link and Privacy link`);
+
+      // Removed links and containers must be completely absent
+      assert.doesNotMatch(footer, /Our work/i, `${rel} footer must remove Our work`);
+      assert.doesNotMatch(footer, /Packages/i, `${rel} footer must remove Packages`);
+      assert.doesNotMatch(footer, /Start a project/i, `${rel} footer must remove Start a project`);
+      assert.doesNotMatch(footer, /Studio access/i, `${rel} footer must remove Studio access`);
+      assert.doesNotMatch(footer, /footer-social-links/, `${rel} footer must remove .footer-social-links`);
+      assert.doesNotMatch(footer, /href=["']\/?(?:#packages|#contact-mondo|work|admin)/i, `${rel} footer must not link to /work, /#packages, /#contact-mondo, or /admin`);
+    }
+  });
+
+  it('2. Disables footer-social hydration so API hydration never reintroduces deleted links while preserving Contact Ozai and Studio settings', async () => {
+    const homeSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/home/home-page.js'), 'utf8');
+    const workSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/work-page.js'), 'utf8');
+    const projectSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/project/project-page.js'), 'utf8');
+
+    assert.equal(workSrc.includes('updateFooterSocials'), false, 'work-page.js must not call updateFooterSocials');
+    assert.equal(projectSrc.includes('updateFooterSocials'), false, 'project-page.js must not call updateFooterSocials');
+    assert.equal(/updateFooterSocials\s*\(/.test(homeSrc), false, 'home-page.js must not invoke updateFooterSocials during mountHome');
+
+    // Even if updateFooterSocials is called directly, it must clear/hide any container and never inject links
+    const legacyNode = {
+      innerHTML: '<a href="https://discord.gg/test">Discord</a>',
+      hidden: false,
+      setAttribute() {}
+    };
+    updateFooterSocials({
+      discordUrl: 'https://discord.gg/mondo-official',
+      xUrl: 'https://x.com/mondo_official',
+      email: 'contact@mondo.studio'
+    }, { querySelector: () => legacyNode });
+    assert.equal(legacyNode.innerHTML, '');
+    assert.equal(legacyNode.hidden, true);
+
+    // Central Contact Ozai CTA hydration remains fully operational
+    const ctaContainer = { innerHTML: '', querySelector: () => null };
+    updateCentralDiscordCta(
+      { discordUrl: 'https://discord.gg/mondo-official' },
+      { getElementById: (id) => (id === 'contact-mondo' ? ctaContainer : null) }
+    );
+    assert.match(ctaContainer.innerHTML, /href="https:\/\/discord\.gg\/mondo-official"/);
+    assert.match(ctaContainer.innerHTML, /Contact Ozai/);
+
+    // mountHome and mountWork complete cleanly with configured social settings without adding footer links
+    const footerEl = { innerHTML: '<a href="/privacy">Privacy</a>' };
+    const homeRoot = {
+      body: { dataset: {} },
+      documentElement: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelector: (sel) => (sel === '.footer-nav' ? footerEl : null),
+      querySelectorAll: () => []
+    };
+    await mountHome({
+      root: homeRoot,
+      fetchContent: async () => ({
+        ok: true,
+        projects: defaultProjects,
+        settings: {
+          ...defaultSettings,
+          discordUrl: 'https://discord.gg/mondo-official',
+          xUrl: 'https://x.com/mondo_official',
+          email: 'contact@mondo.studio'
+        }
+      })
+    });
+    assert.equal(footerEl.innerHTML, '<a href="/privacy">Privacy</a>');
+    unmountHome({ root: homeRoot });
+
+    const workRoot = {
+      body: { dataset: {} },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    await mountWork({
+      root: workRoot,
+      fetchContent: async () => ({
+        ok: true,
+        projects: defaultProjects,
+        settings: { ...defaultSettings, discordUrl: 'https://discord.gg/mondo-official' }
+      })
+    });
+    unmountWork({ root: workRoot });
+  });
+
+  it('3. Applies clean frameless MONDO brand lockup reusing original mark (54x74 desktop / 52x71 mobile) and wordmark (170x36 desktop / 160x34 mobile) without emblem frame or sub-label', () => {
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      assert.match(footer, /<a class="brand footer-brand" href="\/" aria-label="MONDO home">/);
+      assert.match(footer, /<img src="\/assets\/mondo-mark\.webp" alt="MONDO Mark" class="brand-mark" width="54" height="74"/);
+      assert.match(footer, /<img src="\/assets\/mondo-wordmark\.svg" alt="MONDO" class="brand-wordmark" width="170" height="36"/);
+      assert.equal(footer.includes('footer-brand__emblem'), false, `${rel} footer must remove .footer-brand__emblem frame`);
+      assert.equal(footer.includes('footer-brand__lockup'), false, `${rel} footer must remove .footer-brand__lockup wrapper`);
+      assert.equal(footer.includes('footer-brand__tagline'), false, `${rel} footer must remove .footer-brand__tagline`);
+      assert.equal(footer.includes('GAME CREATIVE STUDIO'), false, `${rel} footer must remove GAME CREATIVE STUDIO sub-label`);
+      assert.equal(footer.includes('brand-divider'), false, `${rel} footer signature must differ from header by omitting header brand-divider`);
+    }
+
+    const footerCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/layout/footer.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    // No emblem or tagline CSS rules remain
+    for (const [label, css] of [
+      ['footer.css', footerCss],
+      ['overrides.css', overridesCss],
+      ['style.bundle.css', styleBundle]
+    ]) {
+      assert.equal(css.includes('footer-brand__emblem'), false, `${label} must remove .footer-brand__emblem`);
+      assert.equal(css.includes('footer-brand__lockup'), false, `${label} must remove .footer-brand__lockup`);
+      assert.equal(css.includes('footer-brand__tagline'), false, `${label} must remove .footer-brand__tagline`);
+    }
+
+    // Desktop dimensions: mark 54px (within 52-58px), wordmark 170px (within 160-175px), gap 18px (within 16-22px), optical center offset
+    assert.match(footerCss, /\.brand\.footer-brand,\s*\.footer-brand\s*\{[\s\S]*gap:\s*18px;/);
+    assert.match(footerCss, /\.footer-brand\s+\.brand-mark\s*\{[\s\S]*width:\s*54px;[\s\S]*height:\s*74px;/);
+    assert.match(footerCss, /\.footer-brand\s+\.brand-wordmark\s*\{[\s\S]*width:\s*170px;[\s\S]*height:\s*36px;[\s\S]*transform:\s*translateY\(-1\.5px\);/);
+
+    // Mobile dimensions: mark 52px (within 52-58px), wordmark 160px (within 160-175px), gap 16px
+    assert.match(overridesCss, /\.brand\.footer-brand,\s*\.footer-brand\s*\{[\s\S]*gap:\s*16px;/);
+    assert.match(overridesCss, /\.footer-brand\s+\.brand-mark\s*\{[\s\S]*width:\s*52px;[\s\S]*height:\s*71px;/);
+    assert.match(overridesCss, /\.footer-brand\s+\.brand-wordmark\s*\{[\s\S]*width:\s*160px;[\s\S]*height:\s*34px;[\s\S]*transform:\s*translateY\(-1px\);/);
+  });
+
+  it('4. Removes horizontal divider completely and separates top and bottom rows with intentional negative space', () => {
+    const footerCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/layout/footer.css'), 'utf8');
+    const overridesCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/responsive/overrides.css'), 'utf8');
+    const styleBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/css/style.bundle.css'), 'utf8');
+
+    const bottomRule = footerCss.match(/\.footer-bottom\s*\{([^}]*)\}/)?.[1] || '';
+    assert.ok(bottomRule, 'footer.css must define .footer-bottom');
+    assert.equal(/border(?:-top|-bottom)?\s*:/.test(bottomRule), false, '.footer-bottom must not have any border divider');
+    assert.match(bottomRule, /margin-top:\s*32px;/);
+    assert.match(bottomRule, /justify-content:\s*center;/);
+
+    const topRule = footerCss.match(/\.footer-top\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/border(?:-top|-bottom)?\s*:/.test(topRule), false, '.footer-top must not have any border divider');
+
+    assert.equal(overridesCss.includes('footer-social-links'), false);
+    assert.match(styleBundle, /\.footer-bottom\{margin-top:32px;display:flex;justify-content:center;align-items:center;text-align:center\}/);
+  });
+
+  it('5. Centers copyright and developer credit ("© 2026 MONDO · Crafted by Spitan") and renders Spitan as plain visible text until a valid HTTPS URL is configured', () => {
+    assert.equal(DEVELOPER_CREDIT_URL, '', 'Default DEVELOPER_CREDIT_URL must be empty so no destination is invented');
+
+    for (const rel of PUBLIC_HTML_PAGES) {
+      const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      const footer = extractFooter(html, rel);
+
+      assert.match(footer, /<p class="footer-meta">[\s\S]*?<span>© <span id="footer-year">2026<\/span> MONDO<\/span>[\s\S]*?<span class="footer-meta__sep" aria-hidden="true">·<\/span>[\s\S]*?<span class="footer-credit">Crafted by <span class="footer-credit__author" data-developer-credit>Spitan<\/span><\/span>[\s\S]*?<\/p>/);
+      assert.equal(footer.includes('Website by'), false, `${rel} footer must replace "Website by" with "Crafted by"`);
+
+      const bottomMatch = footer.match(/<div class="footer-bottom">([\s\S]*?)<\/div>/);
+      assert.ok(bottomMatch);
+      assert.equal(bottomMatch[1].includes('<a'), false, `${rel} static .footer-bottom must not render a fake or broken link when unconfigured`);
+      assert.equal(bottomMatch[1].includes('href='), false);
+    }
+
+    // URL validator rejects empty, placeholder #, http:, javascript:, data:, relative paths, and credentials
+    assert.equal(isValidDeveloperUrl(''), false);
+    assert.equal(isValidDeveloperUrl('   '), false);
+    assert.equal(isValidDeveloperUrl(null), false);
+    assert.equal(isValidDeveloperUrl(undefined), false);
+    assert.equal(isValidDeveloperUrl('#'), false);
+    assert.equal(isValidDeveloperUrl('/spitan'), false);
+    assert.equal(isValidDeveloperUrl('javascript:alert(1)'), false);
+    assert.equal(isValidDeveloperUrl('data:text/html,<script>alert(1)</script>'), false);
+    assert.equal(isValidDeveloperUrl('http://example.com'), false);
+    assert.equal(isValidDeveloperUrl('https://user:pass@example.com'), false);
+    assert.equal(isValidDeveloperUrl('https://localhost'), false);
+
+    // URL validator accepts valid HTTPS domain URLs
+    assert.equal(isValidDeveloperUrl('https://x.com/spitan'), true);
+    assert.equal(isValidDeveloperUrl('https://github.com/spitan'), true);
+    assert.equal(isValidDeveloperUrl('https://spitan.dev/portfolio'), true);
+
+    // applyDeveloperCredit renders plain span when unconfigured or invalid
+    const creditNode = { innerHTML: '', getAttribute: () => null };
+    const mockRoot = {
+      querySelector: (sel) => (sel === '.footer-credit' ? creditNode : null),
+      getElementById: () => null
+    };
+
+    assert.equal(applyDeveloperCredit({ root: mockRoot, url: '' }), false);
+    assert.equal(creditNode.innerHTML, 'Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span>');
+
+    assert.equal(applyDeveloperCredit({ root: mockRoot, url: 'javascript:alert(1)' }), false);
+    assert.equal(creditNode.innerHTML, 'Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span>');
+
+    // Once a valid HTTPS URL is configured, ONLY "Spitan" becomes an external anchor with target="_blank" rel="noopener noreferrer"
+    assert.equal(applyDeveloperCredit({ root: mockRoot, url: 'https://x.com/spitan' }), true);
+    assert.equal(
+      creditNode.innerHTML,
+      'Crafted by <a class="footer-credit__author" data-developer-credit href="https://x.com/spitan" target="_blank" rel="noopener noreferrer">Spitan</a>'
+    );
+
+    // Also supports data-developer-url attribute on .footer-credit when url option is omitted
+    const attrCreditNode = {
+      innerHTML: '',
+      getAttribute: (name) => (name === 'data-developer-url' ? 'https://github.com/spitan' : null)
+    };
+    assert.equal(
+      applyDeveloperCredit({
+        root: { querySelector: (sel) => (sel === '.footer-credit' ? attrCreditNode : null) },
+        url: ''
+      }),
+      true
+    );
+    assert.equal(
+      attrCreditNode.innerHTML,
+      'Crafted by <a class="footer-credit__author" data-developer-credit href="https://github.com/spitan" target="_blank" rel="noopener noreferrer">Spitan</a>'
+    );
+
+    // initNavigation wires dynamic year and developer credit together
+    const yearEl = { textContent: '2026' };
+    const navCreditEl = { innerHTML: '', getAttribute: () => null };
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.document = { documentElement: { classList: { contains: () => false } }, getElementById: () => null, querySelector: () => null };
+    globalThis.window = { location: { hash: '' }, addEventListener: () => {} };
+    try {
+      initNavigation({
+        root: {
+          getElementById: (id) => (id === 'footer-year' ? yearEl : null),
+          querySelector: (sel) => (sel === '.footer-credit' ? navCreditEl : null)
+        }
+      });
+      assert.equal(yearEl.textContent, String(new Date().getFullYear()));
+      assert.equal(navCreditEl.innerHTML, 'Crafted by <span class="footer-credit__author" data-developer-credit>Spitan</span>');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('6. Preserves CTA banner, Admin routes, bundle budget (<35KB), and retired /start 404s', async () => {
+    for (const route of ['/', '/work', '/work/rainbow-orchard', '/privacy', '/admin', '/admin/']) {
+      const res = await fetch(`${baseUrl}${route}`);
+      assert.equal(res.status, 200, `Expected HTTP 200 for ${route}`);
+    }
+
+    const startRes = await fetch(`${baseUrl}/start`, { redirect: 'manual' });
+    assert.equal(startRes.status, 404);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/dist/manifest.json'), 'utf8'));
+    assert.ok(manifest.bundles['js/site.js'].size < 35000, `site.bundle.js (${manifest.bundles['js/site.js'].size} B) must remain < 35,000 bytes`);
+  });
+});

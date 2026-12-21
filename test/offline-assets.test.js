@@ -77,7 +77,7 @@ test('Offline Transition Assets (Stage G2)', async (t) => {
       global.window = { location: { pathname: '/admin' } };
       assert.strictEqual(isAdminContext(), true);
 
-      global.window = { location: { pathname: '/admin/enquiries' } };
+      global.window = { location: { pathname: '/admin/projects' } };
       assert.strictEqual(isAdminContext(), true);
 
       global.window = { location: { pathname: '/' } };

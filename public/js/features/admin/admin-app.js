@@ -2,6 +2,9 @@ import { adminStore } from './state.js';
 import { renderLogin, renderServerError } from './auth.js';
 import { renderDashboard } from './dashboard.js';
 import * as defaultApiClient from '../../shared/api.js';
+import { deleteProject as defaultDeleteProject } from './projects/project-delete-api.js';
+import { saveProject as defaultSaveProject } from './projects/project-save-api.js';
+import { reorderProjects as defaultReorderProjects } from './projects/project-reorder-api.js';
 
 /**
  * Factory for creating an Admin Application Controller instance.
@@ -25,10 +28,14 @@ export function createAdminApp(options = {}) {
     store,
     adminLogin: apiClient.adminLogin,
     adminLogout: apiClient.adminLogout,
-    saveProject: apiClient.saveProject,
-    reorderProjects: apiClient.reorderProjects,
+    saveProject: options.apiClient?.saveProject || defaultSaveProject,
+    deleteProject: options.apiClient?.deleteProject || defaultDeleteProject,
+    reorderProjects: options.apiClient?.reorderProjects || defaultReorderProjects,
+    checkSession: apiClient.checkSession,
     saveSettings: apiClient.saveSettings,
     uploadMedia: apiClient.uploadMedia,
+    requestImageUploadUrl: apiClient.requestImageUploadUrl,
+    confirmImageUpload: apiClient.confirmImageUpload,
     refreshSession: () => refreshSession(),
     renderDashboard: () => {
       const root = getRoot();

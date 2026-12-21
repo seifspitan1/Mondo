@@ -456,15 +456,81 @@ body {
 }
 
 @media (max-width: 639px) {
+  /* Homepage Selected Work mobile density: compact 2-column thumbnail grid keeps all
+     published projects visible and discoverable while greatly reducing scroll length. */
+  .selected-work .section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    margin-bottom: 18px;
+    gap: 12px;
+  }
+
+  .selected-work .section-heading .text-link {
+    white-space: nowrap;
+  }
+
+  .selected-work .work-toolbar {
+    margin-bottom: 16px;
+  }
+
+  .selected-work #selected-work-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  /* Studio Brand Philosophy: keep all 5 MONDO letters + continuous marker line +
+     all 5 principle labels 100% visible on mobile with zero horizontal clipping. */
+  .studio-code-scroller {
+    overflow-x: visible;
+  }
+
   .studio-code-grid {
-    grid-template-columns: repeat(5, 145px);
-    width: max-content;
-    column-gap: 20px;
-    padding-right: 24px;
+    --studio-gap: 8px;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    width: 100%;
+    column-gap: var(--studio-gap);
+    row-gap: 0;
+    padding-right: 0;
+  }
+
+  .studio-code-column {
+    display: contents;
+  }
+
+  .studio-letter-wrap {
+    grid-row: 1;
+    grid-column: span 2;
+    height: clamp(42px, 12.5vw, 66px);
+    padding-bottom: 12px;
+    justify-content: center;
+  }
+
+  .studio-marker-wrap {
+    grid-row: 2;
+    grid-column: span 2;
+    justify-content: center;
+    margin-bottom: 18px;
+  }
+
+  .studio-marker-wrap::before {
+    left: 0;
+    width: calc(100% + var(--studio-gap));
+  }
+
+  .studio-code-column:last-child .studio-marker-wrap::before {
+    width: 100%;
+  }
+
+  .studio-content-wrap {
+    grid-column: span 5;
+    padding: 8px 2px;
+    border-top: 1px solid rgba(217, 240, 255, 0.12);
   }
 
   .studio-principle-title {
-    white-space: normal;
+    font-size: clamp(9.5px, 2.75vw, 11.5px);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
   }
 }
 
