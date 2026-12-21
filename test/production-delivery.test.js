@@ -91,6 +91,32 @@ test('Production Delivery Smoke Tests', async (t) => {
     assert.doesNotMatch(startRes.headers.get('content-type') || '', /text\/html/);
   });
 
+  await t.test('all 5 HTML pages reference compiled /dist/ bundles directly with zero duplicates (P09-FIX-A)', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
+    const validCanonical = new Set(Object.values(manifest.bundles).map((b) => b.canonical));
+    const pageSpecs = [
+      { file: 'public/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js', '/dist/js/home.bundle.js'] },
+      { file: 'public/work/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js', '/dist/js/work.bundle.js'] },
+      { file: 'public/work/project.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js', '/dist/js/project.bundle.js'] },
+      { file: 'public/privacy/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js'] },
+      { file: 'public/admin/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/admin.bundle.js'] }
+    ];
+
+    for (const spec of pageSpecs) {
+      const html = fs.readFileSync(path.join(rootDir, spec.file), 'utf8');
+      const cssLinks = [...html.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/gi)].map((m) => m[1]);
+      const jsSrcs = [...html.matchAll(/<script\b[^>]*src=["']([^"']+)["']/gi)].map((m) => m[1]);
+
+      assert.deepEqual(cssLinks, spec.css, `${spec.file} must load exact compiled CSS bundle once (no duplicates, no raw /css/style.css)`);
+      assert.deepEqual(jsSrcs, spec.js, `${spec.file} must load exact compiled JS bundles in order without raw /js/*.js`);
+      for (const ref of [...cssLinks, ...jsSrcs]) {
+        assert.ok(validCanonical.has(ref), `${spec.file} bundle ref must exist in manifest.json: ${ref}`);
+      }
+      assert.equal(/["']\/css\/style\.css["']/.test(html), false, `${spec.file} must not reference raw /css/style.css`);
+      assert.equal(/["']\/js\/(?:home|site|intro|work|project|admin)\.js["']/.test(html), false, `${spec.file} must not reference raw /js/*.js entry`);
+    }
+  });
+
   await t.test('teardown: close server', async () => {
     if (server) await new Promise((resolve) => server.close(resolve));
   });

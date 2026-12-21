@@ -146,12 +146,12 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
       assert.match(html, /id="project-media"/, 'Must contain #project-media');
       assert.match(html, /id="project-story"/, 'Must contain #project-story');
       assert.match(html, /id="explore-grid"/, 'Must contain #explore-grid');
-      assert.match(html, /src="\/js\/project\.js"/, 'Must load project.js bundle/module');
+      assert.match(html, /src="\/dist\/js\/project\.bundle\.js"/, 'Must load compiled project.bundle.js module');
 
       // STRICT NEGATIVE ASSERTIONS: Must NEVER contain Homepage Hero
       assert.doesNotMatch(html, /Make your<br \/>game the<br \/><span>next click\.<\/span>/, 'Must NOT contain Homepage hero headline');
       assert.doesNotMatch(html, /class="hero"/, 'Must NOT contain Homepage .hero class');
-      assert.doesNotMatch(html, /src="\/js\/home\.js"/, 'Must NOT load home.js');
+      assert.doesNotMatch(html, /src="\/(?:dist\/)?js\/home(?:\.bundle)?\.js"/, 'Must NOT load home.js or home.bundle.js');
     });
   }
 
@@ -165,7 +165,7 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     assert.match(html, /id="project-main"/);
     assert.match(html, /id="project-error-host"/);
     assert.doesNotMatch(html, /Make your<br \/>game the<br \/><span>next click\.<\/span>/);
-    assert.doesNotMatch(html, /src="\/js\/home\.js"/);
+    assert.doesNotMatch(html, /src="\/(?:dist\/)?js\/home(?:\.bundle)?\.js"/);
   });
 
   await t.test('Non-project routes retain their expected document identities', async () => {
@@ -174,7 +174,7 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     assert.equal(homeRes.status, 200);
     const homeHtml = await homeRes.text();
     assert.match(homeHtml, /<title>MONDO — Game Creative Studio<\/title>/);
-    assert.match(homeHtml, /src="\/js\/home\.js"/);
+    assert.match(homeHtml, /src="\/dist\/js\/home\.bundle\.js"/);
 
     // Work portfolio
     const workRes = await fetch(`${baseUrl}/work`);
