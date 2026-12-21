@@ -72,15 +72,17 @@ test('Production HTML reference integrity: all referenced local stylesheets and 
     assert.ok(fs.existsSync(htmlFile), `HTML file must exist: ${htmlFile}`);
     const content = fs.readFileSync(htmlFile, 'utf8');
 
-    // Extract all local script sources
-    const scriptMatches = [...content.matchAll(/<script\b[^>]*src=["'](\/js\/[^"']+)["']/gi)];
+    // Extract all local script sources (raw /js/ or compiled /dist/js/)
+    const scriptMatches = [...content.matchAll(/<script\b[^>]*src=["'](\/(?:dist\/)?js\/[^"']+)["']/gi)];
+    assert.ok(scriptMatches.length > 0, `HTML file must reference at least one local script: ${htmlFile}`);
     for (const match of scriptMatches) {
       const scriptPath = path.join('public', match[1]);
       assert.ok(fs.existsSync(scriptPath), `Script referenced in ${htmlFile} must exist: ${scriptPath}`);
     }
 
-    // Extract all local stylesheet links
-    const cssMatches = [...content.matchAll(/<link\b[^>]*href=["'](\/css\/[^"']+)["']/gi)];
+    // Extract all local stylesheet links (raw /css/ or compiled /dist/css/)
+    const cssMatches = [...content.matchAll(/<link\b[^>]*href=["'](\/(?:dist\/)?css\/[^"']+)["']/gi)];
+    assert.ok(cssMatches.length > 0, `HTML file must reference at least one local stylesheet: ${htmlFile}`);
     for (const match of cssMatches) {
       const cssPath = path.join('public', match[1]);
       assert.ok(fs.existsSync(cssPath), `CSS referenced in ${htmlFile} must exist: ${cssPath}`);

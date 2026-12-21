@@ -80,7 +80,7 @@ test('GET /work/:slug serves project detail HTML', async () => {
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.match(text, /Project Details — MONDO/);
-  assert.match(text, /project\.js/);
+  assert.match(text, /\/dist\/js\/project\.bundle\.js/);
 });
 
 test('GET /start returns 404 without application or form HTML', async () => {
