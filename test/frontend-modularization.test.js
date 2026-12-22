@@ -199,7 +199,7 @@ test('renderPackageCard renders highlighted badges, #contact-mondo CTA controls,
 
   const html = renderPackageCard(launchPack, 1, false);
   assert.match(html, /class="package-card highlighted"/);
-  assert.match(html, /02 \/ PROJECT/);
+  assert.doesNotMatch(html, /02 \/ PROJECT/);
   assert.match(html, /READY TO LAUNCH/);
   assert.doesNotMatch(html, /href="\/start|data-cta-inert/);
   assert.match(html, /<a class="button " href="#contact-mondo">/);
@@ -211,6 +211,13 @@ test('renderPackageCard renders highlighted badges, #contact-mondo CTA controls,
   assert.match(monthlyHtml, /01 \/ ONGOING/);
   assert.doesNotMatch(monthlyHtml, /href="\/start/);
   assert.match(monthlyHtml, /Let’s talk LOOP/);
+
+  const monthlySecond = clientSettings.packages.find((p) => p.id === 'plus');
+  assert.ok(monthlySecond);
+  const monthlySecondHtml = renderPackageCard(monthlySecond, 1, true);
+  assert.doesNotMatch(monthlySecondHtml, /02 \/ ONGOING/);
+  assert.match(monthlySecondHtml, /KEEP THE MOMENTUM/);
+  assert.doesNotMatch(monthlySecondHtml, /display\s*:\s*none|visibility\s*:\s*hidden/i);
 });
 
 test('renderPackagesHtml correctly filters monthly vs one-off packages', () => {
@@ -218,12 +225,20 @@ test('renderPackagesHtml correctly filters monthly vs one-off packages', () => {
   assert.match(oneOffHtml, /MONDO LAB/);
   assert.match(oneOffHtml, /MONDO LAUNCH/);
   assert.match(oneOffHtml, /YOUR NEXT MOVE/);
+  assert.match(oneOffHtml, /01 \/ PROJECT/);
+  assert.doesNotMatch(oneOffHtml, /02 \/ PROJECT/);
+  assert.match(oneOffHtml, /03 \/ PROJECT/);
+  assert.match(oneOffHtml, /READY TO LAUNCH/);
   assert.doesNotMatch(oneOffHtml, /MONDO LOOP/);
 
   const monthlyHtml = renderPackagesHtml(clientSettings.packages, true);
   assert.match(monthlyHtml, /MONDO LOOP/);
   assert.match(monthlyHtml, /MONDO PLUS/);
   assert.match(monthlyHtml, /MONDO STUDIO/);
+  assert.match(monthlyHtml, /01 \/ ONGOING/);
+  assert.doesNotMatch(monthlyHtml, /02 \/ ONGOING/);
+  assert.match(monthlyHtml, /03 \/ ONGOING/);
+  assert.match(monthlyHtml, /KEEP THE MOMENTUM/);
   assert.doesNotMatch(monthlyHtml, /MONDO LAB/);
 });
 
