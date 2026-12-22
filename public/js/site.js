@@ -8,6 +8,7 @@ import { track, loadPublicContent } from './shared/api.js';
 import { updateFooterSocials } from './shared/footer-socials.js';
 import { initQuietMark } from './features/transitions/quiet-mark.js';
 import { initOfflinePreparation } from './shared/offline-preparation.js';
+import { initVercelAnalytics } from './shared/vercel-analytics.js';
 import { initFrostCursor, FROST_CURSOR_CONFIG } from './features/cursor/frost-cursor.js';
 import {
   isHybridPilotEnabled,
@@ -59,6 +60,7 @@ export {
   updateFooterSocials,
   initQuietMark,
   initOfflinePreparation,
+  initVercelAnalytics,
   isHybridPilotEnabled,
   DEFAULT_HYBRID_PILOT_ENABLED,
   initLenis,
@@ -103,6 +105,11 @@ if (typeof document !== 'undefined') {
     initOfflinePreparation();
     initFrostCursor();
     hydrateStandaloneFooterSocials({ root: document });
+    try {
+      initVercelAnalytics();
+    } catch {
+      // Analytics must never interrupt application initialization.
+    }
   };
 
   if (document.readyState === 'loading') {
