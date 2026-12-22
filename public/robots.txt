@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /api/v1/load$
+Allow: /api/v1/load?
+Disallow: /api/
+
+Sitemap: https://www.mondo-studio.org/sitemap.xml

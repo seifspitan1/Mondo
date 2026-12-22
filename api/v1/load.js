@@ -2,6 +2,9 @@ import { getProjectsWithStatus } from '../../src/services/project.service.js';
 import { getSettings } from '../../src/services/settings.service.js';
 
 export default async function handler(req, res) {
+  // Prevent indexing the public JSON payload itself while allowing crawlers to fetch it for rendering.
+  res.setHeader('X-Robots-Tag', 'noindex');
+
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     res.setHeader('Cache-Control', 'no-store');

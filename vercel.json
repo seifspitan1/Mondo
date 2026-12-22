@@ -1,6 +1,11 @@
 {
   "version": 2,
   "cleanUrls": true,
+  "functions": {
+    "api/seo.js": {
+      "includeFiles": "public/work/project.html"
+    }
+  },
   "rewrites": [
     {
       "source": "/css/style.css",
@@ -31,8 +36,12 @@
       "destination": "/dist/js/admin.bundle.js"
     },
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?__seo_route=sitemap"
+    },
+    {
       "source": "/work/:slug",
-      "destination": "/work/project"
+      "destination": "/api/seo?__seo_route=project&__seo_slug=:slug"
     },
     {
       "source": "/media/:key",
@@ -187,6 +196,45 @@
       ]
     },
     {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/work/project",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/work/project.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/admin",
       "headers": [
         {
@@ -196,6 +244,10 @@
         {
           "key": "X-Frame-Options",
           "value": "DENY"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         },
         {
           "key": "Content-Security-Policy",
@@ -213,6 +265,10 @@
         {
           "key": "X-Frame-Options",
           "value": "DENY"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         },
         {
           "key": "Content-Security-Policy",

@@ -140,6 +140,52 @@ export async function getProjectsWithStatus(includeHidden = false, { strict = fa
 }
 
 /**
+ * Authoritative read-only published project catalog for SEO endpoints (/sitemap.xml and
+ * /work/:slug metadata injection). Reuses findAllProjectsWithDiagnostics() and attaches
+ * persisted database updated_at timestamps without altering public API payloads.
+ * @returns {Promise<{ projects: Array<object>, status: 'complete' | 'partial', invalidCount: number }>}
+ */
+export async function getPublishedProjectsForSeo() {
+  let result;
+  try {
+    result = await findAllProjectsWithDiagnostics();
+  } catch (err) {
+    console.warn('Projects unavailable on SEO read:', err?.code || err?.message || err);
+    throw createProjectsUnavailableError(err);
+  }
+
+  if (!result || result.complete !== true || !(result.projects instanceof Map)) {
+    console.warn('Projects unavailable on SEO read: INCOMPLETE_SCAN');
+    throw createProjectsUnavailableError();
+  }
+
+  const rowTimestamps = result.rowTimestamps instanceof Map ? result.rowTimestamps : new Map();
+  const invalidCount = Array.isArray(result.invalidRecords) ? result.invalidRecords.length : 0;
+  const projects = sortAndFilterProjects(result.projects, false).map((project) => ({
+    ...project,
+    updatedAt: rowTimestamps.get(project.id) ?? null
+  }));
+
+  if (invalidCount > 0) {
+    if (projects.length === 0) {
+      console.warn('Projects unavailable on SEO read: no valid published siblings remain');
+      throw createProjectsUnavailableError();
+    }
+    return {
+      projects,
+      status: 'partial',
+      invalidCount
+    };
+  }
+
+  return {
+    projects,
+    status: 'complete',
+    invalidCount: 0
+  };
+}
+
+/**
  * Returns authoritative list of projects from Supabase (no hardcoded fallback).
  * @param {boolean} [includeHidden=false]
  * @param {object} [options]
