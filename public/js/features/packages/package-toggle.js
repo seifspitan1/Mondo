@@ -8,9 +8,8 @@ import { escapeHtml } from '../../shared/dom.js';
  * @param {boolean} monthly - Whether monthly cadence is active
  * @returns {string} HTML string
  */
-export function renderPackageCard(p, i, monthly) {
+export function renderPackageCard(p, _i, monthly) {
   const highlighted = Boolean(p.highlighted);
-  const indexStr = `0${i + 1} / ${monthly ? 'ONGOING' : 'PROJECT'}`;
   const badgeStr = highlighted
     ? `<span class="package-badge">${monthly ? 'KEEP THE MOMENTUM' : 'READY TO LAUNCH'}</span>`
     : '';
@@ -20,7 +19,6 @@ export function renderPackageCard(p, i, monthly) {
   return `
     <article class="package-card ${highlighted ? 'highlighted' : ''}">
       <div class="package-topline">
-        <span>${indexStr}</span>
         ${badgeStr}
       </div>
       <h3>${escapeHtml(p.name)}</h3>
