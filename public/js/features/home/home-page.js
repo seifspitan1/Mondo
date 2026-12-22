@@ -7,8 +7,6 @@ import {
   initPackagesMotion,
   transitionPackageGroups,
   unmountPackagesMotion,
-  isPackagesEntranceAnimating,
-  whenPackagesEntranceIdle,
   cancelActivePackagesTransition
 } from '../packages/packages-motion.js';
 import {
@@ -83,19 +81,129 @@ export function updateHeroTagline(_tagline, _root = document) {
   // Hero tagline permanently removed from homepage
 }
 
-function resolveDisplayedPackageCount(gridEl, fallbackPackages, monthly) {
-  if (gridEl && typeof gridEl.querySelectorAll === 'function') {
-    const nodes = gridEl.querySelectorAll('.package-card');
-    if (nodes && typeof nodes.length === 'number') {
-      return nodes.length;
-    }
+export const PACKAGES_STATES = Object.freeze({
+  LOADING: 'loading',
+  LOADED: 'loaded',
+  FALLBACK: 'fallback'
+});
+
+export const PACKAGES_FALLBACK_TIMEOUT_MS = 10_000;
+
+const PACKAGES_FALLBACK_NOTICE_TEXT =
+  'Standard studio packages shown — live pricing could not be loaded right now.';
+
+const PACKAGES_SKELETON_CARD_HTML = (featured = false) => `
+  <div class="package-skeleton${featured ? ' package-skeleton--featured' : ''}" aria-hidden="true">
+    <div class="package-skeleton__topline"></div>
+    <div class="package-skeleton__title"></div>
+    <div class="package-skeleton__subtitle"></div>
+    <div class="package-skeleton__price"></div>
+    <div class="package-skeleton__features">
+      <div class="package-skeleton__line"></div>
+      <div class="package-skeleton__line"></div>
+      <div class="package-skeleton__line"></div>
+    </div>
+    <div class="package-skeleton__cta"></div>
+  </div>`;
+
+/**
+ * Validates a single package record against the existing packageSchema contract.
+ * @param {*} item
+ * @returns {boolean}
+ */
+export function isValidPackageItem(item) {
+  return Boolean(
+    item &&
+    typeof item === 'object' &&
+    !Array.isArray(item) &&
+    typeof item.id === 'string' &&
+    item.id.trim().length > 0 &&
+    item.id.length <= 80 &&
+    typeof item.name === 'string' &&
+    item.name.trim().length > 0 &&
+    item.name.length <= 80 &&
+    typeof item.subtitle === 'string' &&
+    item.subtitle.length <= 180 &&
+    typeof item.price === 'string' &&
+    item.price.trim().length > 0 &&
+    item.price.length <= 100 &&
+    typeof item.cadence === 'string' &&
+    item.cadence.length <= 80 &&
+    Array.isArray(item.features) &&
+    item.features.length >= 1 &&
+    item.features.length <= 8 &&
+    item.features.every((f) => typeof f === 'string' && f.trim().length > 0 && f.length <= 200) &&
+    typeof item.monthly === 'boolean' &&
+    typeof item.highlighted === 'boolean'
+  );
+}
+
+/**
+ * Validates a packages array (empty [] is valid per packageSchema; max 12 items).
+ * @param {*} packages
+ * @returns {boolean}
+ */
+export function isValidPackageList(packages) {
+  return Array.isArray(packages) && packages.length <= 12 && packages.every(isValidPackageItem);
+}
+
+/**
+ * Renders neutral dimension-reserving loading placeholders into #packages-grid.
+ * @param {HTMLElement|null} container
+ */
+export function renderPackagesLoadingState(container) {
+  if (!container) return;
+  if (container.dataset) {
+    container.dataset.packagesState = PACKAGES_STATES.LOADING;
+    delete container.dataset.packagesFallback;
   }
-  if (gridEl && typeof gridEl.innerHTML === 'string' && gridEl.innerHTML.includes('package-card')) {
-    return (gridEl.innerHTML.match(/<article\b[^>]*class="[^"]*\bpackage-card\b/g) || []).length;
+  if (typeof container.setAttribute === 'function') {
+    container.setAttribute('aria-busy', 'true');
+    container.setAttribute('aria-label', 'Loading packages');
   }
-  return Array.isArray(fallbackPackages)
-    ? fallbackPackages.filter((p) => p.monthly === monthly).length
-    : 0;
+  container.innerHTML =
+    PACKAGES_SKELETON_CARD_HTML(false) +
+    PACKAGES_SKELETON_CARD_HTML(true) +
+    PACKAGES_SKELETON_CARD_HTML(false);
+}
+
+function clearPackagesFallbackNotice(stageEl) {
+  if (!stageEl || typeof stageEl.querySelector !== 'function') return;
+  const existing = stageEl.querySelector('.packages-fallback-notice');
+  if (!existing) return;
+  if (typeof existing.remove === 'function') existing.remove();
+  else if (existing.parentNode && typeof existing.parentNode.removeChild === 'function') {
+    existing.parentNode.removeChild(existing);
+  }
+}
+
+function syncPackagesFallbackNotice(stageEl, gridEl, visible) {
+  if (!stageEl) return;
+  if (!visible) {
+    clearPackagesFallbackNotice(stageEl);
+    return;
+  }
+  if (typeof stageEl.querySelector === 'function' && stageEl.querySelector('.packages-fallback-notice')) {
+    return;
+  }
+  const ownerDoc =
+    stageEl.ownerDocument ||
+    gridEl?.ownerDocument ||
+    (typeof document !== 'undefined' ? document : null);
+  if (!ownerDoc || typeof ownerDoc.createElement !== 'function') return;
+
+  const notice = ownerDoc.createElement('p');
+  notice.className = 'packages-fallback-notice';
+  if (typeof notice.setAttribute === 'function') {
+    notice.setAttribute('role', 'status');
+  }
+  notice.textContent = PACKAGES_FALLBACK_NOTICE_TEXT;
+
+  if (gridEl && typeof stageEl.insertBefore === 'function' && gridEl.nextSibling) {
+    stageEl.insertBefore(notice, gridEl.nextSibling);
+  } else if (typeof stageEl.appendChild === 'function') {
+    stageEl.appendChild(notice);
+  }
 }
 
 function syncPackagesBrandMark(stageEl, cardCount) {
@@ -110,6 +218,7 @@ function syncPackagesBrandMark(stageEl, cardCount) {
 // Track active async operations for stale request cancellation
 let activeHomeOp = 0;
 let activeCleanMorphRuntime = null;
+let activePackagesTimeoutCleanup = null;
 
 /**
  * Phase 5C Stage G1: Route Lifecycle Contract — Mount Landing Page.
@@ -122,6 +231,7 @@ let activeCleanMorphRuntime = null;
  * @param {number|string} [context.operationId]
  * @param {AbortSignal} [context.signal]
  * @param {Function} [context.registerCleanup]
+ * @param {number} [context.packagesTimeoutMs=PACKAGES_FALLBACK_TIMEOUT_MS]
  * @returns {Promise<void>}
  */
 export async function mountHome({
@@ -129,7 +239,8 @@ export async function mountHome({
   fetchContent = loadPublicContent,
   operationId = null,
   signal = null,
-  registerCleanup = null
+  registerCleanup = null,
+  packagesTimeoutMs = PACKAGES_FALLBACK_TIMEOUT_MS
 } = {}) {
   const scopeEl =
     root.body ||
@@ -145,6 +256,11 @@ export async function mountHome({
 
   const currentOp = operationId || ++activeHomeOp;
 
+  if (typeof activePackagesTimeoutCleanup === 'function') {
+    activePackagesTimeoutCleanup();
+    activePackagesTimeoutCleanup = null;
+  }
+
   if (activeCleanMorphRuntime && typeof activeCleanMorphRuntime.destroy === 'function') {
     activeCleanMorphRuntime.destroy();
     activeCleanMorphRuntime = null;
@@ -152,6 +268,10 @@ export async function mountHome({
   activeCleanMorphRuntime = createCleanMorphRuntime({ root });
   if (typeof registerCleanup === 'function') {
     registerCleanup(() => {
+      if (typeof activePackagesTimeoutCleanup === 'function') {
+        activePackagesTimeoutCleanup();
+        activePackagesTimeoutCleanup = null;
+      }
       if (activeCleanMorphRuntime && typeof activeCleanMorphRuntime.destroy === 'function') {
         activeCleanMorphRuntime.destroy();
         activeCleanMorphRuntime = null;
@@ -159,15 +279,100 @@ export async function mountHome({
     });
   }
 
-  let currentPackages = Array.isArray(defaultSettings.packages) ? defaultSettings.packages : [];
+  // P09-FIX-D: Single-pass authoritative Packages hydration (LOADING -> LOADED | FALLBACK).
+  // Never seed or render defaultSettings.packages during the pending-data state.
+  let currentPackages = null;
+  let packagesState = PACKAGES_STATES.LOADING;
   let isMonthly = false;
+  let packagesMotionInitialized = false;
+  let packagesTimeoutId = null;
 
   const packagesStage = root.getElementById ? root.getElementById('packages-stage') : (root.querySelector ? root.querySelector('#packages-stage') : null);
   const packagesContainer = root.getElementById ? root.getElementById('packages-grid') : root.querySelector('#packages-grid');
   const faqContainer = root.querySelector ? root.querySelector('.faq-list') : null;
 
-  // Keep static centerpiece logo aligned to 3-card orbital layout on initial mount
-  syncPackagesBrandMark(packagesStage, resolveDisplayedPackageCount(packagesContainer, currentPackages, isMonthly));
+  const hasInitialSkeletons = Boolean(
+    packagesContainer &&
+    packagesContainer.dataset?.packagesState === PACKAGES_STATES.LOADING &&
+    typeof packagesContainer.innerHTML === 'string' &&
+    packagesContainer.innerHTML.includes('package-skeleton')
+  );
+  if (packagesContainer && !hasInitialSkeletons) {
+    renderPackagesLoadingState(packagesContainer);
+  }
+  syncPackagesFallbackNotice(packagesStage, packagesContainer, false);
+
+  // Keep static centerpiece logo aligned to the 3 neutral orbital placeholders during loading
+  syncPackagesBrandMark(packagesStage, 3);
+
+  const clearPackagesTimeout = () => {
+    if (packagesTimeoutId !== null) {
+      clearTimeout(packagesTimeoutId);
+      packagesTimeoutId = null;
+    }
+    if (signal && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', clearPackagesTimeout);
+    }
+    if (activePackagesTimeoutCleanup === clearPackagesTimeout) {
+      activePackagesTimeoutCleanup = null;
+    }
+  };
+  activePackagesTimeoutCleanup = clearPackagesTimeout;
+  if (signal && typeof signal.addEventListener === 'function') {
+    signal.addEventListener('abort', clearPackagesTimeout, { once: true });
+  }
+
+  const ensurePackagesMotion = () => {
+    if (packagesMotionInitialized || !packagesStage || !packagesContainer) return;
+    packagesMotionInitialized = true;
+    initPackagesMotion({
+      root,
+      stage: packagesStage,
+      grid: packagesContainer
+    });
+  };
+
+  const applyResolvedPackages = (packages, state) => {
+    if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    clearPackagesTimeout();
+    currentPackages = packages;
+    packagesState = state;
+
+    if (packagesContainer) {
+      if (packagesContainer.dataset) {
+        packagesContainer.dataset.packagesState = state;
+        if (state === PACKAGES_STATES.FALLBACK) {
+          packagesContainer.dataset.packagesFallback = 'true';
+        } else {
+          delete packagesContainer.dataset.packagesFallback;
+        }
+      }
+      if (typeof packagesContainer.removeAttribute === 'function') {
+        packagesContainer.removeAttribute('aria-busy');
+        if (
+          typeof packagesContainer.getAttribute !== 'function' ||
+          packagesContainer.getAttribute('aria-label') === 'Loading packages'
+        ) {
+          packagesContainer.removeAttribute('aria-label');
+        }
+      }
+      cancelActivePackagesTransition();
+      renderPackages(packagesContainer, currentPackages, isMonthly);
+    }
+
+    const displayedCount = Array.isArray(currentPackages)
+      ? currentPackages.filter((p) => p.monthly === isMonthly).length
+      : 0;
+    syncPackagesBrandMark(packagesStage, displayedCount);
+    syncPackagesFallbackNotice(packagesStage, packagesContainer, state === PACKAGES_STATES.FALLBACK);
+    ensurePackagesMotion();
+  };
+
+  const applyPackagesFallback = () => {
+    if (packagesState !== PACKAGES_STATES.LOADING) return;
+    const fallbackPackages = Array.isArray(defaultSettings.packages) ? defaultSettings.packages : [];
+    applyResolvedPackages(fallbackPackages, PACKAGES_STATES.FALLBACK);
+  };
 
   // Align cross-page hash destinations synchronously before first paint / crossfade capture
   const docElInit = root.documentElement || (typeof document !== 'undefined' ? document.documentElement : null);
@@ -177,18 +382,15 @@ export async function mountHome({
     activeCleanMorphRuntime?.refresh?.();
   }
 
-  // Phase 05-R8-R7: initialize cinematic scroll entrance observer / trigger
-  initPackagesMotion({
-    root,
-    stage: packagesStage,
-    grid: packagesContainer
-  });
-
   setupPackageToggle({
     root,
     onToggle: (monthly) => {
       if (monthly === isMonthly) return;
       isMonthly = monthly;
+      // Preserve neutral placeholders while settings are pending; never render defaults early
+      if (packagesState === PACKAGES_STATES.LOADING || !Array.isArray(currentPackages)) {
+        return;
+      }
       transitionPackageGroups({
         stage: packagesStage,
         grid: packagesContainer,
@@ -236,20 +438,10 @@ export async function mountHome({
 
   const applyHomeSettings = (settings) => {
     if (!settings || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
-    if (Array.isArray(settings.packages)) {
-      currentPackages = settings.packages;
-      const applyHydratedPackages = () => {
-        if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
-        cancelActivePackagesTransition();
-        renderPackages(packagesContainer, currentPackages, isMonthly);
-        const displayedCount = currentPackages.filter((p) => p.monthly === isMonthly).length;
-        syncPackagesBrandMark(packagesStage, displayedCount);
-      };
-      if (isPackagesEntranceAnimating() && !isMonthly) {
-        whenPackagesEntranceIdle().then(applyHydratedPackages);
-      } else {
-        applyHydratedPackages();
-      }
+    if (isValidPackageList(settings.packages)) {
+      applyResolvedPackages(settings.packages, PACKAGES_STATES.LOADED);
+    } else {
+      applyPackagesFallback();
     }
     if (isValidFaqList(settings.faqs)) {
       renderFaqs(faqContainer, settings.faqs);
@@ -271,12 +463,35 @@ export async function mountHome({
       renderWorkLoadingState(workGrid);
     }
 
+    if (
+      packagesState === PACKAGES_STATES.LOADING &&
+      packagesTimeoutId === null &&
+      typeof setTimeout === 'function' &&
+      Number.isFinite(packagesTimeoutMs) &&
+      packagesTimeoutMs > 0
+    ) {
+      packagesTimeoutId = setTimeout(() => {
+        packagesTimeoutId = null;
+        if (seq !== activeHomeFetchSeq || currentOp !== activeHomeOp || (signal && signal.aborted)) {
+          return;
+        }
+        if (packagesState === PACKAGES_STATES.LOADING) {
+          console.warn('Studio packages request timed out; showing standard fallback packages.');
+          applyPackagesFallback();
+        }
+      }, packagesTimeoutMs);
+      if (packagesTimeoutId && typeof packagesTimeoutId.unref === 'function') {
+        packagesTimeoutId.unref();
+      }
+    }
+
     try {
       const data = fresh ? await fetchContent({ fresh: true }) : await fetchContent();
       if (seq !== activeHomeFetchSeq || currentOp !== activeHomeOp || (signal && signal.aborted)) {
         return; // Invalidate stale response
       }
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        applyPackagesFallback();
         applyHomeUnavailable('Portfolio projects are temporarily unavailable. Please try again.');
         return;
       }
@@ -286,6 +501,8 @@ export async function mountHome({
           : null;
       if (settings) {
         applyHomeSettings(settings);
+      } else {
+        applyPackagesFallback();
       }
       if (!Array.isArray(data.projects)) {
         applyHomeUnavailable('Portfolio projects are temporarily unavailable. Please try again.');
@@ -299,6 +516,7 @@ export async function mountHome({
         return;
       }
       console.warn('Home projects unavailable:', err?.message || err);
+      applyPackagesFallback();
       applyHomeUnavailable(err?.message);
     }
   };
@@ -353,6 +571,10 @@ export async function mountHome({
 export function unmountHome({ root = document } = {}) {
   // Invalidate in-flight async operations
   activeHomeOp++;
+  if (typeof activePackagesTimeoutCleanup === 'function') {
+    activePackagesTimeoutCleanup();
+    activePackagesTimeoutCleanup = null;
+  }
   cleanupTrailerPreviews();
   if (activeCleanMorphRuntime && typeof activeCleanMorphRuntime.destroy === 'function') {
     activeCleanMorphRuntime.destroy();
@@ -371,13 +593,14 @@ export function unmountHome({ root = document } = {}) {
     delete scopeEl.dataset.homeInitialized;
   }
 
-  // Reset static packages brand mark fallback state cleanly for remount cycles
+  // Reset static packages brand mark fallback state and fallback notice cleanly for remount cycles
   const packagesStage = root.getElementById
     ? root.getElementById('packages-stage')
     : (root.querySelector ? root.querySelector('#packages-stage') : null);
   if (packagesStage && packagesStage.classList) {
     packagesStage.classList.remove('is-non-orbital-count');
   }
+  clearPackagesFallbackNotice(packagesStage);
 
   // Release cinematic packages motion observers, watchdogs, and active transitions
   unmountPackagesMotion(root);

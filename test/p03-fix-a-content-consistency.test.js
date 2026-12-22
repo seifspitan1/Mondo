@@ -368,15 +368,17 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
 
     const mountPromise = mountHome({ root, fetchContent: () => pending.promise });
 
-    // Early toggle to Monthly BEFORE API resolves uses canonical default monthly packages
+    // P09-FIX-D: Early toggle to Monthly BEFORE API resolves keeps neutral placeholders
+    // and does NOT render hardcoded default monthly packages.
     const [, monthlyBtn] = root._getToggleButtons();
     monthlyBtn.click();
     await new Promise((r) => setTimeout(r, 20));
-    assert.match(packagesGrid.innerHTML, /MONDO LOOP/);
-    assert.match(packagesGrid.innerHTML, /MONDO PLUS/);
-    assert.match(packagesGrid.innerHTML, /MONDO STUDIO/);
+    assert.match(packagesGrid.innerHTML, /package-skeleton/);
+    assert.doesNotMatch(packagesGrid.innerHTML, /MONDO LOOP|MONDO PLUS|MONDO STUDIO/);
+    assert.equal(packagesGrid.dataset.packagesState, 'loading');
+    assert.equal(packagesGrid.getAttribute('aria-busy'), 'true');
 
-    // Invalid footer URLs fall back safely to canonical defaults; loaded packages override defaults
+    // Invalid footer URLs fall back safely to canonical defaults; loaded packages render requested Monthly tab
     const customMonthly = [{
       id: 'custom-m',
       name: 'CUSTOM RETAINER',
@@ -400,6 +402,9 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
     await mountPromise;
 
     assert.match(packagesGrid.innerHTML, /CUSTOM RETAINER/);
+    assert.equal(packagesGrid.dataset.packagesState, 'loaded');
+    assert.equal(packagesGrid.dataset.packagesFallback, undefined);
+    assert.equal(packagesGrid.getAttribute('aria-busy'), null);
     assert.match(footerEl.innerHTML, new RegExp(`href="${DEFAULT_X_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
     assert.match(footerEl.innerHTML, new RegExp(`href="${DEFAULT_DISCORD_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
     assert.match(ctaEl.innerHTML, new RegExp(`href="${DEFAULT_DISCORD_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
@@ -407,7 +412,7 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
     unmountHome({ root });
     root._replaceToggleButtons();
 
-    // API failure path: toggling Monthly still shows canonical defaults (never blank)
+    // API failure path: degraded fallback leaves loading state deterministically and Monthly still works
     const failFooter = makeElement({ innerHTML: 'STATIC_FOOTER' });
     const failCta = makeElement({ id: 'contact-mondo', innerHTML: '' });
     const failHome = makeHomeRoot({ footerEl: failFooter, ctaEl: failCta });
@@ -418,6 +423,9 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
     } finally {
       console.warn = origWarn;
     }
+    assert.equal(failHome.packagesGrid.dataset.packagesState, 'fallback');
+    assert.equal(failHome.packagesGrid.dataset.packagesFallback, 'true');
+    assert.equal(failHome.packagesGrid.getAttribute('aria-busy'), null);
     failHome.root._getToggleButtons()[1].click();
     await new Promise((r) => setTimeout(r, 20));
     assert.match(failHome.packagesGrid.innerHTML, /MONDO LOOP/);

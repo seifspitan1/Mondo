@@ -59,7 +59,31 @@ test('GET / serves homepage HTML', async () => {
   assert.equal(res.status, 200);
   const text = await res.text();
   assert.match(text, /Make your[\s\S]*?game the[\s\S]*?next click\./);
-  assert.match(text, /MONDO LAB/);
+  const packagesGridOpen = text.match(/<div\b[^>]*\bid="packages-grid"[^>]*>/i);
+  assert.ok(packagesGridOpen, 'Homepage HTML must render #packages-grid');
+  assert.match(packagesGridOpen[0], /\bdata-packages-state="loading"/);
+  assert.match(packagesGridOpen[0], /\baria-busy="true"/);
+  const packagesSectionTail = text.slice(packagesGridOpen.index);
+  const packagesSectionEnd = packagesSectionTail.indexOf('</section>');
+  assert.ok(packagesSectionEnd > 0, 'Homepage #packages section must close cleanly');
+  const packagesGridRegion = packagesSectionTail.slice(0, packagesSectionEnd);
+  const skeletonMatches = packagesGridRegion.match(/<div\b[^>]*\bclass="package-skeleton(?:\s+[^"]*)?"/g) || [];
+  assert.equal(skeletonMatches.length, 3, 'Initial #packages-grid must render exactly 3 neutral package skeletons');
+  assert.equal(packagesGridRegion.includes('class="package-card"'), false);
+  const lowerPackagesRegion = packagesGridRegion.toLowerCase();
+  for (const pkg of defaultSettings.packages) {
+    assert.equal(
+      lowerPackagesRegion.includes(pkg.name.toLowerCase()),
+      false,
+      `Initial #packages-grid must not contain default package name '${pkg.name}'`
+    );
+    assert.equal(
+      lowerPackagesRegion.includes(pkg.price.toLowerCase()),
+      false,
+      `Initial #packages-grid must not contain default package price '${pkg.price}'`
+    );
+  }
+  assert.equal(lowerPackagesRegion.includes("let's talk"), false);
   assert.match(text, /data-catalog-state="loading"/);
   assert.match(text, /class="work-skeleton"/);
   assert.equal(text.includes('class="project-card"'), false);

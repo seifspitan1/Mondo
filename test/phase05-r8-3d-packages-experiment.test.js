@@ -17,7 +17,7 @@ describe('MONDO Phase 05-R8-R3 — Orbital Perspective & Central Mask Refinement
     assert.ok(fs.existsSync(previewCssPath), 'public/css/components/packages-3d-preview.css must exist');
     assert.match(
       indexHtml,
-      /<div class="packages-grid packages-3d-preview" id="packages-grid">/,
+      /<div class="packages-grid packages-3d-preview" id="packages-grid"(?:\s+[^>]*)?>/,
       '#packages-grid in public/index.html must include the reversible .packages-3d-preview class'
     );
     assert.match(
@@ -126,12 +126,14 @@ describe('MONDO Phase 05-R8-R3 — Orbital Perspective & Central Mask Refinement
       /\.packages-3d-preview\s+\.package-card\s*>\s*\.button\s*\{[\s\S]*?clip-path:\s*none;[\s\S]*?border-radius:\s*13px;/
     );
 
-    const staticHeadings = [...indexHtml.matchAll(/<article class="package-card(?:\s+highlighted)?">[\s\S]*?<h3>([\s\S]*?)<\/h3>/g)];
-    assert.equal(staticHeadings.length, 3);
-    assert.deepEqual(
-      staticHeadings.map((m) => m[1]),
-      ['MONDO LAB', 'MONDO LAUNCH', 'YOUR NEXT MOVE']
-    );
+    // P09-FIX-D: initial HTML holds 3 neutral dimension-reserving placeholders (zero stale names/prices/links)
+    const packagesGridMatch = indexHtml.match(/<div class="packages-grid packages-3d-preview" id="packages-grid"[^>]*>([\s\S]*?)<\/div>\s*<div class="package-contact-cta"/);
+    assert.ok(packagesGridMatch, 'public/index.html must include #packages-grid before #contact-mondo');
+    assert.match(indexHtml, /id="packages-grid"[^>]*data-packages-state="loading"[^>]*aria-busy="true"/);
+    const packagesGridHtml = packagesGridMatch[1];
+    assert.equal((packagesGridHtml.match(/class="package-skeleton\b/g) || []).length, 3);
+    assert.equal((packagesGridHtml.match(/package-skeleton--featured/g) || []).length, 1);
+    assert.doesNotMatch(packagesGridHtml, /MONDO LAB|MONDO LAUNCH|YOUR NEXT MOVE|Request a quote|Let’s talk|<a\b|<button\b/);
 
     for (const pkg of defaultSettings.packages) {
       const html = renderPackageCard(pkg, 0, pkg.monthly);
