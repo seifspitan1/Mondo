@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  REPORT_ONLY_CSP,
+  ENFORCED_CSP,
   BASELINE_SECURITY_HEADERS,
   ADMIN_FRAMING_HEADERS
 } from '../src/utils/security-headers.js';
@@ -144,7 +144,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
     assert.equal(expectedHashes.length, 3, 'Expected exactly 3 executable inline scripts across the 5 public HTML pages');
 
     const expectedHashSet = new Set(expectedHashes.map((e) => e.hash));
-    const expressDirectives = parseCspDirectives(REPORT_ONLY_CSP);
+    const expressDirectives = parseCspDirectives(ENFORCED_CSP);
     const expressScriptSrc = expressDirectives.get('script-src') || [];
     const expressHashes = expressScriptSrc
       .filter((t) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(t))
@@ -155,10 +155,10 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
 
     const vc = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
     const globalHeaders = vc.headers.find((h) => h.source === '/(.*)')?.headers || [];
-    const vcCspRo = globalHeaders.find((h) => h.key === 'Content-Security-Policy-Report-Only')?.value;
-    assert.equal(vcCspRo, REPORT_ONLY_CSP, 'vercel.json Report-Only CSP must match Express REPORT_ONLY_CSP exactly');
+    const vcCsp = globalHeaders.find((h) => h.key === 'Content-Security-Policy')?.value;
+    assert.equal(vcCsp, ENFORCED_CSP, 'vercel.json enforced CSP must match Express ENFORCED_CSP exactly');
 
-    const vcDirectives = parseCspDirectives(vcCspRo);
+    const vcDirectives = parseCspDirectives(vcCsp);
     const vcHashes = (vcDirectives.get('script-src') || [])
       .filter((t) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(t))
       .map((t) => t.slice(1, -1));
@@ -203,20 +203,20 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
     assert.ok(errListenerIdx > 0 && errListenerIdx < siteTagIdx && siteTagIdx < projTagIdx);
   });
 
-  it('preserves Report-Only CSP, zero unsafe script-src tokens, and enforced Admin framing protection', () => {
+  it('promotes CSP to enforced mode, keeps zero unsafe script-src tokens, and preserves full enforced Admin CSP without override loss', () => {
     const baselineKeys = BASELINE_SECURITY_HEADERS.map((h) => h.key);
-    assert.equal(baselineKeys.includes('Content-Security-Policy-Report-Only'), true);
-    assert.equal(baselineKeys.includes('Content-Security-Policy'), false, 'Public baseline CSP must remain Report-Only');
+    assert.equal(baselineKeys.includes('Content-Security-Policy'), true, 'Public baseline CSP must be enforced');
+    assert.equal(baselineKeys.includes('Content-Security-Policy-Report-Only'), false, 'Report-Only CSP must not remain duplicated alongside enforced policy');
 
-    const scriptSrc = parseCspDirectives(REPORT_ONLY_CSP).get('script-src') || [];
+    const scriptSrc = parseCspDirectives(ENFORCED_CSP).get('script-src') || [];
     for (const forbidden of ["'unsafe-inline'", "'unsafe-hashes'", "'unsafe-eval'"]) {
       assert.equal(scriptSrc.includes(forbidden), false, `script-src must not include ${forbidden}`);
     }
 
     const vc = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
     const globalKeys = (vc.headers.find((h) => h.source === '/(.*)')?.headers || []).map((h) => h.key);
-    assert.equal(globalKeys.includes('Content-Security-Policy-Report-Only'), true);
-    assert.equal(globalKeys.includes('Content-Security-Policy'), false, 'Global Vercel CSP must remain Report-Only');
+    assert.equal(globalKeys.includes('Content-Security-Policy'), true, 'Global Vercel CSP must be enforced');
+    assert.equal(globalKeys.includes('Content-Security-Policy-Report-Only'), false, 'Global Vercel CSP must not remain Report-Only');
 
     for (const src of ['/admin', '/admin/(.*)']) {
       const aHeaders = vc.headers.find((h) => h.source === src)?.headers || [];
@@ -224,6 +224,10 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
       for (const expected of ADMIN_FRAMING_HEADERS) {
         assert.equal(aMap[expected.key], expected.value);
       }
+      assert.equal(aMap['Content-Security-Policy'], ENFORCED_CSP, `${src} must carry the complete enforced CSP, not frame-ancestors alone`);
+      const adminDirectives = parseCspDirectives(aMap['Content-Security-Policy']);
+      assert.ok((adminDirectives.get('script-src') || []).includes("'self'"), `${src} must retain script-src`);
+      assert.deepEqual(adminDirectives.get('frame-ancestors'), ["'none'"], `${src} must retain frame-ancestors 'none'`);
     }
   });
 });

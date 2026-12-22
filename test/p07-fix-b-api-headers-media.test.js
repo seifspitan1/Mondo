@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import app from '../server.js';
 import {
-  REPORT_ONLY_CSP,
+  ENFORCED_CSP,
   BASELINE_SECURITY_HEADERS,
   ADMIN_FRAMING_HEADERS,
   isAdminDocumentPath
@@ -137,9 +137,10 @@ describe('P07-FIX-B — HTTP Security Headers & Admin Framing (HDR-01..12)', () 
       assert.equal(home.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
       assert.equal(home.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
       assert.equal(home.headers.get('strict-transport-security'), null); // no HSTS on local HTTP
-      const cspRo = home.headers.get('content-security-policy-report-only');
-      assert.equal(cspRo, REPORT_ONLY_CSP);
-      assert.doesNotMatch(cspRo, /'unsafe-eval'/);
+      const csp = home.headers.get('content-security-policy');
+      assert.equal(csp, ENFORCED_CSP);
+      assert.equal(home.headers.get('content-security-policy-report-only'), null);
+      assert.doesNotMatch(csp, /'unsafe-eval'/);
       assert.match(home.headers.get('cache-control'), /max-age=0/);
 
       // HDR-04: Production HTTPS (VERCEL=1 + x-forwarded-proto: https) emits HSTS max-age=31536000 (no preload/includeSubDomains)
@@ -152,11 +153,12 @@ describe('P07-FIX-B — HTTP Security Headers & Admin Framing (HDR-01..12)', () 
       delete process.env.VERCEL;
       process.env.NODE_ENV = 'test';
 
-      // HDR-06 & HDR-07: Admin and alternate aliases enforce DENY + frame-ancestors 'none'
+      // HDR-06 & HDR-07: Admin and alternate aliases enforce DENY + full ENFORCED_CSP (incl. frame-ancestors 'none')
       for (const alias of ['/admin', '/admin/', '/admin/index.html', '/ADMIN/']) {
         const res = await fetch(`${base}${alias}`);
         assert.equal(res.headers.get('x-frame-options'), 'DENY', `missing XFO on ${alias}`);
-        assert.equal(res.headers.get('content-security-policy'), "frame-ancestors 'none'", `missing frame-ancestors on ${alias}`);
+        assert.equal(res.headers.get('content-security-policy'), ENFORCED_CSP, `missing full enforced CSP on ${alias}`);
+        assert.equal(res.headers.get('content-security-policy-report-only'), null, `unexpected Report-Only CSP on ${alias}`);
         assert.match(res.headers.get('cache-control'), /no-store/);
       }
 
@@ -199,7 +201,7 @@ describe('P07-FIX-B — HTTP Security Headers & Admin Framing (HDR-01..12)', () 
       const badBody = await badJsonRes.json();
       assert.equal(badBody.error, 'Invalid JSON request body.');
 
-      // HDR-04 & HDR-12: vercel.json parity check (HSTS without preload/includeSubDomains, matching REPORT_ONLY_CSP, Admin rules)
+      // HDR-04 & HDR-12: vercel.json parity check (HSTS without preload/includeSubDomains, matching ENFORCED_CSP, Admin rules)
       const vc = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
       const globalBlock = vc.headers.find((h) => h.source === '/(.*)');
       assert.ok(globalBlock);

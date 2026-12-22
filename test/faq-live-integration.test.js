@@ -554,9 +554,15 @@ describe('MONDO Phase 03-R1: Local Demo Harness Shared FAQ Persistence & Isolati
     const afterFailLoad = await (await fetch(`${previewBase}/api/v1/load`)).json();
     assert.deepEqual(afterFailLoad.settings.faqs, mutatedSettings.faqs);
 
-    // 5. Normal local website server remains isolated from demo mutations
-    const normalLoad = await (await fetch(`${normalBase}/api/v1/load`)).json();
-    assert.deepEqual(normalLoad.settings.faqs, defaultSettings.faqs);
+    // 5. Normal unconfigured local website server remains isolated and fails closed (P06-FIX-A/C)
+    const normalLoadRes = await fetch(`${normalBase}/api/v1/load`);
+    assert.equal(normalLoadRes.status, 503);
+    assert.equal(normalLoadRes.headers.get('cache-control'), 'no-store');
+    const normalLoad = await normalLoadRes.json();
+    assert.equal(normalLoad.ok, false);
+    assert.equal(normalLoad.code, 'PROJECTS_UNAVAILABLE');
+    assert.equal(normalLoad.settings, undefined);
+    assert.equal(normalLoad.projects, undefined);
 
     // 6. Reset demo data -> restores default 6 FAQs
     await fetch(`${previewBase}/preview-api/reset`, { method: 'POST' });
