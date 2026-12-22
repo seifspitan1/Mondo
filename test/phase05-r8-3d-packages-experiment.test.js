@@ -220,13 +220,15 @@ describe('MONDO Phase 05-R8-R3 — Orbital Perspective & Central Mask Refinement
     assert.equal(btnMonthly.getAttribute('aria-pressed'), 'true');
     assert.equal(btnOneOff.getAttribute('aria-pressed'), 'false');
     assert.equal((packagesGrid.innerHTML.match(/<article class="package-card/g) || []).length, 3);
-    assert.ok(packagesGrid.innerHTML.includes('01 / ONGOING'));
+    assert.ok(packagesGrid.innerHTML.includes('MONDO LOOP'));
+    assert.equal(packagesGrid.innerHTML.includes('/ ONGOING'), false);
     assert.ok(packagesGrid.innerHTML.includes('KEEP THE MOMENTUM'));
     assert.ok(packagesGrid.innerHTML.includes('per month'));
 
     btnOneOff.click();
     assert.equal(btnOneOff.getAttribute('aria-pressed'), 'true');
-    assert.ok(packagesGrid.innerHTML.includes('01 / PROJECT'));
+    assert.ok(packagesGrid.innerHTML.includes('MONDO LAB'));
+    assert.equal(packagesGrid.innerHTML.includes('/ PROJECT'), false);
     assert.ok(packagesGrid.innerHTML.includes('READY TO LAUNCH'));
 
     unmountHome({ root: mockRoot });
