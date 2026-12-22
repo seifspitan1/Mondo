@@ -99,12 +99,42 @@ test('GET /work serves work portfolio HTML', async () => {
   assert.equal(text.includes('class="project-card"'), false);
 });
 
-test('GET /work/:slug serves project detail HTML', async () => {
-  const res = await fetch(`${baseUrl}/work/rainbow-orchard`);
-  assert.equal(res.status, 200);
-  const text = await res.text();
-  assert.match(text, /Project Details — MONDO/);
-  assert.match(text, /\/dist\/js\/project\.bundle\.js/);
+test('GET /work/:slug serves project detail HTML with project metadata when DB is configured and 503 when unconfigured', async () => {
+  const origUrl = process.env.SUPABASE_URL;
+  const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  _resetSupabaseClientForTesting();
+
+  let fakeDb = null;
+  try {
+    const unconfRes = await fetch(`${baseUrl}/work/rainbow-orchard`);
+    assert.equal(unconfRes.status, 503);
+    assert.equal(unconfRes.headers.get('cache-control'), 'no-store');
+    assert.equal(unconfRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+    const unconfText = await unconfRes.text();
+    assert.match(unconfText, /id="project-main"/);
+    assert.match(unconfText, /\/dist\/js\/project\.bundle\.js/);
+
+    fakeDb = await startFakeSupabase(defaultProjects);
+    process.env.SUPABASE_URL = fakeDb.url;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-service-role-key-api-integration';
+    _resetSupabaseClientForTesting();
+
+    const res = await fetch(`${baseUrl}/work/rainbow-orchard`);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /Rainbow Orchard — MONDO/);
+    assert.match(text, /<link rel="canonical" href="https:\/\/www\.mondo-studio\.org\/work\/rainbow-orchard" \/>/);
+    assert.match(text, /\/dist\/js\/project\.bundle\.js/);
+  } finally {
+    if (fakeDb) await fakeDb.close();
+    if (origUrl !== undefined) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = origKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
+  }
 });
 
 test('GET /start returns 404 without application or form HTML', async () => {

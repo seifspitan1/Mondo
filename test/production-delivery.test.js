@@ -74,21 +74,52 @@ test('Production Delivery Smoke Tests', async (t) => {
   });
 
   await t.test('clean URL rewrites resolve correctly and /start returns 404', async () => {
-    const routes = [
-      { path: '/work', status: 200 },
-      { path: '/privacy', status: 200 },
-      { path: '/admin', status: 200 },
-      { path: '/work/rainbow-orchard', status: 200 }
-    ];
-    for (const r of routes) {
-      const res = await fetch(`${baseUrl}${r.path}`);
-      assert.equal(res.status, r.status, `Route ${r.path} must resolve with ${r.status}`);
-      assert.match(res.headers.get('content-type'), /text\/html/);
-    }
+    const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
+    const { TEST_PROJECTS } = await import('./fixtures/projects.fixture.js');
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const rows = TEST_PROJECTS.slice(0, 1).map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      data: JSON.stringify(p),
+      updated_at: '2026-12-20T00:00:00.000Z'
+    }));
+    const mockDb = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname === '/rest/v1/mondo_projects') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' });
+        return res.end(JSON.stringify(rows));
+      }
+      res.writeHead(404);
+      return res.end();
+    });
+    await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+    process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-prod-delivery-key-0123456789';
+    _resetSupabaseClientForTesting();
 
-    const startRes = await fetch(`${baseUrl}/start`);
-    assert.equal(startRes.status, 404);
-    assert.doesNotMatch(startRes.headers.get('content-type') || '', /text\/html/);
+    try {
+      const routes = [
+        { path: '/work', status: 200 },
+        { path: '/privacy', status: 200 },
+        { path: '/admin', status: 200 },
+        { path: '/work/rainbow-orchard', status: 200 }
+      ];
+      for (const r of routes) {
+        const res = await fetch(`${baseUrl}${r.path}`);
+        assert.equal(res.status, r.status, `Route ${r.path} must resolve with ${r.status}`);
+        assert.match(res.headers.get('content-type'), /text\/html/);
+      }
+
+      const startRes = await fetch(`${baseUrl}/start`);
+      assert.equal(startRes.status, 404);
+      assert.doesNotMatch(startRes.headers.get('content-type') || '', /text\/html/);
+    } finally {
+      await new Promise((resolve) => mockDb.close(resolve));
+      process.env.SUPABASE_URL = prevUrl;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+      _resetSupabaseClientForTesting();
+    }
   });
 
   await t.test('all 5 HTML pages reference compiled /dist/ bundles directly with zero duplicates (P09-FIX-A)', () => {

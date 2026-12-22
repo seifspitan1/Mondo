@@ -41,8 +41,14 @@ export const HSTS_HEADER = Object.freeze({
   value: 'max-age=31536000'
 });
 
+export const NOINDEX_ROBOTS_HEADER = Object.freeze({
+  key: 'X-Robots-Tag',
+  value: 'noindex, nofollow'
+});
+
 export const ADMIN_FRAMING_HEADERS = Object.freeze([
   Object.freeze({ key: 'X-Frame-Options', value: 'DENY' }),
+  NOINDEX_ROBOTS_HEADER,
   Object.freeze({ key: 'Content-Security-Policy', value: ENFORCED_CSP })
 ]);
 

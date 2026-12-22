@@ -40,14 +40,18 @@ test('P0 Project Routing Regression: vercel.json cleanUrls & rewrite contract', 
     }
   }
 
-  // Specifically verify the /work/:slug rule
+  // Specifically verify the /work/:slug and /sitemap.xml SEO rules
   const projectRewrite = vercelConfig.rewrites.find((r) => r.source === '/work/:slug');
   assert.ok(projectRewrite, 'Rewrite rule for /work/:slug must exist');
   assert.equal(
     projectRewrite.destination,
-    '/work/project',
-    'Destination for /work/:slug must be clean URL /work/project, not /work/project.html'
+    '/api/seo?route=project&slug=:slug',
+    'Destination for /work/:slug must route through api/seo.js for initial-HTML metadata and HTTP status parity'
   );
+
+  const sitemapRewrite = vercelConfig.rewrites.find((r) => r.source === '/sitemap.xml');
+  assert.ok(sitemapRewrite, 'Rewrite rule for /sitemap.xml must exist');
+  assert.equal(sitemapRewrite.destination, '/api/seo?route=sitemap');
 
   // Verify clean URL target exists on disk in public
   const targetHtmlPath = path.join(rootDir, 'public', 'work', 'project.html');
@@ -113,6 +117,33 @@ test('P0 Project Routing Regression: pure getSlugFromPath helper accuracy', () =
 });
 
 test('P0 Project Routing Regression: Express server route-to-document delivery', async (t) => {
+  const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const mockRows = TEST_PROJECTS.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    data: JSON.stringify(p),
+    updated_at: '2026-12-20T00:00:00.000Z'
+  }));
+  const mockDb = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/rest/v1/mondo_projects') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Range': `0-${mockRows.length - 1}/${mockRows.length}`
+      });
+      return res.end(JSON.stringify(mockRows));
+    }
+    res.writeHead(404);
+    return res.end();
+  });
+  await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+  process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-routing-service-role-key-0123456789';
+  _resetSupabaseClientForTesting();
+
   let server;
   let baseUrl;
 
@@ -129,18 +160,26 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
+    await new Promise((resolve) => mockDb.close(resolve));
+    if (prevUrl !== undefined) process.env.SUPABASE_URL = prevUrl;
+    else delete process.env.SUPABASE_URL;
+    if (prevKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    _resetSupabaseClientForTesting();
   });
 
   for (const slug of VALID_PROJECT_SLUGS) {
-    await t.test(`Route /work/${slug} delivers Project Details HTML, NOT Homepage`, async () => {
+    const fixture = TEST_PROJECTS.find((p) => p.slug === slug);
+    await t.test(`Route /work/${slug} delivers Project Details HTML with project-specific SEO metadata, NOT Homepage`, async () => {
       const res = await fetch(`${baseUrl}/work/${slug}`);
       assert.equal(res.status, 200, `HTTP status must be 200 for /work/${slug}`);
       assert.match(res.headers.get('content-type'), /text\/html/);
 
       const html = await res.text();
 
-      // Document identity assertions
-      assert.match(html, /<title>Project Details — MONDO<\/title>/, 'Page title must be Project Details');
+      // Document identity & SEO metadata assertions
+      assert.match(html, new RegExp(`<title>${fixture.title} — MONDO<\\/title>`), 'Page title must match project title');
+      assert.match(html, new RegExp(`<link rel="canonical" href="https://www\\.mondo-studio\\.org/work/${slug}" />`));
       assert.match(html, /id="project-main"/, 'Must contain #project-main container');
       assert.match(html, /id="project-intro-wrap"/, 'Must contain #project-intro-wrap');
       assert.match(html, /id="project-media"/, 'Must contain #project-media');
@@ -155,13 +194,16 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     });
   }
 
-  await t.test('Unknown project slug resolves to Project Details template (allowing client-side 404), NOT Homepage', async () => {
+  await t.test('Unknown project slug returns HTTP 404 with Project Details template (noindex), NOT Homepage', async () => {
     const res = await fetch(`${baseUrl}/work/non-existent-mystery-slug-xyz`);
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 404);
     assert.match(res.headers.get('content-type'), /text\/html/);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
 
     const html = await res.text();
-    assert.match(html, /<title>Project Details — MONDO<\/title>/);
+    assert.match(html, /<title>Project not found — MONDO<\/title>/);
+    assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/);
+    assert.doesNotMatch(html, /rel="canonical"/i);
     assert.match(html, /id="project-main"/);
     assert.match(html, /id="project-error-host"/);
     assert.doesNotMatch(html, /Make your<br \/>game the<br \/><span>next click\.<\/span>/);

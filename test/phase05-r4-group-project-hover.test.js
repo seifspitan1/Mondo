@@ -248,10 +248,44 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
     assert.match(cardsCss, /\.project-card:hover,[\s\S]*border-color:\s*var\(--color-ice\);[\s\S]*transform:\s*translateY\(-2px\);/);
     assert.match(cardsCss, /\.project-card:hover\s+\.project-cover>img\s*\{[\s\S]*transform:\s*scale\(1\.025\);/);
 
-    // Verify routes and CSS bundle delivery over HTTP
-    for (const route of ['/', '/work', '/work/rainbow-orchard', '/admin']) {
+    // Verify routes and CSS bundle delivery over HTTP (project route uses isolated DB fixture)
+    for (const route of ['/', '/work', '/admin']) {
       const res = await fetch(`${baseUrl}${route}`);
       assert.equal(res.status, 200, `Expected 200 for ${route}`);
+    }
+    const http = await import('node:http');
+    const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const mockDb = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname === '/rest/v1/mondo_projects') {
+        const rows = defaultProjects.slice(0, 1).map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          data: JSON.stringify(p),
+          updated_at: '2026-12-20T00:00:00.000Z'
+        }));
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' });
+        return res.end(JSON.stringify(rows));
+      }
+      res.writeHead(404);
+      return res.end();
+    });
+    await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+    process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-hover-test-key-0123456789';
+    _resetSupabaseClientForTesting();
+    try {
+      const projRes = await fetch(`${baseUrl}/work/rainbow-orchard`);
+      assert.equal(projRes.status, 200, 'Expected 200 for /work/rainbow-orchard');
+    } finally {
+      await new Promise((resolve) => mockDb.close(resolve));
+      if (prevUrl !== undefined) process.env.SUPABASE_URL = prevUrl;
+      else delete process.env.SUPABASE_URL;
+      if (prevKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+      else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      _resetSupabaseClientForTesting();
     }
     const cssRes = await fetch(`${baseUrl}/dist/css/style.bundle.css`);
     assert.equal(cssRes.status, 200);

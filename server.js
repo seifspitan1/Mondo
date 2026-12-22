@@ -18,10 +18,12 @@ import uploadUrlHandler from './api/v1/upload-url.js';
 import uploadConfirmHandler from './api/v1/upload-confirm.js';
 import eventsHandler from './api/v1/events.js';
 import mediaHandler from './api/v1/media.js';
+import { handleSitemapRequest, handleProjectDocumentRequest } from './api/seo.js';
 import {
   BASELINE_SECURITY_HEADERS,
   HSTS_HEADER,
   ADMIN_FRAMING_HEADERS,
+  NOINDEX_ROBOTS_HEADER,
   isAdminDocumentPath
 } from './src/utils/security-headers.js';
 
@@ -109,6 +111,24 @@ app.get('/sw.js', (req, res) => {
   return res.sendFile(path.join(publicDir, 'sw.js'));
 });
 
+// Dedicated SEO endpoints mirroring Vercel Edge / serverless parity
+app.get('/robots.txt', (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+  return res.sendFile(path.join(publicDir, 'robots.txt'));
+});
+app.all('/sitemap.xml', (req, res) => handleSitemapRequest(req, res));
+
+// Guard internal project template filename so it is never indexed directly
+app.use((req, res, next) => {
+  const lowerPath = String(req.path || '').toLowerCase();
+  if (lowerPath === '/work/project' || lowerPath === '/work/project.html') {
+    res.setHeader(NOINDEX_ROBOTS_HEADER.key, NOINDEX_ROBOTS_HEADER.value);
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  }
+  next();
+});
+
 // 1. Selective caching for /dist/: immutable for content-hashed, revalidation for unhashed
 const isHashedAsset = (filePath) => /\.[0-9a-f]{8}\.(js|css)$/i.test(filePath);
 
@@ -179,10 +199,10 @@ app.use(express.static(publicDir, {
 }));
 
 // Route rewrites for clean URLs matching Vercel
-app.get('/work/:slug', (req, res, next) => {
-  if (req.params.slug && !req.params.slug.includes('.')) {
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-    return res.sendFile(path.join(publicDir, 'work', 'project.html'));
+app.all('/work/:slug', (req, res, next) => {
+  const slug = req.params.slug;
+  if (slug && !slug.includes('.') && slug !== 'project' && slug !== 'index') {
+    return handleProjectDocumentRequest(req, res, slug);
   }
   next();
 });

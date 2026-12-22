@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/
+Disallow: /work/project$
+Disallow: /work/project.html$
+
+Sitemap: https://www.mondo-studio.org/sitemap.xml

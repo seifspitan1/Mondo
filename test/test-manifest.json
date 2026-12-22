@@ -311,6 +311,10 @@
         "purpose": "MONDO — SCROLL REFINEMENT 01-R4: Match ShatormFX Scroll Experience"
       },
       {
+        "path": "test/seo-readiness.test.js",
+        "purpose": "MAINTENANCE-03 SEO readiness: robots.txt, dynamic XML sitemap, canonical URLs, initial-HTML project metadata, 404/503 handling, escaping, Admin/template X-Robots-Tag, SW & CSP parity"
+      },
+      {
         "path": "test/sw-deduplication.test.js",
         "purpose": "Service Worker & Offline Preparation Deduplication (Phase 5D-C.1A)"
       },

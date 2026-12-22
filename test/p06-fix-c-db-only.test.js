@@ -853,7 +853,7 @@ describe('DBONLY-37..40, 44, 45: Responsive metadata, zero fallbacks & clean HTM
     for (const html of [homeHtml, workHtml]) {
       assert.equal(html.includes('class="project-card"'), false);
       assert.equal(html.includes('Rainbow Orchard'), false);
-      assert.equal(html.includes('content="/assets/film/poster-brand-mark.webp"'), true);
+      assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
       assert.equal(html.includes('data-catalog-state="loading"'), true);
     }
     assert.equal(homeHtml.includes('id="mondo-film-video"'), true);

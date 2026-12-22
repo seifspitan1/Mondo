@@ -25,7 +25,7 @@ test('public/index.html contains zero static project cards and neutral loading p
   assert.equal(html.includes('data-catalog-state="loading"'), true);
   assert.equal(html.includes('class="work-skeleton"'), true);
   assert.equal(html.includes('(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw'), false);
-  assert.equal(html.includes('content="/assets/film/poster-brand-mark.webp"'), true);
+  assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
 });
 
 test('public/work/index.html contains zero static project cards and neutral loading placeholder + neutral og:image', () => {
@@ -36,7 +36,7 @@ test('public/work/index.html contains zero static project cards and neutral load
   assert.equal(html.includes('data-catalog-state="loading"'), true);
   assert.equal(html.includes('class="work-skeleton"'), true);
   assert.equal(html.includes('(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw'), false);
-  assert.equal(html.includes('content="/assets/film/poster-brand-mark.webp"'), true);
+  assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
 });
 
 test('P05-FIX-C media cache constants and project.html :empty shells remain intact', () => {
