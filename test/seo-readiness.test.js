@@ -35,6 +35,8 @@ import {
   buildSitemapXml
 } from '../src/utils/seo.js';
 import seoHandler, {
+  SEO_READ_TIMEOUT_MS,
+  resolveSeoDispatch,
   handleSitemapRequest,
   handleProjectDocumentRequest
 } from '../api/seo.js';
@@ -301,7 +303,7 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
 
     try {
-      // 1. robots.txt (200 text/plain, valid directives, sitemap URL, zero homepage HTML)
+      // 1. robots.txt (200 text/plain, allows /api/v1/load incl. query variants and noindex docs, blocks private/mutation APIs)
       const robotsRes = await fetch(`${base}/robots.txt`);
       assert.equal(robotsRes.status, 200);
       assert.match(robotsRes.headers.get('content-type') || '', /^text\/plain/i);
@@ -309,15 +311,31 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
       assert.doesNotMatch(robotsText, /<!doctype html/i);
       assert.match(robotsText, /User-agent:\s*\*/);
       assert.match(robotsText, /Allow:\s*\//);
-      assert.match(robotsText, /Disallow:\s*\/admin/);
+      assert.match(robotsText, /Allow:\s*\/api\/v1\/load\$/);
+      assert.match(robotsText, /Allow:\s*\/api\/v1\/load\?/);
       assert.match(robotsText, /Disallow:\s*\/api\//);
-      assert.match(robotsText, /Disallow:\s*\/work\/project\$/);
+      assert.equal(/^Disallow:\s*\/admin/m.test(robotsText), false, 'Admin must stay crawlable so Googlebot can read noindex');
+      assert.equal(/^Disallow:\s*\/work\/project/m.test(robotsText), false, 'Template must stay crawlable so Googlebot can read X-Robots-Tag: noindex');
       assert.match(robotsText, /Sitemap:\s*https:\/\/www\.mondo-studio\.org\/sitemap\.xml/);
+
+      // /api/v1/load carries X-Robots-Tag: noindex without altering contract or Cache-Control
+      process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-seo-test-key-0123456789';
+      _resetSupabaseClientForTesting();
+      const loadOk = await fetch(`${base}/api/v1/load`);
+      assert.equal(loadOk.headers.get('x-robots-tag'), 'noindex');
+      assert.equal(loadOk.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+      const load405 = await fetch(`${base}/api/v1/load`, { method: 'POST' });
+      assert.equal(load405.status, 405);
+      assert.equal(load405.headers.get('x-robots-tag'), 'noindex');
 
       // 2. DB unconfigured: sitemap.xml and /work/:slug MUST return 503 (never false 404 or empty authoritative sitemap)
       process.env.SUPABASE_URL = '';
       process.env.SUPABASE_SERVICE_ROLE_KEY = '';
       _resetSupabaseClientForTesting();
+      const load503 = await fetch(`${base}/api/v1/load`);
+      assert.equal(load503.status, 503);
+      assert.equal(load503.headers.get('x-robots-tag'), 'noindex');
 
       const unconfSitemap = await fetch(`${base}/sitemap.xml`);
       assert.equal(unconfSitemap.status, 503);
@@ -445,15 +463,141 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
 
     // Direct /api/seo without valid route returns 404 noindex
     const unknownRoute = makeRes();
-    await seoHandler({ method: 'GET', query: {} }, unknownRoute);
+    await seoHandler({ method: 'GET', url: '/api/seo', query: {} }, unknownRoute);
     assert.equal(unknownRoute.state.statusCode, 404);
     assert.equal(unknownRoute.state.headers['x-robots-tag'], 'noindex, nofollow');
 
-    // Array slug query parameter injection fails closed with 404
+    // Array / duplicate internal query parameter injection fails closed with 404
     const arrSlug = makeRes();
-    await seoHandler({ method: 'GET', query: { route: 'project', slug: ['cat-battle', 'evil'] } }, arrSlug);
+    await seoHandler(
+      { method: 'GET', url: '/api/seo?__seo_route=project&__seo_slug=cat-battle&__seo_slug=evil', query: { __seo_route: 'project', __seo_slug: ['cat-battle', 'evil'] } },
+      arrSlug
+    );
     assert.equal(arrSlug.state.statusCode, 404);
     assert.equal(arrSlug.state.headers['x-robots-tag'], 'noindex, nofollow');
+  });
+
+  it('evaluates robots.txt longest-match rules (RFC 9309) for rendering, noindex discovery, and private API exclusion', () => {
+    const raw = fs.readFileSync(path.join(PUBLIC_DIR, 'robots.txt'), 'utf8');
+    const rules = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const m = /^(Allow|Disallow):\s*(.+)$/i.exec(line.trim());
+      if (m) rules.push({ allow: m[1].toLowerCase() === 'allow', pattern: m[2].trim() });
+    }
+    const isAllowed = (target) => {
+      let best = null;
+      for (const r of rules) {
+        const anchored = r.pattern.endsWith('$');
+        const body = anchored ? r.pattern.slice(0, -1) : r.pattern;
+        const matched = anchored ? target === body : target.startsWith(body);
+        if (!matched) continue;
+        if (!best || r.pattern.length > best.pattern.length || (r.pattern.length === best.pattern.length && r.allow)) {
+          best = r;
+        }
+      }
+      return best ? best.allow : true;
+    };
+
+    for (const allowed of [
+      '/', '/work', '/work/cat-battle', '/privacy',
+      '/admin', '/admin/', '/work/project', '/work/project.html',
+      '/media/127c3f17-9dd9-4de2-9b82-aa3cff812f80.webp',
+      '/_vercel/insights/script.js',
+      '/api/v1/load', '/api/v1/load?v=1', '/api/v1/load?foo=bar&baz=2'
+    ]) {
+      assert.equal(isAllowed(allowed), true, `Expected robots.txt to ALLOW ${allowed}`);
+    }
+
+    for (const blocked of [
+      '/api/', '/api/seo', '/api/v1/load-extra', '/api/v1/loading',
+      '/api/v1/session', '/api/v1/login', '/api/v1/logout',
+      '/api/v1/save', '/api/v1/delete', '/api/v1/upload',
+      '/api/v1/upload-url', '/api/v1/upload-confirm', '/api/v1/events'
+    ]) {
+      assert.equal(isAllowed(blocked), false, `Expected robots.txt to DISALLOW ${blocked}`);
+    }
+  });
+
+  it('prevents rewrite query parameter override, enforces upstream timeout 503, guarantees 1 DB query per request, and avoids cross-project cache leakage', async () => {
+    // 1. Dispatch immunity checks
+    assert.deepEqual(resolveSeoDispatch({ url: '/sitemap.xml?route=project&slug=cat-battle&__seo_route=project&__seo_slug=cat-battle', query: {} }), { kind: 'sitemap' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/work/cat-battle?route=sitemap&slug=escape-check&__seo_route=sitemap&__seo_slug=escape-check', query: {} }), { kind: 'project', slug: 'cat-battle' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=sitemap&route=project&slug=cat-battle', query: { __seo_route: 'sitemap', route: 'project', slug: 'cat-battle' } }), { kind: 'sitemap' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=project&__seo_slug=cat-battle&route=sitemap&slug=escape-check', query: { __seo_route: 'project', __seo_slug: 'cat-battle', route: 'sitemap', slug: 'escape-check' } }), { kind: 'project', slug: 'cat-battle' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=sitemap&__seo_slug=cat-battle', query: { __seo_route: 'sitemap', __seo_slug: 'cat-battle' } }), { kind: 'invalid' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=project&__seo_route=sitemap&__seo_slug=cat-battle', query: { __seo_route: ['project', 'sitemap'], __seo_slug: 'cat-battle' } }), { kind: 'invalid' });
+    assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=project&__seo_slug=cat-battle&__seo_slug=escape-check', query: { __seo_route: 'project', __seo_slug: ['cat-battle', 'escape-check'] } }), { kind: 'invalid' });
+
+    // 2. Upstream timeout returns clean 503 with Retry-After: 60 and noindex
+    assert.equal(SEO_READ_TIMEOUT_MS, 5000);
+    const hangingLoader = () => new Promise(() => {});
+    const smTimeoutRes = makeRes();
+    await handleSitemapRequest({ method: 'GET' }, smTimeoutRes, { loadPublishedProjects: hangingLoader, timeoutMs: 25 });
+    assert.equal(smTimeoutRes.state.statusCode, 503);
+    assert.equal(smTimeoutRes.state.headers['cache-control'], 'no-store');
+    assert.equal(smTimeoutRes.state.headers['retry-after'], '60');
+
+    const projTimeoutRes = makeRes();
+    await handleProjectDocumentRequest({ method: 'GET' }, projTimeoutRes, 'cat-battle', { loadPublishedProjects: hangingLoader, timeoutMs: 25 });
+    assert.equal(projTimeoutRes.state.statusCode, 503);
+    assert.equal(projTimeoutRes.state.headers['cache-control'], 'no-store');
+    assert.equal(projTimeoutRes.state.headers['retry-after'], '60');
+    assert.equal(projTimeoutRes.state.headers['x-robots-tag'], 'noindex, nofollow');
+
+    // 3. Single DB query per uncached project request + cold/warm timing + zero cross-project leakage
+    let dbQueries = 0;
+    const rows = FIXTURE_PROJECTS.map((p, i) => ({
+      id: p.id,
+      slug: p.slug,
+      data: JSON.stringify(p),
+      updated_at: `2026-12-2${i}T12:00:00.000Z`
+    }));
+    const mockDb = createFixtureServer(rows);
+    mockDb.on('request', (req) => {
+      if (req.url && req.url.startsWith('/rest/v1/mondo_projects')) dbQueries++;
+    });
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    await new Promise((resolve) => mockDb.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-seo-perf-key-0123456789';
+    _resetSupabaseClientForTesting();
+
+    try {
+      const t0 = performance.now();
+      const coldRes = await fetch(`${base}/work/cat-battle`);
+      const coldMs = performance.now() - t0;
+      assert.equal(coldRes.status, 200);
+      assert.equal(dbQueries, 1, 'Expected exactly 1 DB query per uncached project request');
+      const coldHtml = await coldRes.text();
+      assert.match(coldHtml, /<title>Cat Battles — MONDO<\/title>/);
+
+      dbQueries = 0;
+      const t1 = performance.now();
+      const [rA, rB, rMiss] = await Promise.all([
+        fetch(`${base}/work/cat-battle`),
+        fetch(`${base}/work/escape-check`),
+        fetch(`${base}/work/does-not-exist`)
+      ]);
+      const warmBatchMs = performance.now() - t1;
+      assert.equal(dbQueries, 3, 'Expected exactly 1 DB query per concurrent uncached project request');
+      assert.equal(rA.status, 200);
+      assert.equal(rB.status, 200);
+      assert.equal(rMiss.status, 404);
+      const [hA, hB, hMiss] = await Promise.all([rA.text(), rB.text(), rMiss.text()]);
+      assert.equal(extractTagContent(hA, /<link rel="canonical" href="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/cat-battle');
+      assert.equal(extractTagContent(hB, /<link rel="canonical" href="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/escape-check');
+      assert.equal(hA.includes('escape-check'), false);
+      assert.equal(hB.includes('cat-battle'), false);
+      assert.doesNotMatch(hMiss, /rel="canonical"/i);
+      assert.ok(Number.isFinite(coldMs) && Number.isFinite(warmBatchMs));
+      console.log(`SEO_LOCAL_LOOPBACK_TIMING coldMs=${coldMs.toFixed(2)} concurrentBatch3Ms=${warmBatchMs.toFixed(2)}`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await new Promise((resolve) => mockDb.close(resolve));
+    }
   });
 
   it('keeps SEO endpoints outside Service Worker allowlist and vercel.json free of broad catch-all rewrites', () => {
@@ -464,8 +608,8 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
 
     const vc = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
     assert.equal(vc.rewrites.some((r) => r.source === '/(.*)' || r.source === '/:path*'), false);
-    assert.ok(vc.rewrites.some((r) => r.source === '/sitemap.xml' && r.destination === '/api/seo?route=sitemap'));
-    assert.ok(vc.rewrites.some((r) => r.source === '/work/:slug' && r.destination === '/api/seo?route=project&slug=:slug'));
+    assert.ok(vc.rewrites.some((r) => r.source === '/sitemap.xml' && r.destination === '/api/seo?__seo_route=sitemap'));
+    assert.ok(vc.rewrites.some((r) => r.source === '/work/:slug' && r.destination === '/api/seo?__seo_route=project&__seo_slug=:slug'));
     assert.equal(vc.functions?.['api/seo.js']?.includeFiles, 'public/work/project.html');
 
     for (const src of ['/work/project', '/work/project.html', '/admin', '/admin/(.*)']) {

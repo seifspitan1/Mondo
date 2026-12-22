@@ -32,11 +32,11 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
     const sitemapRewrite = vercelConfig.rewrites.find((r) => r.source === '/sitemap.xml');
     assert.ok(sitemapRewrite, 'Rewrite for /sitemap.xml must exist');
-    assert.equal(sitemapRewrite.destination, '/api/seo?route=sitemap', 'Destination must route to unified SEO handler');
+    assert.equal(sitemapRewrite.destination, '/api/seo?__seo_route=sitemap', 'Destination must route to unified SEO handler');
 
     const projectRewrite = vercelConfig.rewrites.find((r) => r.source === '/work/:slug');
     assert.ok(projectRewrite, 'Rewrite for /work/:slug must exist');
-    assert.equal(projectRewrite.destination, '/api/seo?route=project&slug=:slug', 'Destination must route to unified SEO handler for dynamic metadata & HTTP status');
+    assert.equal(projectRewrite.destination, '/api/seo?__seo_route=project&__seo_slug=:slug', 'Destination must route to unified SEO handler for dynamic metadata & HTTP status');
 
     assert.equal(
       vercelConfig.functions?.['api/seo.js']?.includeFiles,

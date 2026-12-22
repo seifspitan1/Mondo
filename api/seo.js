@@ -13,10 +13,14 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+export const SEO_READ_TIMEOUT_MS = 5000;
 const PUBLIC_CACHE_CONTROL = 'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
 const SITEMAP_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
 const NO_STORE = 'no-store';
 const NOINDEX_ROBOTS = 'noindex, nofollow';
+
+const INTERNAL_ROUTE_KEY = '__seo_route';
+const INTERNAL_SLUG_KEY = '__seo_slug';
 
 let cachedProjectTemplate = null;
 
@@ -63,21 +67,54 @@ function sendSitemapUnavailable(req, res) {
   return sendBody(req, res, 503, 'Sitemap temporarily unavailable.');
 }
 
+function sendNotFoundPlain(req, res) {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', NO_STORE);
+  res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
+  return sendBody(req, res, 404, 'Not found.');
+}
+
+/**
+ * Bounds an upstream SEO read so hung database sockets return a clean HTTP 503
+ * instead of stalling until a platform timeout. Swallows late rejections on timeout.
+ */
+async function loadWithTimeout(loadPublishedProjects, timeoutMs) {
+  const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : SEO_READ_TIMEOUT_MS;
+  let timerId = null;
+  const readPromise = Promise.resolve().then(() => loadPublishedProjects());
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      const err = new Error('SEO upstream lookup timed out.');
+      err.status = 503;
+      err.code = 'SEO_UPSTREAM_TIMEOUT';
+      reject(err);
+    }, effectiveTimeout);
+  });
+  try {
+    return await Promise.race([readPromise, timeoutPromise]);
+  } catch (err) {
+    readPromise.catch(() => {});
+    throw err;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
+}
+
 /**
  * Handles GET/HEAD /sitemap.xml using the authoritative published-project database source.
- * Fails closed with 503 on database unavailability or partial/corrupt catalogs so incomplete
- * sitemaps are never served as authoritative.
+ * Fails closed with 503 on database unavailability, timeout, or partial/corrupt catalogs
+ * so incomplete sitemaps are never served as authoritative.
  */
 export async function handleSitemapRequest(
   req,
   res,
-  { loadPublishedProjects = getPublishedProjectsForSeo } = {}
+  { loadPublishedProjects = getPublishedProjectsForSeo, timeoutMs = SEO_READ_TIMEOUT_MS } = {}
 ) {
   if (!enforceReadMethod(req, res)) return;
 
   let result;
   try {
-    result = await loadPublishedProjects();
+    result = await loadWithTimeout(loadPublishedProjects, timeoutMs);
   } catch (err) {
     console.warn('SEO sitemap unavailable:', err?.code || 'PROJECTS_UNAVAILABLE');
     return sendSitemapUnavailable(req, res);
@@ -108,7 +145,7 @@ function sendProjectStatusHtml(req, res, statusCode, { title, description, retry
 /**
  * Handles GET/HEAD /work/:slug returning project-specific metadata in the initial HTTP
  * HTML response, HTTP 404 for confirmed missing/unpublished slugs, and HTTP 503 when the
- * database is unavailable or catalog completeness cannot be confirmed.
+ * database is unavailable, times out, or catalog completeness cannot be confirmed.
  */
 export async function handleProjectDocumentRequest(
   req,
@@ -116,7 +153,8 @@ export async function handleProjectDocumentRequest(
   rawSlug,
   {
     loadPublishedProjects = getPublishedProjectsForSeo,
-    getTemplate = readProjectTemplate
+    getTemplate = readProjectTemplate,
+    timeoutMs = SEO_READ_TIMEOUT_MS
   } = {}
 ) {
   if (!enforceReadMethod(req, res)) return;
@@ -142,7 +180,7 @@ export async function handleProjectDocumentRequest(
 
   let result;
   try {
-    result = await loadPublishedProjects();
+    result = await loadWithTimeout(loadPublishedProjects, timeoutMs);
   } catch (err) {
     console.warn('SEO project lookup unavailable:', err?.code || 'PROJECTS_UNAVAILABLE');
     return sendProjectStatusHtml(req, res, 503, {
@@ -188,21 +226,81 @@ export async function handleProjectDocumentRequest(
 }
 
 /**
+ * Resolves the intended SEO route and slug strictly without letting ordinary query params
+ * (?route=..., ?slug=...) or duplicate internal params (__seo_route / __seo_slug) override them.
+ */
+export function resolveSeoDispatch(req) {
+  let pathname = '';
+  let searchParams = null;
+
+  if (typeof req?.url === 'string' && req.url) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      pathname = parsed.pathname;
+      searchParams = parsed.searchParams;
+    } catch {
+      return { kind: 'invalid' };
+    }
+  }
+
+  // Prefer the original public pathname when preserved (Express or non-rewritten requests).
+  if (pathname === '/sitemap.xml') {
+    return { kind: 'sitemap' };
+  }
+  const workMatch = /^\/work\/([^/]+)\/?$/.exec(pathname);
+  if (workMatch) {
+    let decodedSlug;
+    try {
+      decodedSlug = decodeURIComponent(workMatch[1]);
+    } catch {
+      return { kind: 'project', slug: null };
+    }
+    return { kind: 'project', slug: decodedSlug };
+  }
+
+  // Rewritten /api/seo dispatch: enforce unique internal parameter names and reject duplicates/conflicts.
+  const routeFromQuery = req?.query?.[INTERNAL_ROUTE_KEY];
+  const slugFromQuery = req?.query?.[INTERNAL_SLUG_KEY];
+  const urlRoutes = searchParams ? searchParams.getAll(INTERNAL_ROUTE_KEY) : [];
+  const urlSlugs = searchParams ? searchParams.getAll(INTERNAL_SLUG_KEY) : [];
+
+  if (Array.isArray(routeFromQuery) || urlRoutes.length > 1) {
+    return { kind: 'invalid' };
+  }
+  if (Array.isArray(slugFromQuery) || urlSlugs.length > 1) {
+    return { kind: 'invalid' };
+  }
+
+  const route = urlRoutes.length === 1
+    ? urlRoutes[0]
+    : (typeof routeFromQuery === 'string' ? routeFromQuery : null);
+  const slug = urlSlugs.length === 1
+    ? urlSlugs[0]
+    : (typeof slugFromQuery === 'string' ? slugFromQuery : null);
+  const hasSlug = urlSlugs.length > 0 || slugFromQuery !== undefined;
+
+  if (route === 'sitemap') {
+    if (hasSlug) return { kind: 'invalid' };
+    return { kind: 'sitemap' };
+  }
+  if (route === 'project') {
+    if (typeof slug !== 'string') return { kind: 'invalid' };
+    return { kind: 'project', slug };
+  }
+  return { kind: 'invalid' };
+}
+
+/**
  * Single Vercel Serverless Function entry point serving /sitemap.xml and /work/:slug
  * (keeps total serverless function count at 12, matching the Hobby-plan limit).
  */
-export default async function handler(req, res) {
-  const routeParam = req.query?.route;
-  if (routeParam === 'sitemap') {
-    return handleSitemapRequest(req, res);
+export default async function handler(req, res, deps) {
+  const target = resolveSeoDispatch(req);
+  if (target.kind === 'sitemap') {
+    return handleSitemapRequest(req, res, deps);
   }
-  if (routeParam === 'project') {
-    const rawSlug = req.query?.slug;
-    const slug = typeof rawSlug === 'string' ? rawSlug : null;
-    return handleProjectDocumentRequest(req, res, slug);
+  if (target.kind === 'project') {
+    return handleProjectDocumentRequest(req, res, target.slug, deps);
   }
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', NO_STORE);
-  res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
-  return sendBody(req, res, 404, 'Not found.');
+  return sendNotFoundPlain(req, res);
 }

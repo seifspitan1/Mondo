@@ -37,11 +37,11 @@
     },
     {
       "source": "/sitemap.xml",
-      "destination": "/api/seo?route=sitemap"
+      "destination": "/api/seo?__seo_route=sitemap"
     },
     {
       "source": "/work/:slug",
-      "destination": "/api/seo?route=project&slug=:slug"
+      "destination": "/api/seo?__seo_route=project&__seo_slug=:slug"
     },
     {
       "source": "/media/:key",

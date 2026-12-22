@@ -45,13 +45,13 @@ test('P0 Project Routing Regression: vercel.json cleanUrls & rewrite contract', 
   assert.ok(projectRewrite, 'Rewrite rule for /work/:slug must exist');
   assert.equal(
     projectRewrite.destination,
-    '/api/seo?route=project&slug=:slug',
+    '/api/seo?__seo_route=project&__seo_slug=:slug',
     'Destination for /work/:slug must route through api/seo.js for initial-HTML metadata and HTTP status parity'
   );
 
   const sitemapRewrite = vercelConfig.rewrites.find((r) => r.source === '/sitemap.xml');
   assert.ok(sitemapRewrite, 'Rewrite rule for /sitemap.xml must exist');
-  assert.equal(sitemapRewrite.destination, '/api/seo?route=sitemap');
+  assert.equal(sitemapRewrite.destination, '/api/seo?__seo_route=sitemap');
 
   // Verify clean URL target exists on disk in public
   const targetHtmlPath = path.join(rootDir, 'public', 'work', 'project.html');
