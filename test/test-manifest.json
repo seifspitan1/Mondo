@@ -319,6 +319,10 @@
         "purpose": "P08-FIX-A test runner, manifest validation, and command-scoped isolation self-tests"
       },
       {
+        "path": "test/vercel-web-analytics.test.js",
+        "purpose": "MAINTENANCE-01 Vercel Web Analytics plain HTML integration, Admin/local exclusion, dedupe, CSP, SW, and privacy disclosure"
+      },
+      {
         "path": "test/verify-mondo.test.js",
         "purpose": "default creative records and editable package data validate"
       },
