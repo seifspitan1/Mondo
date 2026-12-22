@@ -92,7 +92,7 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     const homeLinks = indexHtml.match(/href="\/?#contact-mondo"/g) || [];
-    assert.equal(homeLinks.length, 5, 'Homepage must have 5 static #contact-mondo CTA anchors (3 packages, FAQ, CTA banner; footer Start a project removed in Phase 05-R6)');
+    assert.equal(homeLinks.length, 2, 'Homepage must have 2 static #contact-mondo CTA anchors (FAQ, CTA banner; 3 package CTAs render dynamically after P09-FIX-D authoritative hydration)');
 
     const workHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/work/index.html'), 'utf8');
     assert.equal((workHtml.match(/href="\/#contact-mondo"/g) || []).length, 1);

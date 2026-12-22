@@ -25,6 +25,9 @@ export const PURE_CROSSFADE_EASING = 'ease-in-out';
 
 const LEGACY_SESSION_KEY = 'mondo_quiet_mark_pending';
 const FALLBACK_SESSION_KEY = 'mondo_pure_crossfade_pending';
+// Must match HERO_LANDING_INTENT_KEY / MAX_AGE_MS in film-morph-and-visibility.js
+export const HERO_LANDING_INTENT_KEY = 'mondo_hero_landing_intent';
+export const HERO_LANDING_INTENT_MAX_AGE_MS = 15000;
 const FALLBACK_FADE_MS = Math.round(PURE_CROSSFADE_DURATION_MS / 2); // 170ms out + 170ms in = 340ms total
 const FALLBACK_MAX_AGE_MS = 10000;
 const FALLBACK_STALL_MS = 6000;
@@ -225,7 +228,71 @@ function clearLegacyArtifacts(doc, win) {
   }
 }
 
-function resetFallbackBodyOpacity(doc, win) {
+/**
+ * Evaluates whether an anchor targets an intentional internal homepage-hero
+ * navigation (same-origin root `/` with no hash, no query string, no target
+ * override, no download, and no rel="external").
+ *
+ * @param {HTMLAnchorElement|Element} anchor
+ * @param {Window|null} [win]
+ * @returns {boolean}
+ */
+export function isHomepageHeroLink(anchor, win = (typeof window !== 'undefined' ? window : null)) {
+  if (!anchor || typeof anchor.getAttribute !== 'function') return false;
+  const rawHref = (anchor.getAttribute('href') || '').trim();
+  if (!rawHref || rawHref.startsWith('#')) return false;
+  if (/^(mailto|tel|javascript|blob|data):/i.test(rawHref)) return false;
+
+  const targetAttr = (anchor.getAttribute('target') || anchor.target || '').trim();
+  if (targetAttr && targetAttr.toLowerCase() !== '_self') return false;
+
+  const hasDownload = typeof anchor.hasAttribute === 'function'
+    ? anchor.hasAttribute('download')
+    : Boolean(anchor.download);
+  if (hasDownload) return false;
+
+  const relAttr = (anchor.getAttribute('rel') || anchor.rel || '');
+  if (/\bexternal\b/i.test(relAttr)) return false;
+
+  try {
+    const origin = win?.location?.origin || (typeof location !== 'undefined' ? location.origin : 'http://localhost:3005');
+    const url = new URL(anchor.href || rawHref, origin);
+    if (origin && url.origin !== origin) return false;
+    if (normalizeCrossfadePath(url.pathname) !== '/') return false;
+    if (url.hash) return false;
+    if (url.search) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function setHeroLandingIntent(win = (typeof window !== 'undefined' ? window : null)) {
+  try {
+    win?.sessionStorage?.setItem(HERO_LANDING_INTENT_KEY, JSON.stringify({
+      to: '/',
+      mode: 'settled-hero',
+      ts: Date.now()
+    }));
+  } catch { /* ignore */ }
+}
+
+export function clearHeroLandingIntent(win = (typeof window !== 'undefined' ? window : null)) {
+  try {
+    win?.sessionStorage?.removeItem(HERO_LANDING_INTENT_KEY);
+  } catch { /* ignore */ }
+}
+
+function getNavigationEntryType(win) {
+  try {
+    const entries = win?.performance?.getEntriesByType?.('navigation');
+    return entries && entries[0] ? (entries[0].type || '') : '';
+  } catch {
+    return '';
+  }
+}
+
+function resetFallbackBodyOpacity(doc, win, { clearHeroIntent = false } = {}) {
   if (fallbackStallTimer) {
     clearTimeout(fallbackStallTimer);
     fallbackStallTimer = null;
@@ -239,6 +306,9 @@ function resetFallbackBodyOpacity(doc, win) {
   try {
     win?.sessionStorage?.removeItem(FALLBACK_SESSION_KEY);
   } catch { /* ignore */ }
+  if (clearHeroIntent) {
+    clearHeroLandingIntent(win);
+  }
 
   const body = doc?.body;
   if (body && body.style) {
@@ -248,7 +318,7 @@ function resetFallbackBodyOpacity(doc, win) {
   }
 }
 
-function handleSameDocumentNavigation(e, anchor, win) {
+function handleSameDocumentNavigation(e, anchor, win, doc = null) {
   const rawHref = (anchor.getAttribute('href') || '').trim();
   let hash = '';
   try {
@@ -261,14 +331,22 @@ function handleSameDocumentNavigation(e, anchor, win) {
 
   const isReduced = prefersReducedMotion(win);
 
-  // Case A: Same-document link without hash (e.g. brand logo on /) -> scroll to top
+  // Case A: Same-document link without hash (e.g. brand logo on /)
+  // On the homepage, land cleanly at the settled hero (without reload or video restart).
+  // On other pages, preserve existing scroll-to-top behavior.
   if (!hash) {
     e.preventDefault();
+    clearHeroLandingIntent(win);
+    closeOpenMobileDrawer(doc);
     if (win?.location?.hash && win.history?.pushState) {
       win.history.pushState(null, '', win.location.pathname + win.location.search);
     }
     if (typeof win?.__MONDO_CLEAR_CONTACT_HIGHLIGHT__ === 'function') {
       win.__MONDO_CLEAR_CONTACT_HIGHLIGHT__();
+    }
+    if (typeof win?.__MONDO_SCROLL_TO_SETTLED_HERO__ === 'function') {
+      win.__MONDO_SCROLL_TO_SETTLED_HERO__({ smooth: true });
+      return;
     }
     if (win && win.scrollY > 0) {
       if (typeof win.__MONDO_STOP_INERTIA__ === 'function') {
@@ -280,6 +358,7 @@ function handleSameDocumentNavigation(e, anchor, win) {
   }
 
   // Case B: Section anchor link with hash (e.g. /#services, #packages, #contact-mondo)
+  clearHeroLandingIntent(win);
   if (typeof win?.__MONDO_SCROLL_TO_ANCHOR__ === 'function') {
     if (win.__MONDO_SCROLL_TO_ANCHOR__(hash, { smooth: true, updateHistory: true })) {
       e.preventDefault();
@@ -323,7 +402,7 @@ function handleFallbackClick(e, anchor, doc, win) {
 
   if (fallbackStallTimer) clearTimeout(fallbackStallTimer);
   fallbackStallTimer = setTimeout(() => {
-    resetFallbackBodyOpacity(doc, win);
+    resetFallbackBodyOpacity(doc, win, { clearHeroIntent: true });
   }, FALLBACK_STALL_MS);
 
   try {
@@ -417,12 +496,19 @@ export function initPureCrossfade(options = {}) {
 
   clearLegacyArtifacts(doc, win);
 
+  // Clear stale settled-hero intent on non-homepage routes or on reload/history restoration
+  const initNavType = getNavigationEntryType(win);
+  if (currentPath !== '/' || initNavType === 'reload' || initNavType === 'back_forward') {
+    clearHeroLandingIntent(win);
+  }
+
   if (initialized) return;
   initialized = true;
 
   const hasNativeCrossDocVT = supportsCrossDocumentViewTransition(win);
 
-  // 1. Document click listener: preserve same-document scroll and handle non-VT fallback
+  // 1. Document click listener: preserve same-document scroll, record one-shot hero intent,
+  //    and handle non-VT fallback
   doc.addEventListener('click', (e) => {
     if (e.defaultPrevented) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -434,8 +520,16 @@ export function initPureCrossfade(options = {}) {
 
     if (isSameDocumentLink(anchor)) {
       resetFallbackBodyOpacity(doc, win);
-      handleSameDocumentNavigation(e, anchor, win);
+      handleSameDocumentNavigation(e, anchor, win, doc);
       return;
+    }
+
+    // Record one-shot settled-hero intent only on intentional internal homepage-hero links;
+    // clear any prior intent when navigating elsewhere (including explicit section anchors).
+    if (isHomepageHeroLink(anchor, win)) {
+      setHeroLandingIntent(win);
+    } else {
+      clearHeroLandingIntent(win);
     }
 
     // When native Cross-Document View Transitions are supported, do not intercept or delay navigation
@@ -529,7 +623,7 @@ export function initPureCrossfade(options = {}) {
   // 3. Fail-safe lifecycle listeners: never trap user behind invisible body or stale state
   win.addEventListener('pageshow', (event) => {
     if (event?.persisted) {
-      resetFallbackBodyOpacity(doc, win);
+      resetFallbackBodyOpacity(doc, win, { clearHeroIntent: true });
       clearLegacyArtifacts(doc, win);
     }
   });
@@ -548,7 +642,7 @@ export function initPureCrossfade(options = {}) {
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isFallbackNavigating) {
       try { win.stop?.(); } catch { /* ignore */ }
-      resetFallbackBodyOpacity(doc, win);
+      resetFallbackBodyOpacity(doc, win, { clearHeroIntent: true });
     }
   });
 }

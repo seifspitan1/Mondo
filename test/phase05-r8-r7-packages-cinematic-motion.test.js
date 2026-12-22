@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultSettings } from '../src/config/defaults.js';
-import { mountHome, unmountHome } from '../public/js/features/home/home-page.js';
+import {
+  PACKAGES_STATES,
+  isValidPackageItem,
+  isValidPackageList,
+  mountHome,
+  unmountHome
+} from '../public/js/features/home/home-page.js';
 import {
   PACKAGES_MOTION_CONFIG,
   hasPlayedPackagesEntrance,
@@ -717,6 +723,398 @@ describe('Phase 05-R8-R7: Cinematic Packages Motion System', () => {
       assert.ok(homeJs.includes('__MONDO_PACKAGES_ENTRANCE_DONE__'), 'home.bundle.js must bundle one-time entrance session guard');
       assert.ok(homeJs.includes('packages-grid-outgoing'), 'home.bundle.js must bundle directional group transition logic');
       assert.ok(homeJs.includes('is-awaiting-entrance'), 'home.bundle.js must bundle scroll entrance controller');
+    });
+  });
+
+  describe('6. P09-FIX-D: Authoritative Packages Hydration & Stale Content Prevention', () => {
+    const SYNTHETIC_PACKAGES = [
+      {
+        id: 'syn-one-1',
+        name: 'SYNTH ALPHA',
+        subtitle: 'Fresh authoritative one-off alpha.',
+        price: '$1,250',
+        cadence: 'per alpha pack',
+        features: ['Alpha concept A', 'Alpha concept B', 'Alpha review'],
+        monthly: false,
+        highlighted: false
+      },
+      {
+        id: 'syn-one-2',
+        name: 'SYNTH BETA',
+        subtitle: 'Fresh authoritative one-off beta.',
+        price: '$2,450',
+        cadence: 'per beta project',
+        features: ['Beta trailer', 'Beta thumbnails', 'Beta cutdowns'],
+        monthly: false,
+        highlighted: true
+      },
+      {
+        id: 'syn-one-3',
+        name: 'SYNTH GAMMA',
+        subtitle: 'Fresh authoritative one-off gamma.',
+        price: '$3,900',
+        cadence: 'per custom sprint',
+        features: ['Gamma strategy', 'Gamma delivery', 'Gamma testing'],
+        monthly: false,
+        highlighted: false
+      },
+      {
+        id: 'syn-mo-1',
+        name: 'SYNTH MONTH ONE',
+        subtitle: 'Fresh monthly starter.',
+        price: '$2,100',
+        cadence: 'per month',
+        features: ['Monthly starter A', 'Monthly starter B'],
+        monthly: true,
+        highlighted: false
+      },
+      {
+        id: 'syn-mo-2',
+        name: 'SYNTH MONTH TWO',
+        subtitle: 'Fresh monthly growth.',
+        price: '$4,200',
+        cadence: 'per month',
+        features: ['Monthly growth A', 'Monthly growth B'],
+        monthly: true,
+        highlighted: true
+      },
+      {
+        id: 'syn-mo-3',
+        name: 'SYNTH MONTH THREE',
+        subtitle: 'Fresh monthly partner.',
+        price: '$7,500',
+        cadence: 'per month',
+        features: ['Monthly partner A', 'Monthly partner B'],
+        monthly: true,
+        highlighted: false
+      }
+    ];
+
+    function makeFixDElement(tag, { className = '', id = '', innerHTML = '', ownerDocument = null, rect = null, deferFinish = false } = {}) {
+      const el = createMockElement(tag, { className, id, ownerDocument, rect, deferFinish });
+      el.dataset = {};
+      el.textContent = '';
+      el.nextSibling = null;
+      const origRawDescriptor = Object.getOwnPropertyDescriptor(el, 'innerHTML');
+      el._setHtml = origRawDescriptor.set;
+      el._getHtml = origRawDescriptor.get;
+      Object.defineProperty(el, 'innerHTML', {
+        get() { return el._getHtml(); },
+        set(val) { el._setHtml(val); }
+      });
+      const origInsertBefore = el.insertBefore;
+      el.insertBefore = (child, ref) => {
+        const res = origInsertBefore(child, ref);
+        el.children.forEach((c, idx) => { c.nextSibling = el.children[idx + 1] || null; });
+        return res;
+      };
+      const origAppendChild = el.appendChild;
+      el.appendChild = (child) => {
+        const res = origAppendChild(child);
+        el.children.forEach((c, idx) => { c.nextSibling = el.children[idx + 1] || null; });
+        return res;
+      };
+      const origQuerySelectorAll = el.querySelectorAll;
+      el.querySelectorAll = (sel) => {
+        if (sel === '.packages-fallback-notice') {
+          const out = [];
+          const walk = (n) => {
+            for (const ch of n.children || []) {
+              if (ch.classList?.contains('packages-fallback-notice')) out.push(ch);
+              walk(ch);
+            }
+          };
+          walk(el);
+          return out;
+        }
+        return origQuerySelectorAll(sel);
+      };
+      return el;
+    }
+
+    function createFixDHomeHarness({ rect = { top: 200, bottom: 750, width: 1280, height: 550 }, deferFinish = false } = {}) {
+      const doc = {
+        documentElement: makeFixDElement('html'),
+        createElement: (tag) => makeFixDElement(tag, { ownerDocument: doc, deferFinish })
+      };
+      const stage = makeFixDElement('div', { className: 'packages-stage', id: 'packages-stage', ownerDocument: doc, rect, deferFinish });
+      const brandMark = makeFixDElement('img', { className: 'packages-brand-mark', ownerDocument: doc, deferFinish });
+      const grid = makeFixDElement('div', { className: 'packages-grid packages-3d-preview', id: 'packages-grid', ownerDocument: doc, rect, deferFinish });
+      grid.dataset.packagesState = 'loading';
+      grid.setAttribute('aria-busy', 'true');
+      grid.setAttribute('aria-label', 'Loading packages');
+      grid.innerHTML = '<div class="package-skeleton"></div><div class="package-skeleton package-skeleton--featured"></div><div class="package-skeleton"></div>';
+      const contact = makeFixDElement('div', { className: 'package-contact-cta', id: 'contact-mondo', ownerDocument: doc });
+      stage.appendChild(brandMark);
+      stage.appendChild(grid);
+      stage.appendChild(contact);
+
+      const makeToggle = (active) => {
+        const classes = createMockClassList(active ? ['active'] : []);
+        const attrs = new Map([['aria-pressed', active ? 'true' : 'false']]);
+        const listeners = [];
+        return {
+          dataset: {},
+          classList: classes,
+          parentNode: null,
+          setAttribute: (k, v) => attrs.set(k, String(v)),
+          getAttribute: (k) => attrs.get(k) ?? null,
+          addEventListener: (ev, fn) => { if (ev === 'click') listeners.push(fn); },
+          click: () => listeners.forEach((fn) => fn()),
+          cloneNode: () => makeToggle(classes.contains('active')),
+          replaceWith: () => { }
+        };
+      };
+      const btnOneOff = makeToggle(true);
+      const btnMonthly = makeToggle(false);
+      const body = { dataset: {} };
+      const root = {
+        body,
+        documentElement: doc.documentElement,
+        getElementById: (id) => {
+          if (id === 'packages-stage') return stage;
+          if (id === 'packages-grid') return grid;
+          if (id === 'contact-mondo') return contact;
+          return null;
+        },
+        querySelector: (sel) => {
+          if (sel === '#packages-stage') return stage;
+          if (sel === '#packages-grid') return grid;
+          if (sel === '#contact-mondo') return contact;
+          return null;
+        },
+        querySelectorAll: (sel) => (sel === '.segmented button' ? [btnOneOff, btnMonthly] : [])
+      };
+      return { doc, root, stage, brandMark, grid, btnOneOff, btnMonthly };
+    }
+
+    function deferred() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    }
+
+    it('static public/index.html ships 3 neutral non-interactive placeholders with zero stale names/prices and zero inline script', () => {
+      const html = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+      const gridMatch = html.match(/<div class="packages-grid packages-3d-preview" id="packages-grid"([^>]*)>([\s\S]*?)<\/div>\s*<div class="package-contact-cta"/);
+      assert.ok(gridMatch);
+      assert.match(gridMatch[1], /data-packages-state="loading"/);
+      assert.match(gridMatch[1], /aria-busy="true"/);
+      assert.equal((gridMatch[2].match(/class="package-skeleton\b/g) || []).length, 3);
+      assert.equal((gridMatch[2].match(/package-skeleton--featured/g) || []).length, 1);
+      assert.doesNotMatch(gridMatch[2], /MONDO LAB|MONDO LAUNCH|YOUR NEXT MOVE|MONDO LOOP|MONDO PLUS|MONDO STUDIO|Request a quote|Let’s talk|<a\b|<button\b|tabindex=/i);
+      assert.equal((html.match(/<script(?![^>]*\bsrc=)[^>]*>/gi) || []).length, 0, 'Must not add any inline script to public/index.html');
+    });
+
+    it('validates package schema contract and distinguishes valid server-side defaults from malformed payloads', async () => {
+      assert.equal(isValidPackageItem(SYNTHETIC_PACKAGES[0]), true);
+      assert.equal(isValidPackageList(SYNTHETIC_PACKAGES), true);
+      assert.equal(isValidPackageList([]), true);
+      assert.equal(isValidPackageList(null), false);
+      assert.equal(isValidPackageList('bad'), false);
+      assert.equal(isValidPackageList([{ ...SYNTHETIC_PACKAGES[0], price: '' }]), false);
+      assert.equal(isValidPackageList([{ ...SYNTHETIC_PACKAGES[0], monthly: 'false' }]), false);
+      assert.equal(isValidPackageList([{ ...SYNTHETIC_PACKAGES[0], features: [] }]), false);
+      assert.equal(isValidPackageList(Array.from({ length: 13 }, (_, i) => ({ ...SYNTHETIC_PACKAGES[0], id: `p${i}` }))), false);
+
+      // Legitimate HTTP 200 server-side defaultSettings is authoritative LOADED (no fallback notice)
+      const hValid = createFixDHomeHarness();
+      await mountHome({
+        root: hValid.root,
+        fetchContent: async () => ({ ok: true, projects: [], settings: defaultSettings })
+      });
+      assert.equal(hValid.grid.dataset.packagesState, PACKAGES_STATES.LOADED);
+      assert.equal(hValid.grid.dataset.packagesFallback, undefined);
+      assert.equal(hValid.grid.getAttribute('aria-busy'), null);
+      assert.equal(hValid.stage.querySelector('.packages-fallback-notice'), null);
+      assert.match(hValid.grid.innerHTML, /MONDO LAB/);
+      unmountHome({ root: hValid.root });
+
+      // Malformed packages payload triggers deterministic degraded FALLBACK with section notice
+      for (const badSettings of [
+        null,
+        { ...defaultSettings, packages: null },
+        { ...defaultSettings, packages: 'invalid' },
+        { ...defaultSettings, packages: [{ ...SYNTHETIC_PACKAGES[0], features: [] }] }
+      ]) {
+        const hBad = createFixDHomeHarness();
+        await mountHome({
+          root: hBad.root,
+          fetchContent: async () => ({ ok: true, projects: [], settings: badSettings })
+        });
+        assert.equal(hBad.grid.dataset.packagesState, PACKAGES_STATES.FALLBACK);
+        assert.equal(hBad.grid.dataset.packagesFallback, 'true');
+        assert.equal(hBad.grid.getAttribute('aria-busy'), null);
+        assert.ok(hBad.stage.querySelector('.packages-fallback-notice'));
+        assert.match(hBad.grid.innerHTML, /MONDO LAB/);
+        unmountHome({ root: hBad.root });
+      }
+    });
+
+    it('hydrates distinct settings in a single pass, plays entrance ONCE on real cards, and preserves directional toggle afterward', async () => {
+      globalThis.window = { innerWidth: 1440, innerHeight: 900, location: { hash: '' } };
+      const h = createFixDHomeHarness({ deferFinish: true });
+      const pending = deferred();
+      let fetchCalls = 0;
+
+      const mountPromise = mountHome({
+        root: h.root,
+        fetchContent: () => {
+          fetchCalls += 1;
+          return pending.promise;
+        }
+      });
+
+      // While pending: neutral placeholders visible, brand mark retained, entrance NOT played
+      assert.equal(fetchCalls, 1);
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADING);
+      assert.equal(h.grid.getAttribute('aria-busy'), 'true');
+      assert.equal(h.stage.classList.contains('is-non-orbital-count'), false);
+      assert.match(h.grid.innerHTML, /package-skeleton/);
+      assert.doesNotMatch(h.grid.innerHTML, /MONDO LAB|SYNTH ALPHA/);
+      assert.equal(hasPlayedPackagesEntrance(), false);
+
+      pending.resolve({ ok: true, projects: [], settings: { ...defaultSettings, packages: SYNTHETIC_PACKAGES } });
+      await mountPromise;
+
+      assert.equal(fetchCalls, 1, 'Must never issue a second settings request');
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADED);
+      assert.equal(h.grid.getAttribute('aria-busy'), null);
+      assert.equal(h.grid.getAttribute('aria-label'), null);
+      assert.match(h.grid.innerHTML, /SYNTH ALPHA/);
+      assert.match(h.grid.innerHTML, /\$2,450/);
+      assert.doesNotMatch(h.grid.innerHTML, /MONDO LAB|package-skeleton/);
+      assert.equal(h.stage.querySelector('.packages-fallback-notice'), null);
+      assert.equal(hasPlayedPackagesEntrance(), true);
+      assert.equal(h.grid.children[0]._anims.length, 1, 'Entrance plays directly on resolved card 0');
+      assert.equal(h.grid.children[1]._anims.length, 1, 'Entrance plays directly on resolved card 1');
+      assert.equal(h.grid.children[2]._anims.length, 1, 'Entrance plays directly on resolved card 2');
+      assert.equal(h.brandMark._anims.length, 0, 'Static brand mark never animates');
+
+      // Directional switch works after first hydration
+      h.btnMonthly.click();
+      assert.match(h.grid.innerHTML, /SYNTH MONTH ONE/);
+      assert.ok(h.stage.children.find((c) => c.classList.contains('packages-grid-outgoing')));
+      unmountHome({ root: h.root });
+    });
+
+    it('preserves latest selection across rapid early Monthly/One-off toggles without rendering defaults or outgoing clones', async () => {
+      globalThis.window = { innerWidth: 1440, innerHeight: 900, location: { hash: '' } };
+      const h = createFixDHomeHarness();
+      const pending = deferred();
+
+      const mountPromise = mountHome({ root: h.root, fetchContent: () => pending.promise });
+
+      h.btnMonthly.click();
+      h.btnOneOff.click();
+      h.btnMonthly.click();
+      assert.equal(h.btnMonthly.getAttribute('aria-pressed'), 'true');
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADING);
+      assert.match(h.grid.innerHTML, /package-skeleton/);
+      assert.doesNotMatch(h.grid.innerHTML, /MONDO LOOP|MONDO LAB|SYNTH/);
+      assert.equal(h.stage.querySelectorAll('.packages-grid-outgoing').length, 0);
+      assert.equal(hasPlayedPackagesEntrance(), false);
+
+      pending.resolve({ ok: true, projects: [], settings: { ...defaultSettings, packages: SYNTHETIC_PACKAGES } });
+      await mountPromise;
+
+      assert.match(h.grid.innerHTML, /SYNTH MONTH ONE/);
+      assert.match(h.grid.innerHTML, /SYNTH MONTH TWO/);
+      assert.doesNotMatch(h.grid.innerHTML, /SYNTH ALPHA|MONDO LOOP/);
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADED);
+      assert.equal(hasPlayedPackagesEntrance(), true);
+      unmountHome({ root: h.root });
+    });
+
+    it('handles HTTP 503, network failure, and bounded timeout recovery cleanly with zero retry loops', async () => {
+      const origWarn = console.warn;
+      console.warn = () => {};
+      try {
+        for (const err of [Object.assign(new Error('Service unavailable'), { status: 503 }), new Error('offline')]) {
+          let calls = 0;
+          const h = createFixDHomeHarness();
+          await mountHome({
+            root: h.root,
+            fetchContent: async () => { calls += 1; throw err; }
+          });
+          assert.equal(calls, 1, 'Must not auto-retry failed request');
+          assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.FALLBACK);
+          assert.equal(h.grid.dataset.packagesFallback, 'true');
+          assert.equal(h.grid.getAttribute('aria-busy'), null);
+          assert.ok(h.stage.querySelector('.packages-fallback-notice'));
+          assert.match(h.grid.innerHTML, /MONDO LAB/);
+          unmountHome({ root: h.root });
+        }
+
+        // Bounded timeout leaves loading deterministically, then upgrades cleanly if valid data later arrives
+        globalThis.window = { innerWidth: 1440, innerHeight: 900, location: { hash: '' } };
+        const hTimeout = createFixDHomeHarness();
+        const slow = deferred();
+        const mountPromise = mountHome({
+          root: hTimeout.root,
+          fetchContent: () => slow.promise,
+          packagesTimeoutMs: 25
+        });
+        assert.equal(hTimeout.grid.dataset.packagesState, PACKAGES_STATES.LOADING);
+        await new Promise((r) => setTimeout(r, 60));
+        assert.equal(hTimeout.grid.dataset.packagesState, PACKAGES_STATES.FALLBACK);
+        assert.ok(hTimeout.stage.querySelector('.packages-fallback-notice'));
+        assert.equal(hTimeout.grid.getAttribute('aria-busy'), null);
+        assert.equal(hasPlayedPackagesEntrance(), true);
+
+        slow.resolve({ ok: true, projects: [], settings: { ...defaultSettings, packages: SYNTHETIC_PACKAGES } });
+        await mountPromise;
+        assert.equal(hTimeout.grid.dataset.packagesState, PACKAGES_STATES.LOADED);
+        assert.equal(hTimeout.grid.dataset.packagesFallback, undefined);
+        assert.equal(hTimeout.stage.querySelector('.packages-fallback-notice'), null);
+        assert.match(hTimeout.grid.innerHTML, /SYNTH ALPHA/);
+        unmountHome({ root: hTimeout.root });
+      } finally {
+        console.warn = origWarn;
+      }
+    });
+
+    it('unmountHome during pending hydration cancels timeout and discards late settings response', async () => {
+      const h = createFixDHomeHarness();
+      const pending = deferred();
+      const mountPromise = mountHome({
+        root: h.root,
+        fetchContent: () => pending.promise,
+        packagesTimeoutMs: 30
+      });
+
+      unmountHome({ root: h.root });
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADING);
+      assert.equal(h.stage.querySelector('.packages-fallback-notice'), null);
+
+      pending.resolve({ ok: true, projects: [], settings: { ...defaultSettings, packages: SYNTHETIC_PACKAGES } });
+      await mountPromise;
+      assert.doesNotMatch(h.grid.innerHTML, /SYNTH ALPHA|MONDO LAB/);
+    });
+
+    it('respects prefers-reduced-motion: reduce with zero entrance or tab-switch animations on resolved cards', async () => {
+      globalThis.window = {
+        innerWidth: 1440,
+        innerHeight: 900,
+        location: { hash: '' },
+        matchMedia: (q) => ({ matches: q.includes('reduce') })
+      };
+      const h = createFixDHomeHarness();
+      await mountHome({
+        root: h.root,
+        fetchContent: async () => ({ ok: true, projects: [], settings: { ...defaultSettings, packages: SYNTHETIC_PACKAGES } })
+      });
+      assert.equal(h.grid.dataset.packagesState, PACKAGES_STATES.LOADED);
+      assert.equal(h.stage.classList.contains('is-awaiting-entrance'), false);
+      assert.equal(h.grid.children[0]._anims.length, 0);
+      assert.equal(h.brandMark._anims.length, 0);
+
+      h.btnMonthly.click();
+      assert.match(h.grid.innerHTML, /SYNTH MONTH ONE/);
+      assert.equal(h.stage.querySelectorAll('.packages-grid-outgoing').length, 0);
+      unmountHome({ root: h.root });
     });
   });
 });

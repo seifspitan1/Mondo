@@ -14,6 +14,51 @@ import {
   computeDisplayCeiling
 } from './film-profiles.js';
 
+// Must match HERO_LANDING_INTENT_KEY / MAX_AGE_MS in pure-crossfade.js
+export const HERO_LANDING_INTENT_KEY = 'mondo_hero_landing_intent';
+export const HERO_LANDING_INTENT_MAX_AGE_MS = 15000;
+
+/**
+ * Reads and immediately clears the one-shot settled-hero landing intent written
+ * by intentional internal homepage-logo clicks. Never overrides explicit hash
+ * anchors, browser reload restoration, or Back/Forward history restoration.
+ *
+ * @param {Window|null} [win]
+ * @returns {boolean}
+ */
+export function consumeHeroLandingIntent(win = (typeof window !== 'undefined' ? window : null)) {
+  if (!win) return false;
+  let raw = null;
+  try {
+    raw = win.sessionStorage?.getItem(HERO_LANDING_INTENT_KEY);
+    win.sessionStorage?.removeItem(HERO_LANDING_INTENT_KEY);
+  } catch {
+    return false;
+  }
+  if (!raw) return false;
+
+  const hash = win.location?.hash || '';
+  if (hash && hash !== '#') return false;
+
+  try {
+    const entries = win.performance?.getEntriesByType?.('navigation');
+    const navType = entries && entries[0] ? (entries[0].type || '') : '';
+    if (navType === 'reload' || navType === 'back_forward') {
+      return false;
+    }
+  } catch { /* ignore */ }
+
+  try {
+    const data = JSON.parse(raw);
+    const age = typeof data?.ts === 'number' && Number.isFinite(data.ts) ? Date.now() - data.ts : -1;
+    if (data?.to !== '/' || data?.mode !== 'settled-hero') return false;
+    if (age < 0 || age > HERO_LANDING_INTENT_MAX_AGE_MS) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function queryById(root, id) {
   if (!root) return null;
   if (typeof root.getElementById === 'function') return root.getElementById(id);
@@ -443,23 +488,42 @@ export function createMorphAndVisibilityController({
   }
 
   /**
+   * Computes the settled hero scroll offset directly from live morph geometry.
+   * Returns 0 when the desktop scroll-driven morph is disabled (tablet/mobile/reduced).
+   */
+  function getSettledHeroScrollY() {
+    if (destroyed || staticHeroMode || !sceneEl || !stickyEl) return 0;
+    const range = Math.max(0, sceneEl.offsetHeight - stickyEl.offsetHeight);
+    const topDoc = sceneEl.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+    return Math.max(0, Math.floor(topDoc + range));
+  }
+
+  /**
    * Synchronizes instant jump with Lenis inertia when active on desktop,
    * falling back safely to native instant scroll otherwise.
    */
   function scrollToProgress(targetProgress, { smooth = false } = {}) {
     if (destroyed) return;
+    const p = clamp(targetProgress, 0, 1);
     const range = Math.max(0, sceneEl.offsetHeight - stickyEl.offsetHeight);
-    const topDoc = sceneEl.getBoundingClientRect().top + window.scrollY;
-    const y = Math.max(0, Math.round(topDoc + clamp(targetProgress, 0, 1) * range));
+    const topDoc = sceneEl.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+    const rawY = topDoc + p * range;
+    const y = Math.max(0, p >= 1 ? Math.floor(rawY) : Math.round(rawY));
 
     if (typeof window.__MONDO_STOP_INERTIA__ === 'function') {
       try { window.__MONDO_STOP_INERTIA__(); } catch { /* ignore */ }
     }
     if (window.__MONDO_LENIS__ && typeof window.__MONDO_LENIS__.scrollTo === 'function') {
       try {
-        window.__MONDO_LENIS__.scrollTo(y, smooth ? { duration: 1.05 } : { immediate: true });
+        if (typeof window.__MONDO_LENIS__.resize === 'function') {
+          window.__MONDO_LENIS__.resize();
+        }
+        window.__MONDO_LENIS__.scrollTo(y, smooth ? { duration: 1.05 } : { immediate: true, force: true });
       } catch {
         window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'instant' });
+      }
+      if (!smooth && Math.abs((window.scrollY || window.pageYOffset || 0) - y) > 1) {
+        window.scrollTo({ top: y, behavior: 'instant' });
       }
     } else {
       window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'instant' });
@@ -468,6 +532,29 @@ export function createMorphAndVisibilityController({
       lastSeenP = -1;
       updateMorphGeometry(progress());
     }
+  }
+
+  /**
+   * Navigates within the active homepage document to the settled hero (desktop)
+   * or top (tablet/mobile/reduced motion) without reloading or restarting video.
+   */
+  function scrollToSettledHero({ smooth = true } = {}) {
+    if (destroyed) return false;
+    if (staticHeroMode || isReduced) {
+      if ((window.scrollY || window.pageYOffset || 0) > 1) {
+        window.scrollTo({ top: 0, behavior: isReduced ? 'instant' : (smooth ? 'smooth' : 'instant') });
+      }
+      return true;
+    }
+    const targetY = getSettledHeroScrollY();
+    const curY = window.scrollY || window.pageYOffset || 0;
+    if (Math.abs(curY - targetY) <= 2) {
+      lastSeenP = -1;
+      updateMorphGeometry(progress());
+      return true;
+    }
+    scrollToProgress(1, { smooth });
+    return true;
   }
 
   function refresh() {
@@ -522,13 +609,25 @@ export function createMorphAndVisibilityController({
     });
   }
 
-  refresh();
+  const shouldLandAtSettledHero = consumeHeroLandingIntent(window);
+  window.__MONDO_SCROLL_TO_SETTLED_HERO__ = scrollToSettledHero;
+
+  // Apply settled-hero landing synchronously before the first painted frame on desktop morph viewports
+  measure();
+  if (shouldLandAtSettledHero && !staticHeroMode && !destroyed) {
+    scrollToProgress(1, { smooth: false });
+  } else {
+    lastSeenP = -1;
+    updateMorphGeometry(progress());
+  }
 
   return {
     refresh,
     relayout: refresh,
     progress,
+    getSettledHeroScrollY,
     scrollToProgress,
+    scrollToSettledHero,
     syncVisibility,
     setReducedMotion(nextReducedMotion) {
       isReduced = Boolean(nextReducedMotion);
@@ -567,6 +666,9 @@ export function createMorphAndVisibilityController({
       heroCopyEl.removeEventListener('focusin', onHeroFocusIn);
       headerEl?.removeEventListener('focusin', onHeaderFocusIn);
       scrollCueBtn?.removeEventListener('click', onScrollCueClick);
+      if (window.__MONDO_SCROLL_TO_SETTLED_HERO__ === scrollToSettledHero) {
+        delete window.__MONDO_SCROLL_TO_SETTLED_HERO__;
+      }
     }
   };
 }
