@@ -1,5 +1,5 @@
 /**
- * MAINTENANCE-04A — Cinematic Thumbnail Marquee Unit & Contract Suite
+ * MAINTENANCE-04A & FIX-01 — Cinematic Thumbnail Marquee Unit & Contract Suite
  */
 
 import { describe, it } from 'node:test';
@@ -12,7 +12,9 @@ import {
   MARQUEE_CARD_SIZES,
   MARQUEE_DUAL_ROW_MIN_COUNT,
   MARQUEE_MAX_CYCLE_REPEATS,
+  MARQUEE_SINGLE_ROW_MIN_COUNT,
   buildMarqueeSignature,
+  buildRowEnrichmentItems,
   computeCycleRepeats,
   partitionMarqueeRows,
   renderMarqueeCard,
@@ -41,7 +43,7 @@ function countAccessibleLinks(html) {
 }
 
 describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
-  it('partitions 0, 1, 2, 3, 5, and many published projects without empty tracks', () => {
+  it('partitions 0 (empty), 1 (static), 2-3 (single moving row), and 4+ (dual opposite rows)', () => {
     assert.deepEqual(partitionMarqueeRows([]), { mode: 'empty', rows: [] });
     assert.deepEqual(
       partitionMarqueeRows([{ ...TEST_PROJECTS[0], published: false }]),
@@ -53,15 +55,21 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(one.rows.length, 1);
     assert.equal(one.rows[0].length, 1);
 
-    const two = partitionMarqueeRows(TEST_PROJECTS.slice(0, 2));
-    assert.equal(two.mode, 'static');
+    const two = partitionMarqueeRows(TEST_PROJECTS.slice(0, MARQUEE_SINGLE_ROW_MIN_COUNT));
+    assert.equal(two.mode, 'marquee');
     assert.equal(two.rows.length, 1);
     assert.equal(two.rows[0].length, 2);
 
     const three = partitionMarqueeRows(TEST_PROJECTS.slice(0, MARQUEE_DUAL_ROW_MIN_COUNT - 1));
-    assert.equal(three.mode, 'static');
+    assert.equal(three.mode, 'marquee');
     assert.equal(three.rows.length, 1);
     assert.equal(three.rows[0].length, 3);
+
+    const four = partitionMarqueeRows(TEST_PROJECTS.slice(0, 4));
+    assert.equal(four.mode, 'marquee');
+    assert.equal(four.rows.length, 2);
+    assert.equal(four.rows[0].length, 2);
+    assert.equal(four.rows[1].length, 2);
 
     const five = partitionMarqueeRows(TEST_PROJECTS);
     assert.equal(five.mode, 'marquee');
@@ -80,6 +88,36 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(many.mode, 'marquee');
     assert.equal(many.rows[0].length, 6);
     assert.equal(many.rows[1].length, 6);
+  });
+
+  it('enriches small dual-row inert cycles with real sibling projects without fabricating or duplicating accessible items', () => {
+    const five = partitionMarqueeRows(TEST_PROJECTS);
+    const topEnrich = buildRowEnrichmentItems(five.rows, 0);
+    const botEnrich = buildRowEnrichmentItems(five.rows, 1);
+    assert.deepEqual(topEnrich.map((p) => p.slug), ['cat-battle', 'dragon-escape']);
+    assert.deepEqual(botEnrich.map((p) => p.slug), ['cosmic-egg', 'legendary-orchard', 'rainbow-orchard']);
+
+    // Verify rendered HTML still exposes strictly 5 unique accessible links
+    const html5 = renderThumbnailMarqueeHtml(TEST_PROJECTS, { cycleRepeats: 1, eager: false });
+    const acc5 = countAccessibleLinks(html5);
+    assert.equal(acc5.length, 5);
+    assert.equal(new Set(acc5).size, 5);
+
+    // Large dual rows (4+ per row) skip cross-row enrichment entirely
+    const eight = Array.from({ length: 8 }, (_, i) => ({
+      ...TEST_PROJECTS[i % TEST_PROJECTS.length],
+      id: `e-${i}`,
+      slug: `proj-${i}`,
+      title: `Proj ${i}`,
+      order: i
+    }));
+    const parted8 = partitionMarqueeRows(eight);
+    assert.deepEqual(buildRowEnrichmentItems(parted8.rows, 0), []);
+    assert.deepEqual(buildRowEnrichmentItems(parted8.rows, 1), []);
+
+    // Single-row collections (2-3) never cross-row enrich
+    const two = partitionMarqueeRows(TEST_PROJECTS.slice(0, 2));
+    assert.deepEqual(buildRowEnrichmentItems(two.rows, 0), []);
   });
 
   it('bounds loop cycle repeats cleanly across standard and ultrawide viewports', () => {
@@ -103,20 +141,36 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(html.includes('class="thumbnail-marquee__toggle"'), true);
     assert.equal(html.includes('aria-pressed="false"'), true);
 
-    // Every cloned link must be inert to both keyboard focus and assistive tech
+    // Every cloned link must remain clickable while inert to keyboard focus and assistive tech
     const cloneLinks = html.match(/<div class="marquee-card" aria-hidden="true" data-marquee-clone="true"><a[^>]+>/g) || [];
     assert.ok(cloneLinks.length > 0);
     for (const tag of cloneLinks) {
       assert.ok(tag.includes('tabindex="-1"'), `Clone link missing tabindex=-1: ${tag}`);
       assert.ok(tag.includes('aria-hidden="true"'), `Clone link missing aria-hidden=true: ${tag}`);
+      assert.ok(tag.includes('href="/work/'), `Clone link must preserve real project href: ${tag}`);
     }
 
-    // Small static sets produce zero clones and no pause button
-    const staticHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 2));
+    // 1 thumbnail stays static with zero clones and no pause button
+    const staticHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 1));
     assert.equal(staticHtml.includes('data-marquee-mode="static"'), true);
     assert.equal(staticHtml.includes('data-marquee-clone="true"'), false);
     assert.equal(staticHtml.includes('thumbnail-marquee__toggle'), false);
-    assert.deepEqual(countAccessibleLinks(staticHtml), ['/work/rainbow-orchard', '/work/cat-battle']);
+    assert.deepEqual(countAccessibleLinks(staticHtml), ['/work/rainbow-orchard']);
+
+    // 2 thumbnails render one continuous moving row with pause button and strictly 2 accessible links
+    const twoHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 2), { cycleRepeats: 2 });
+    assert.equal(twoHtml.includes('data-marquee-mode="marquee"'), true);
+    assert.equal(twoHtml.includes('data-row-count="1"'), true);
+    assert.equal(twoHtml.includes('data-direction="left"'), true);
+    assert.equal(twoHtml.includes('data-direction="right"'), false);
+    assert.equal(twoHtml.includes('thumbnail-marquee__toggle'), true);
+    assert.deepEqual(countAccessibleLinks(twoHtml), ['/work/rainbow-orchard', '/work/cat-battle']);
+
+    // 3 thumbnails render one continuous moving row with strictly 3 accessible links
+    const threeHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 3), { cycleRepeats: 2 });
+    assert.equal(threeHtml.includes('data-marquee-mode="marquee"'), true);
+    assert.equal(threeHtml.includes('data-row-count="1"'), true);
+    assert.deepEqual(countAccessibleLinks(threeHtml), ['/work/rainbow-orchard', '/work/cat-battle', '/work/cosmic-egg']);
   });
 
   it('reuses responsive WebP srcset, escapes untrusted titles, and keeps lazy loading default', () => {
@@ -154,9 +208,10 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.notEqual(buildMarqueeSignature(hidden), sigA);
   });
 
-  it('keeps marquee CSS modular, compositor-only, reduced-motion-safe, and free of work.bundle bloat', () => {
+  it('guards onFocusIn against pointer/clone jumps, lifts mask only on :focus-visible, and keeps work.bundle clean', () => {
     const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const marqueeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/thumbnail-marquee.css'), 'utf8');
+    const marqueeJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/thumbnail-marquee.js'), 'utf8');
     const filterJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/filter.js'), 'utf8');
     const workBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/js/work.bundle.js'), 'utf8');
 
@@ -164,8 +219,12 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.ok(marqueeCss.includes('translate3d('));
     assert.ok(marqueeCss.includes('@media (prefers-reduced-motion: reduce)'));
     assert.ok(marqueeCss.includes(':where('), 'Running rule must use :where() so row :hover/:focus-within pause wins');
+    assert.ok(marqueeCss.includes(':has(.marquee-card__link:focus-visible)'), 'Mask lift must apply only on keyboard focus-visible');
     assert.ok(marqueeCss.includes('touch-action: pan-y pinch-zoom;'));
     assert.ok(marqueeCss.includes('--marquee-speed: 30;'));
+    assert.ok(marqueeJs.includes('lastInputWasPointer'), 'onFocusIn must guard against pointer-triggered focus jumps');
+    assert.ok(marqueeJs.includes("link.closest('[data-marquee-clone=\"true\"]')"), 'onFocusIn must ignore cloned links');
+    assert.ok(marqueeJs.includes('isKeyboardFocusVisible'), 'onFocusIn must verify :focus-visible before repositioning');
     assert.equal(filterJs.includes('thumbnail-marquee'), false, 'Shared filter.js must not statically import marquee code');
     assert.equal(workBundle.includes('thumbnail-marquee'), false, 'work.bundle.js must remain free of marquee code');
   });

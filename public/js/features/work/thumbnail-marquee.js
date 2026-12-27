@@ -2,7 +2,9 @@ import { escapeHtml } from '../../shared/dom.js';
 import { buildProjectImageAttrs } from './card.js';
 
 export const MARQUEE_DEFAULT_SPEED_PX_PER_SEC = 30;
+export const MARQUEE_SINGLE_ROW_MIN_COUNT = 2;
 export const MARQUEE_DUAL_ROW_MIN_COUNT = 4;
+export const MARQUEE_MIN_UNIQUE_CYCLE_ITEMS = 4;
 export const MARQUEE_MAX_CYCLE_REPEATS = 4;
 export const MARQUEE_CARD_SIZES = '(max-width: 639px) 60vw, (max-width: 1023px) 38vw, 404px';
 
@@ -21,9 +23,11 @@ const PLAY_ICON_SVG =
 let activeMarqueeCleanup = null;
 
 /**
- * Splits ordered thumbnail projects across top/bottom rows while preserving
- * existing Admin ordering (even indices top, odd indices bottom).
- * Below MARQUEE_DUAL_ROW_MIN_COUNT, returns a single static row with no empty track.
+ * Splits ordered thumbnail projects according to approved small-collection rules:
+ * - 0 thumbnails  : empty state
+ * - 1 thumbnail   : static single-card presentation (no clones, no motion)
+ * - 2-3 thumbnails: one continuous moving row (left direction)
+ * - 4+ thumbnails : two opposite-direction moving rows (even top, odd bottom)
  *
  * @param {Array<object>} projects
  * @returns {{ mode: 'empty'|'static'|'marquee', rows: Array<Array<object>> }}
@@ -37,8 +41,12 @@ export function partitionMarqueeRows(projects) {
     return { mode: 'empty', rows: [] };
   }
 
-  if (list.length < MARQUEE_DUAL_ROW_MIN_COUNT) {
+  if (list.length < MARQUEE_SINGLE_ROW_MIN_COUNT) {
     return { mode: 'static', rows: [list] };
+  }
+
+  if (list.length < MARQUEE_DUAL_ROW_MIN_COUNT) {
+    return { mode: 'marquee', rows: [list] };
   }
 
   const top = [];
@@ -49,6 +57,33 @@ export function partitionMarqueeRows(projects) {
   });
 
   return { mode: 'marquee', rows: [top, bottom] };
+}
+
+/**
+ * Builds the inert cross-row enrichment tail for a dual-row marquee when a row
+ * has fewer than MARQUEE_MIN_UNIQUE_CYCLE_ITEMS unique items.
+ * Uses only real sibling projects from the other row (never fabricates items),
+ * reducing visible side-by-side repetition and keeping row 0 & row 1 staggered.
+ *
+ * Primary accessible links remain strictly unique across both rows.
+ *
+ * @param {Array<Array<object>>} rows
+ * @param {number} rowIdx
+ * @returns {Array<object>}
+ */
+export function buildRowEnrichmentItems(rows, rowIdx) {
+  if (!Array.isArray(rows) || rows.length !== 2) return [];
+  const primary = rows[rowIdx];
+  const sibling = rows[rowIdx === 0 ? 1 : 0];
+  if (!Array.isArray(primary) || !Array.isArray(sibling) || sibling.length === 0) return [];
+  if (primary.length >= MARQUEE_MIN_UNIQUE_CYCLE_ITEMS) return [];
+
+  // Rotate row 1's sibling list so matching projects do not stack vertically in the same column
+  if (rowIdx === 1 && sibling.length > 1) {
+    const shift = Math.floor(sibling.length / 2) || 1;
+    return [...sibling.slice(shift), ...sibling.slice(0, shift)];
+  }
+  return [...sibling];
 }
 
 /**
@@ -92,7 +127,8 @@ export function computeCycleRepeats(viewportWidth, baseGroupWidth, maxRepeats = 
 
 /**
  * Pure HTML template for a single thumbnail marquee card.
- * Duplicate/clone cards are strictly excluded from keyboard tab order and screen readers.
+ * Duplicate/clone cards remain pointer-clickable to their real project URL while
+ * being strictly excluded from keyboard tab order and screen readers.
  *
  * @param {object} project
  * @param {object} [options]
@@ -135,10 +171,27 @@ export function renderMarqueeCard(project, { isClone = false, eager = false } = 
   );
 }
 
+function buildRowCycleCloneHtml(primaryProjects, enrichmentProjects, repeats, eager) {
+  const fullCycleProjects = [...primaryProjects, ...enrichmentProjects];
+  const fullCycleHtml = fullCycleProjects
+    .map((p) => renderMarqueeCard(p, { isClone: true, eager }))
+    .join('');
+  const enrichHtml = enrichmentProjects.length > 0
+    ? enrichmentProjects.map((p) => renderMarqueeCard(p, { isClone: true, eager })).join('')
+    : '';
+  const extraFullRepeats = repeats > 1 ? fullCycleHtml.repeat(repeats - 1) : '';
+  return {
+    fillHtml: (enrichHtml || extraFullRepeats)
+      ? `<div class="thumbnail-marquee__group thumbnail-marquee__group--clone" aria-hidden="true">${enrichHtml}${extraFullRepeats}</div>`
+      : '',
+    mirrorHtml: `<div class="thumbnail-marquee__group thumbnail-marquee__group--clone" data-marquee-mirror="true" aria-hidden="true">${fullCycleHtml.repeat(repeats)}</div>`
+  };
+}
+
 /**
  * Generates full accessible marquee HTML markup.
- * Unique projects are emitted once inside semantic <ul> lists; loop clones are
- * placed in sibling aria-hidden containers and capped cleanly.
+ * Unique projects are emitted once inside semantic <ul> lists; loop clones and
+ * optional cross-row inert enrichment sit in sibling aria-hidden containers.
  *
  * @param {Array<object>} projects
  * @param {object} [options]
@@ -155,27 +208,23 @@ export function renderThumbnailMarqueeHtml(projects, { cycleRepeats = 1, eager =
 
   const rowsHtml = rows.map((rowProjects, rowIdx) => {
     const direction = rowIdx === 0 ? 'left' : 'right';
-    const rowLabel = isStatic ? 'Thumbnail projects' : `Thumbnail projects row ${rowIdx + 1}`;
+    const rowLabel = (isStatic || rows.length === 1)
+      ? 'Thumbnail projects'
+      : `Thumbnail projects row ${rowIdx + 1}`;
     const primaryItems = rowProjects.map((p) => renderMarqueeCard(p, { isClone: false, eager })).join('');
 
     if (isStatic) {
-      const mobileCols = rowProjects.length >= 2 ? 2 : 1;
       return (
         `<div class="thumbnail-marquee__row" data-row-index="${rowIdx}" data-direction="none">` +
         `<div class="thumbnail-marquee__track">` +
         `<ul class="thumbnail-marquee__group" aria-label="${rowLabel}" ` +
-        `style="--marquee-static-cols:${rowProjects.length};--marquee-static-mobile-cols:${mobileCols};">` +
+        `style="--marquee-static-cols:${rowProjects.length};--marquee-static-mobile-cols:1;">` +
         `${primaryItems}</ul></div></div>`
       );
     }
 
-    const cloneSet = rowProjects.map((p) => renderMarqueeCard(p, { isClone: true, eager })).join('');
-    // Half A: primary unique list + (clampedRepeats - 1) inert fill sets
-    const fillHtml = clampedRepeats > 1
-      ? `<div class="thumbnail-marquee__group thumbnail-marquee__group--clone" aria-hidden="true">${cloneSet.repeat(clampedRepeats - 1)}</div>`
-      : '';
-    // Half B: exact inert duplicate of Half A so translate3d(-cyclePx) wraps seamlessly
-    const mirrorHtml = `<div class="thumbnail-marquee__group thumbnail-marquee__group--clone" data-marquee-mirror="true" aria-hidden="true">${cloneSet.repeat(clampedRepeats)}</div>`;
+    const enrichment = buildRowEnrichmentItems(rows, rowIdx);
+    const { fillHtml, mirrorHtml } = buildRowCycleCloneHtml(rowProjects, enrichment, clampedRepeats, eager);
 
     return (
       `<div class="thumbnail-marquee__row" data-row-index="${rowIdx}" data-direction="${direction}">` +
@@ -198,7 +247,7 @@ export function renderThumbnailMarqueeHtml(projects, { cycleRepeats = 1, eager =
 
   const initialState = isStatic ? 'data-ready="true"' : 'data-ready="false"';
   return (
-    `<div class="thumbnail-marquee" data-marquee-mode="${mode}" data-paused="false" data-in-view="false" data-doc-hidden="false" ${initialState}>` +
+    `<div class="thumbnail-marquee" data-marquee-mode="${mode}" data-row-count="${rows.length}" data-paused="false" data-in-view="false" data-doc-hidden="false" ${initialState}>` +
     `<div class="thumbnail-marquee__rows">${rowsHtml}</div>` +
     `${controlsHtml}` +
     `</div>`
@@ -244,6 +293,15 @@ function warmMarqueeImages(marqueeEl) {
   });
 }
 
+function isKeyboardFocusVisible(el) {
+  if (!el || typeof el.matches !== 'function') return true;
+  try {
+    return el.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Releases observers, listeners, and timers associated with the active marquee.
  */
@@ -256,11 +314,11 @@ export function cleanupThumbnailMarquee() {
 
 /**
  * Binds layout sizing, viewport/visibility auto-pause, pause/resume toggle,
- * keyboard focus visibility safety, and progressive image warm-up to a mounted
- * .thumbnail-marquee element inside #selected-work-grid.
+ * keyboard-only focus centering (never interfering with pointer/touch clicks),
+ * and progressive image warm-up to a mounted .thumbnail-marquee element.
  *
  * @param {HTMLElement|null} container - Grid container holding .thumbnail-marquee
- * @param {Array<object>} [projects=[]] - Published thumbnail projects for rebuilds on wide resize
+ * @param {Array<object>} [projects=[]] - Published thumbnail projects for resize rebuilds
  */
 export function setupThumbnailMarquee(container, projects = []) {
   cleanupThumbnailMarquee();
@@ -277,6 +335,7 @@ export function setupThumbnailMarquee(container, projects = []) {
   const cleanups = [];
   let userPaused = false;
   let warmDone = false;
+  let lastInputWasPointer = false;
 
   const reducedMotionMq = typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -334,6 +393,26 @@ export function setupThumbnailMarquee(container, projects = []) {
     marqueeEl.setAttribute('data-in-view', 'true');
   }
 
+  // Track pointer vs keyboard intent so mouse/touch focusin never repositions the track
+  const onPointerDown = () => {
+    lastInputWasPointer = true;
+  };
+  const onKeyDown = (e) => {
+    if (e && (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')) {
+      lastInputWasPointer = false;
+    }
+  };
+  marqueeEl.addEventListener('pointerdown', onPointerDown, true);
+  marqueeEl.addEventListener('mousedown', onPointerDown, true);
+  marqueeEl.addEventListener('touchstart', onPointerDown, { capture: true, passive: true });
+  document.addEventListener('keydown', onKeyDown, true);
+  cleanups.push(() => {
+    marqueeEl.removeEventListener('pointerdown', onPointerDown, true);
+    marqueeEl.removeEventListener('mousedown', onPointerDown, true);
+    marqueeEl.removeEventListener('touchstart', onPointerDown, true);
+    document.removeEventListener('keydown', onKeyDown, true);
+  });
+
   // Pause/resume button
   const toggleBtn = marqueeEl.querySelector('.thumbnail-marquee__toggle');
   if (toggleBtn) {
@@ -346,13 +425,16 @@ export function setupThumbnailMarquee(container, projects = []) {
     cleanups.push(() => toggleBtn.removeEventListener('click', onToggle));
   }
 
-  // Keyboard focus visibility: ensure tabbed primary card sits cleanly inside clip viewport
+  // Keyboard-only focus centering: never run on cloned links or pointer/touch focus
   const onFocusIn = (e) => {
-    if (reducedMotionMq?.matches) return;
+    if (reducedMotionMq?.matches || lastInputWasPointer) return;
     const link = e.target && typeof e.target.closest === 'function'
       ? e.target.closest('.marquee-card__link')
       : null;
     if (!link || !marqueeEl.contains(link)) return;
+    if (link.closest('[data-marquee-clone="true"]')) return;
+    if (!isKeyboardFocusVisible(link)) return;
+
     const rowEl = link.closest('.thumbnail-marquee__row');
     const trackEl = rowEl?.querySelector('.thumbnail-marquee__track');
     if (!rowEl || !trackEl) return;
@@ -372,8 +454,6 @@ export function setupThumbnailMarquee(container, projects = []) {
     const cardEl = link.closest('.marquee-card');
     const desiredLeft = Math.max(margin, (rowRect.width - linkRect.width) / 2);
     const naturalOffset = cardEl ? cardEl.offsetLeft : 0;
-    // primaryGroup starts at 0 and mirror starts at cyclePx, so clamping shift to [0, cyclePx]
-    // guarantees every primary card sits cleanly inside [0, viewportWidth] with zero gap.
     const targetShift = Math.max(0, Math.min(cyclePx, naturalOffset - desiredLeft));
     const progress = direction === 'right'
       ? (cyclePx - targetShift) / cyclePx
@@ -406,43 +486,47 @@ export function setupThumbnailMarquee(container, projects = []) {
         return;
       }
 
-      const gapPx = readGapPx(trackEl);
-      const baseSpan = primaryGroup.getBoundingClientRect().width + gapPx;
-      if (baseSpan <= 0) return;
+      const rowProjects = rowsData[rowIdx];
+      if (!rowProjects) return;
 
-      const neededRepeats = computeCycleRepeats(vpWidth, baseSpan);
+      const enrichment = buildRowEnrichmentItems(rowsData, rowIdx);
+      const gapPx = readGapPx(trackEl);
+      const primaryCard = primaryGroup.querySelector('.marquee-card');
+      const cardWidth = primaryCard ? primaryCard.getBoundingClientRect().width : 0;
+      const primarySpan = primaryGroup.getBoundingClientRect().width + gapPx;
+      const cardStep = cardWidth > 0 ? cardWidth + gapPx : 0;
+      const singleCycleSpan = primarySpan + (enrichment.length * cardStep);
+      if (singleCycleSpan <= 0) return;
+
+      const neededRepeats = computeCycleRepeats(vpWidth, singleCycleSpan);
       const currentRepeats = Number.parseInt(trackEl.getAttribute('data-marquee-repeats') || '1', 10);
 
-      // Rebuild only inert clone groups when breakpoint/ultrawide resize requires more/fewer repeats
-      const rowProjects = rowsData[rowIdx];
-      if (rowProjects && neededRepeats !== currentRepeats) {
-        const cloneSet = rowProjects.map((p) => renderMarqueeCard(p, { isClone: true, eager: warmDone })).join('');
+      if (neededRepeats !== currentRepeats) {
+        const { fillHtml, mirrorHtml } = buildRowCycleCloneHtml(rowProjects, enrichment, neededRepeats, warmDone);
         trackEl.querySelectorAll('.thumbnail-marquee__group--clone').forEach((n) => n.remove());
-        if (neededRepeats > 1) {
-          const fill = document.createElement('div');
-          fill.className = 'thumbnail-marquee__group thumbnail-marquee__group--clone';
-          fill.setAttribute('aria-hidden', 'true');
-          fill.innerHTML = cloneSet.repeat(neededRepeats - 1);
-          trackEl.appendChild(fill);
+        if (fillHtml) {
+          trackEl.insertAdjacentHTML('beforeend', fillHtml);
         }
-        const mirror = document.createElement('div');
-        mirror.className = 'thumbnail-marquee__group thumbnail-marquee__group--clone';
-        mirror.setAttribute('data-marquee-mirror', 'true');
-        mirror.setAttribute('aria-hidden', 'true');
-        mirror.innerHTML = cloneSet.repeat(neededRepeats);
-        trackEl.appendChild(mirror);
+        trackEl.insertAdjacentHTML('beforeend', mirrorHtml);
         trackEl.setAttribute('data-marquee-repeats', String(neededRepeats));
       }
 
       const mirrorEl = trackEl.querySelector('[data-marquee-mirror="true"]');
       const measuredCycle = mirrorEl
         ? mirrorEl.offsetLeft - primaryGroup.offsetLeft
-        : Math.round(baseSpan * neededRepeats);
+        : Math.round(singleCycleSpan * neededRepeats);
 
       if (measuredCycle > 0) {
         const durationSec = measuredCycle / speed;
         trackEl.style.setProperty('--marquee-cycle', `${measuredCycle}px`);
         trackEl.style.setProperty('--marquee-duration', `${durationSec.toFixed(3)}s`);
+
+        // Apply one-time half-card visual stagger on row 1 so columns never lock into a rigid grid
+        if (rowIdx === 1 && trackEl.dataset && !trackEl.dataset.phaseSeeded && cardStep > 0) {
+          trackEl.dataset.phaseSeeded = 'true';
+          const staggerOffset = ((cardStep * 0.45) % measuredCycle) / speed;
+          trackEl.style.animationDelay = `-${staggerOffset.toFixed(3)}s`;
+        }
       }
     });
 
