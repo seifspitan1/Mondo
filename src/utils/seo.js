@@ -1,9 +1,9 @@
 import { isSafeMediaUrl } from '../schemas/common.js';
 
 export const CANONICAL_ORIGIN = 'https://www.mondo-studio.org';
-export const DEFAULT_OG_IMAGE_URL = `${CANONICAL_ORIGIN}/assets/film/poster-brand-mark.webp`;
-export const DEFAULT_OG_IMAGE_WIDTH = 1920;
-export const DEFAULT_OG_IMAGE_HEIGHT = 1080;
+export const DEFAULT_OG_IMAGE_URL = `${CANONICAL_ORIGIN}/assets/mondo-og-image.png`;
+export const DEFAULT_OG_IMAGE_WIDTH = 1200;
+export const DEFAULT_OG_IMAGE_HEIGHT = 630;
 export const PROJECT_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const MAX_PROJECT_SLUG_LENGTH = 100;
 export const MAX_META_DESCRIPTION_LENGTH = 200;
@@ -159,8 +159,8 @@ export function buildProjectHeadMarkup(project) {
   const safeImage = escapeHtml(ogImageUrl);
   const safeImageAlt = escapeHtml(
     isCustomProjectImage
-      ? `${String(project.title || '').replace(HTML_CONTROL_RE, ' ').trim()} — MONDO`
-      : 'MONDO — Game Creative Studio'
+      ? `${String(project.title || '').replace(HTML_CONTROL_RE, ' ').trim()} | MONDO`
+      : 'MONDO | Roblox Thumbnails & Trailers'
   );
 
   const imgWidth = isCustomProjectImage ? project.imageWidth : DEFAULT_OG_IMAGE_WIDTH;

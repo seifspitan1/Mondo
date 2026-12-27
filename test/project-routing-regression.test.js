@@ -208,7 +208,7 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     const homeRes = await fetch(`${baseUrl}/`);
     assert.equal(homeRes.status, 200);
     const homeHtml = await homeRes.text();
-    assert.match(homeHtml, /<title>MONDO — Game Creative Studio<\/title>/);
+    assert.match(homeHtml, /<title>MONDO \| Roblox Thumbnails &amp; Trailers<\/title>/);
     assert.match(homeHtml, /src="\/dist\/js\/home\.bundle\.js"/);
 
     // Legacy standalone /work archive redirects permanently to /#work (preserving query params)
@@ -234,6 +234,6 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     const privRes = await fetch(`${baseUrl}/privacy`);
     assert.equal(privRes.status, 200);
     const privHtml = await privRes.text();
-    assert.match(privHtml, /<title>Privacy notice — MONDO<\/title>/);
+    assert.match(privHtml, /<title>MONDO \| Privacy Policy<\/title>/);
   });
 });

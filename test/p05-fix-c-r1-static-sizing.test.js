@@ -25,7 +25,7 @@ test('public/index.html contains zero static project cards and neutral loading p
   assert.equal(html.includes('data-catalog-state="loading"'), true);
   assert.equal(html.includes('class="work-skeleton"'), true);
   assert.equal(html.includes('(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw'), false);
-  assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
+  assert.equal(html.includes('content="https://www.mondo-studio.org/assets/mondo-og-image.png"'), true);
 });
 
 test('standalone public/work/index.html archive and public/work/project.html detail page are removed (MAINTENANCE-04A-FIX-02/03)', () => {
