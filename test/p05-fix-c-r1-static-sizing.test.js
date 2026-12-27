@@ -28,15 +28,8 @@ test('public/index.html contains zero static project cards and neutral loading p
   assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
 });
 
-test('public/work/index.html contains zero static project cards and neutral loading placeholder + neutral og:image', () => {
-  const html = fs.readFileSync(path.join(repoRoot, 'public/work/index.html'), 'utf8');
-  const imgs = extractCardImgTags(html);
-  assert.equal(imgs.length, 0, 'expected 0 static /work project cards after P06-FIX-C');
-  assert.equal(html.includes('class="project-card"'), false);
-  assert.equal(html.includes('data-catalog-state="loading"'), true);
-  assert.equal(html.includes('class="work-skeleton"'), true);
-  assert.equal(html.includes('(max-width: 650px) 100vw, (max-width: 950px) 50vw, 33vw'), false);
-  assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
+test('public/work/index.html standalone archive is removed while shared project.html :empty shells remain intact', () => {
+  assert.equal(fs.existsSync(path.join(repoRoot, 'public/work/index.html')), false);
 });
 
 test('P05-FIX-C media cache constants and project.html :empty shells remain intact', () => {

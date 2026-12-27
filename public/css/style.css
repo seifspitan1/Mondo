@@ -81,9 +81,8 @@
 @import './components/selected-work-cards.css';
 
 /* -----------------------------------------------------------------------------
-   13. PHASE 05-R8-R10 — WORK ARCHIVE CARDS & UNIFIED NAVIGATION CUE (LOCAL ONLY)
+   13. PHASE 05-R8-R10 — WORK ARCHIVE CARDS (REMOVED IN MAINTENANCE-04A-FIX-02)
    ----------------------------------------------------------------------------- */
-@import './components/work-archive-cards.css';
 
 /* -----------------------------------------------------------------------------
    14. TRAILER PREVIEWS, FLOATING GLYPH AUDIO & VIDEO MODAL

@@ -15,8 +15,7 @@ import {
   renderWorkLoadingState,
   renderWorkUnavailableState
 } from '../work/filter.js';
-import { cleanupTrailerPreviews, setupTrailerPreviews } from '../work/trailer-preview.js';
-import { renderProjectCard } from '../work/card.js';
+import { cleanupTrailerPreviews } from '../work/trailer-preview.js';
 import {
   buildMarqueeSignature,
   cleanupThumbnailMarquee,
@@ -422,18 +421,7 @@ export async function mountHome({
   let activeHomeFetchSeq = 0;
 
   const renderHomeWork = ({ grid, displayList, filter, isPartial, onRetry, partialNoticeHtml }) => {
-    if (displayList.length === 0) {
-      cleanupThumbnailMarquee();
-      grid.classList?.remove?.('is-marquee-active');
-      if (grid.dataset) delete grid.dataset.marqueeSignature;
-      return false;
-    }
-
-    const usesMarqueeFilter = filter === 'All' || filter === 'Thumbnails';
-    const thumbnails = usesMarqueeFilter ? displayList.filter((p) => p.category === 'Thumbnails') : [];
-    const nonThumbnails = usesMarqueeFilter ? displayList.filter((p) => p.category !== 'Thumbnails') : displayList;
-
-    if (thumbnails.length === 0) {
+    if (filter !== 'Thumbnails' || displayList.length === 0) {
       cleanupThumbnailMarquee();
       grid.classList?.remove?.('is-marquee-active');
       if (grid.dataset) delete grid.dataset.marqueeSignature;
@@ -445,20 +433,10 @@ export async function mountHome({
       grid.removeAttribute('aria-label');
     }
     grid.classList?.add?.('is-marquee-active');
-    const marqueeHtml = renderThumbnailMarqueeHtml(thumbnails, { cycleRepeats: 1, eager: false });
-    let trailingHtml = '';
-    if (nonThumbnails.length > 0) {
-      const hasTrailers = nonThumbnails.some((p) => p.category === 'Trailers');
-      const subhead = hasTrailers
-        ? '<h3 class="selected-work-trailers__heading">Trailers</h3>'
-        : '';
-      const cardsHtml = nonThumbnails.map((p, i) => renderProjectCard(p, i, { eager: false })).join('');
-      trailingHtml = `<div class="selected-work-trailers">${subhead}<div class="work-grid selected-work-trailers-grid">${cardsHtml}</div></div>`;
-    }
-    grid.innerHTML = partialNoticeHtml + marqueeHtml + trailingHtml;
+    grid.innerHTML = partialNoticeHtml + renderThumbnailMarqueeHtml(displayList, { cycleRepeats: 1, eager: false });
     if (grid.dataset) {
       grid.dataset.catalogState = isPartial ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
-      grid.dataset.marqueeSignature = buildMarqueeSignature(thumbnails);
+      grid.dataset.marqueeSignature = buildMarqueeSignature(displayList);
     }
     if (isPartial && onRetry && grid.querySelector) {
       const retryBtn = grid.querySelector('.work-retry-btn');
@@ -466,32 +444,20 @@ export async function mountHome({
         retryBtn.addEventListener('click', onRetry);
       }
     }
-    setupThumbnailMarquee(grid, thumbnails);
-    if (nonThumbnails.length > 0) {
-      setupTrailerPreviews(grid);
-    }
+    setupThumbnailMarquee(grid, displayList);
     return true;
   };
 
-  const reconcileHomeWork = ({ grid, expected, filter, currentState, desiredState, cardMatchesProject }) => {
-    const usesMarqueeFilter = filter === 'All' || filter === 'Thumbnails';
-    const expectedThumbnails = usesMarqueeFilter ? expected.filter((p) => p.category === 'Thumbnails') : [];
-    const expectedOthers = usesMarqueeFilter ? expected.filter((p) => p.category !== 'Thumbnails') : expected;
-
-    if (expectedThumbnails.length === 0) {
+  const reconcileHomeWork = ({ grid, expected, filter, currentState, desiredState }) => {
+    if (filter !== 'Thumbnails' || expected.length === 0) {
       return grid.dataset?.marqueeSignature ? false : undefined;
     }
-    const expectedSig = buildMarqueeSignature(expectedThumbnails);
+    const expectedSig = buildMarqueeSignature(expected);
     const hasMarquee = Boolean(grid.querySelector && grid.querySelector('.thumbnail-marquee'));
-    const cards = typeof grid.querySelectorAll === 'function'
-      ? Array.from(grid.querySelectorAll('.project-card'))
-      : [];
     return Boolean(
       currentState === desiredState &&
       hasMarquee &&
-      grid.dataset?.marqueeSignature === expectedSig &&
-      cards.length === expectedOthers.length &&
-      cards.every((card, idx) => cardMatchesProject(card, expectedOthers[idx]))
+      grid.dataset?.marqueeSignature === expectedSig
     );
   };
 

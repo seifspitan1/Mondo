@@ -107,8 +107,7 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
   };
 
   const filterButtons = [
-    makeButton('All', true),
-    makeButton('Thumbnails', false),
+    makeButton('Thumbnails', true),
     makeButton('Trailers', false)
   ];
 
@@ -326,7 +325,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     assert.ok(grid.innerHTML.includes('class="empty-state"'));
   });
 
-  it('4. Applies All, Thumbnails, and Trailers filters across the complete published collection', async () => {
+  it('4. Applies Thumbnails (default) and Trailers filters with no All filter on Homepage', async () => {
     const mixed = structuredClone(defaultProjects);
     mixed[1] = { ...mixed[1], category: 'Trailers', video: 'https://example.com/cat-trailer.mp4' };
     mixed[4] = { ...mixed[4], category: 'Trailers', video: 'https://example.com/legendary-trailer.mp4' };
@@ -342,11 +341,10 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
       fetchContent: async () => ({ ok: true, projects: sixMixed, settings: defaultSettings })
     });
 
-    // All -> 6
-    assert.equal(dom.getCardHrefs().length, 6);
-
-    // Thumbnails -> 4 (interleaved across 2 marquee rows: [0, 2] then [1, 3])
-    dom.getButtons()[1].click();
+    // Default active filter is Thumbnails -> 4 (interleaved across 2 marquee rows: [0, 2] then [1, 3])
+    assert.equal(dom.getButtons().length, 2);
+    assert.equal(dom.getButtons()[0].getAttribute('data-filter'), 'Thumbnails');
+    assert.equal(dom.getButtons()[0].classList.contains('active'), true);
     assert.deepEqual(dom.getCardHrefs(), [
       '/work/rainbow-orchard',
       '/work/dragon-escape',
@@ -355,22 +353,33 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     ]);
 
     // Trailers -> 2
-    dom.getButtons()[2].click();
+    dom.getButtons()[1].click();
     assert.deepEqual(dom.getCardHrefs(), [
       '/work/cat-battle',
       '/work/legendary-orchard'
     ]);
     assert.ok(dom.grid.innerHTML.includes('Watch trailer'));
 
-    // Back to All -> 6
+    // Back to Thumbnails -> 4
     dom.getButtons()[0].click();
-    assert.equal(dom.getCardHrefs().length, 6);
+    assert.deepEqual(dom.getCardHrefs(), [
+      '/work/rainbow-orchard',
+      '/work/dragon-escape',
+      '/work/cosmic-egg',
+      '/work/extra-thumb'
+    ]);
 
     // 0 trailers dataset -> renders Trailers empty state cleanly
     setupWorkFilter(structuredClone(defaultProjects), { root: dom.root });
-    dom.getButtons()[2].click();
+    dom.getButtons()[1].click();
     assert.equal(dom.getCardHrefs().length, 0);
     assert.ok(dom.grid.innerHTML.includes('Something worth pressing play on.'));
+
+    // Verify public/index.html ships only Thumbnails and Trailers (no All button)
+    const homeHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
+    assert.equal(homeHtml.includes('data-filter="All"'), false, 'Homepage must not ship removed All filter');
+    assert.match(homeHtml, /aria-pressed="true"\s+data-filter="Thumbnails"/);
+    assert.match(homeHtml, /aria-pressed="false"\s+data-filter="Trailers"/);
 
     unmountHome({ root: dom.root });
   });
@@ -448,7 +457,6 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
 
     for (let i = 0; i < 10; i++) {
       dom.getButtons()[1].click();
-      dom.getButtons()[2].click();
       dom.getButtons()[0].click();
     }
 
@@ -471,7 +479,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     assert.ok(domMount.grid.dataset.marqueeSignature, 'Marquee signature must be recorded after hydration');
     unmountHome({ root: domMount.root });
 
-    // 7b: Changing a project's category/video forces a clean reconciliation re-render
+    // 7b: Changing a project's category/video forces a clean reconciliation re-render (4 Thumbnails + 1 Trailer)
     const mutatedFirst = structuredClone(defaultProjects);
     mutatedFirst[0] = { ...mutatedFirst[0], category: 'Trailers', video: 'https://example.com/orchard.mp4' };
     const domMutated = createMockHomeDom();
@@ -479,7 +487,9 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
       root: domMutated.root,
       fetchContent: async () => ({ ok: true, projects: mutatedFirst, settings: defaultSettings })
     });
-    assert.equal(domMutated.getCardHrefs().length, 5);
+    assert.equal(domMutated.getCardHrefs().length, 4, 'Default Thumbnails view excludes Trailer project');
+    domMutated.getButtons()[1].click();
+    assert.equal(domMutated.getCardHrefs().length, 1);
     assert.ok(domMutated.grid.innerHTML.includes('Watch trailer'));
     unmountHome({ root: domMutated.root });
 
@@ -508,11 +518,11 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     // Before hydration: neutral skeleton remains visible (0 fake cards, no false empty state)
     assert.equal(domSlow.getCardHrefs().length, 0);
     assert.equal(domSlow.grid.dataset.catalogState, CATALOG_STATES.LOADING);
-    domSlow.getButtons()[2].click(); // Trailers
+    domSlow.getButtons()[1].click(); // Trailers
     assert.equal(domSlow.getCardHrefs().length, 0);
     assert.equal(domSlow.grid.innerHTML.includes('class="empty-state"'), false);
 
-    domSlow.getButtons()[1].click(); // Thumbnails
+    domSlow.getButtons()[0].click(); // Thumbnails
     assert.equal(domSlow.grid.dataset.catalogState, CATALOG_STATES.LOADING);
 
     // Resolve slow API with 4 Thumbnails + 1 Trailer
@@ -522,7 +532,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     await mountPromise;
 
     // Active filter ('Thumbnails') is respected on hydration with zero duplicates (2 rows: [0, 2], [1, 3])
-    assert.equal(domSlow.getButtons()[1].classList.contains('active'), true);
+    assert.equal(domSlow.getButtons()[0].classList.contains('active'), true);
     assert.deepEqual(domSlow.getCardHrefs(), [
       '/work/rainbow-orchard',
       '/work/cosmic-egg',
@@ -531,7 +541,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     ]);
 
     // Switching to Trailers now reveals the 5th project
-    domSlow.getButtons()[2].click();
+    domSlow.getButtons()[1].click();
     assert.deepEqual(domSlow.getCardHrefs(), ['/work/legendary-orchard']);
     unmountHome({ root: domSlow.root });
 
@@ -581,7 +591,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     );
 
     // Filter click after remount still uses the fresh 4-project collection
-    dom.getButtons()[1].click();
+    dom.getButtons()[0].click();
     assert.equal(dom.getCardHrefs().length, 4);
     unmountHome({ root: dom.root });
   });

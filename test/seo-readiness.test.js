@@ -223,7 +223,8 @@ describe('MAINTENANCE-03 — Pure SEO helpers, URL normalization, and escaping',
     assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.equal((xml.match(/<loc>https:\/\/www\.mondo-studio\.org\/work\/cat-battle<\/loc>/g) || []).length, 1);
     assert.ok(xml.includes('<loc>https://www.mondo-studio.org/</loc>'));
-    assert.ok(xml.includes('<loc>https://www.mondo-studio.org/work</loc>'));
+    assert.equal(xml.includes('<loc>https://www.mondo-studio.org/work</loc>'), false);
+    assert.equal(xml.includes('#work'), false);
     assert.ok(xml.includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
     assert.ok(xml.includes('<lastmod>2026-12-20T02:42:51.000Z</lastmod>'));
     assert.ok(xml.includes('<loc>https://www.mondo-studio.org/work/no-ts-project</loc>'));
@@ -249,7 +250,6 @@ describe('MAINTENANCE-03 — Pure SEO helpers, URL normalization, and escaping',
 describe('MAINTENANCE-03 — Static public HTML metadata & Admin exclusion', () => {
   const staticPages = [
     { file: 'public/index.html', canonical: `${CANONICAL_ORIGIN}/` },
-    { file: 'public/work/index.html', canonical: `${CANONICAL_ORIGIN}/work` },
     { file: 'public/privacy/index.html', canonical: `${CANONICAL_ORIGIN}/privacy` }
   ];
 
@@ -363,7 +363,8 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
       assert.equal(smRes.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
       const smXml = await smRes.text();
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/</loc>'));
-      assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/work</loc>'));
+      assert.equal(smXml.includes('<loc>https://www.mondo-studio.org/work</loc>'), false);
+      assert.equal(smXml.includes('#work'), false);
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/work/cat-battle</loc>'));
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/work/escape-check</loc>'));

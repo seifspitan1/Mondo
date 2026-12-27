@@ -4,7 +4,6 @@
  * Replaces the legacy Quiet Mark black overlay + MONDO logo transition with a
  * genuine, opacity-only 340ms ease-in-out crossfade across supported public routes:
  *   - Homepage:        /
- *   - Work archive:    /work/
  *   - Project details: /work/:slug
  *   - Privacy:         /privacy/
  *
@@ -61,7 +60,6 @@ export function normalizeCrossfadePath(pathname) {
  * public routes eligible for Pure Crossfade.
  * Supported routes:
  *   - /
- *   - /work
  *   - /work/:slug
  *   - /privacy
  * Excludes /admin, /api, /media, /assets, /dist, and static files.
@@ -75,7 +73,7 @@ export function isSupportedCrossfadeRoute(pathname) {
   if (norm.startsWith('/admin') || norm.startsWith('/api') || norm.startsWith('/media') || norm.startsWith('/assets') || norm.startsWith('/dist')) {
     return false;
   }
-  if (norm === '/' || norm === '/work' || norm === '/privacy') {
+  if (norm === '/' || norm === '/privacy') {
     return true;
   }
   if (norm.startsWith('/work/')) {

@@ -124,13 +124,12 @@ function findGeneratedInlineEventHandlersInScripts(html) {
 }
 
 describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compatibility', () => {
-  it('discovers all five public HTML pages and synchronizes exact LF-normalized SHA-256 hashes in Express and Vercel', () => {
+  it('discovers all four public HTML pages and synchronizes exact LF-normalized SHA-256 hashes in Express and Vercel', () => {
     const htmlFiles = discoverHtmlFiles(PUBLIC_DIR);
     assert.deepEqual(htmlFiles, [
       'public/admin/index.html',
       'public/index.html',
       'public/privacy/index.html',
-      'public/work/index.html',
       'public/work/project.html'
     ]);
 
@@ -141,7 +140,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
         expectedHashes.push({ file: rel, hash: s.hash, lfBytes: s.lfBytes });
       }
     }
-    assert.equal(expectedHashes.length, 3, 'Expected exactly 3 executable inline scripts across the 5 public HTML pages');
+    assert.equal(expectedHashes.length, 2, 'Expected exactly 2 executable inline scripts across the 4 public HTML pages');
 
     const expectedHashSet = new Set(expectedHashes.map((e) => e.hash));
     const expressDirectives = parseCspDirectives(ENFORCED_CSP);
@@ -182,7 +181,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
     assert.equal(extracted[0].hash, `sha256-${expected}`);
   });
 
-  it('eliminates inline HTML event-handler attributes and generated inline retry handlers across all five public HTML pages', () => {
+  it('eliminates inline HTML event-handler attributes and generated inline retry handlers across all four public HTML pages', () => {
     for (const rel of discoverHtmlFiles(PUBLIC_DIR)) {
       const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
       assert.deepEqual(findInlineEventHandlersInMarkup(html), [], `${rel} must have zero inline HTML event-handler attributes`);

@@ -264,7 +264,7 @@ export function renderNotFound(root = document) {
         <p class="eyebrow"><span class="lime-dot"></span> 404</p>
         <h1>Project not found.</h1>
         <p class="muted">The project you are looking for does not exist or has been moved.</p>
-        <a class="button" href="/work">Back to our work ${icons.arrowUpRight(18)}</a>
+        <a class="button" href="/#work">Back to our work ${icons.arrowUpRight(18)}</a>
       </div>
     `;
   }
@@ -314,7 +314,7 @@ export function renderErrorState(root = document, { onRetry = null, message = ''
         <p class="muted" style="max-width: 480px; margin: 16px auto 32px;">${escapeHtml(message || 'We encountered a problem loading this project brief. Your connection may be offline or interrupted.')}</p>
         <div style="display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;">
           <button class="button" id="project-retry-btn" type="button">Try again</button>
-          <a class="button button-outline" href="/work">Back to our work</a>
+          <a class="button button-outline" href="/#work">Back to our work</a>
         </div>
       </div>
     `;
@@ -542,7 +542,7 @@ export function renderProject(
   const introEl = root.getElementById ? root.getElementById('project-intro-wrap') : root.querySelector('#project-intro-wrap');
   if (introEl) {
     introEl.innerHTML = `
-      <a href="/work" class="back-link">${icons.arrowLeft(16)} All work</a>
+      <a href="/#work" class="back-link">${icons.arrowLeft(16)} All work</a>
       <div class="project-title-row">
         <div>
           <p class="eyebrow">

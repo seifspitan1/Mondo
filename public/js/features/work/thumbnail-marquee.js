@@ -8,17 +8,6 @@ export const MARQUEE_MIN_UNIQUE_CYCLE_ITEMS = 4;
 export const MARQUEE_MAX_CYCLE_REPEATS = 4;
 export const MARQUEE_CARD_SIZES = '(max-width: 639px) 60vw, (max-width: 1023px) 38vw, 404px';
 
-const PAUSE_ICON_SVG =
-  '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-  '<rect x="6" y="4" width="4" height="16" rx="1"/>' +
-  '<rect x="14" y="4" width="4" height="16" rx="1"/>' +
-  '</svg>';
-
-const PLAY_ICON_SVG =
-  '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-  '<polygon points="6,4 20,12 6,20"/>' +
-  '</svg>';
-
 // Track active marquee lifecycle resources for deterministic teardown
 let activeMarqueeCleanup = null;
 
@@ -235,21 +224,10 @@ export function renderThumbnailMarqueeHtml(projects, { cycleRepeats = 1, eager =
     );
   }).join('');
 
-  const controlsHtml = isStatic
-    ? ''
-    : (
-      `<div class="thumbnail-marquee__controls">` +
-      `<button type="button" class="thumbnail-marquee__toggle" aria-pressed="false" aria-label="Pause thumbnail marquee">` +
-      `<span class="thumbnail-marquee__toggle-icon">${PAUSE_ICON_SVG}</span>` +
-      `<span class="thumbnail-marquee__toggle-label">Pause</span>` +
-      `</button></div>`
-    );
-
   const initialState = isStatic ? 'data-ready="true"' : 'data-ready="false"';
   return (
-    `<div class="thumbnail-marquee" data-marquee-mode="${mode}" data-row-count="${rows.length}" data-paused="false" data-in-view="false" data-doc-hidden="false" ${initialState}>` +
+    `<div class="thumbnail-marquee" data-marquee-mode="${mode}" data-row-count="${rows.length}" data-in-view="false" data-doc-hidden="false" ${initialState}>` +
     `<div class="thumbnail-marquee__rows">${rowsHtml}</div>` +
-    `${controlsHtml}` +
     `</div>`
   );
 }
@@ -272,16 +250,6 @@ function readGapPx(el) {
   const raw = window.getComputedStyle(el).columnGap || window.getComputedStyle(el).gap || '20px';
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 20;
-}
-
-function ensureToggleUi(btn, paused) {
-  if (!btn) return;
-  btn.setAttribute('aria-pressed', String(paused));
-  btn.setAttribute('aria-label', paused ? 'Resume thumbnail marquee' : 'Pause thumbnail marquee');
-  const iconEl = btn.querySelector('.thumbnail-marquee__toggle-icon');
-  const labelEl = btn.querySelector('.thumbnail-marquee__toggle-label');
-  if (iconEl) iconEl.innerHTML = paused ? PLAY_ICON_SVG : PAUSE_ICON_SVG;
-  if (labelEl) labelEl.textContent = paused ? 'Resume' : 'Pause';
 }
 
 function warmMarqueeImages(marqueeEl) {
@@ -313,9 +281,9 @@ export function cleanupThumbnailMarquee() {
 }
 
 /**
- * Binds layout sizing, viewport/visibility auto-pause, pause/resume toggle,
- * keyboard-only focus centering (never interfering with pointer/touch clicks),
- * and progressive image warm-up to a mounted .thumbnail-marquee element.
+ * Binds layout sizing, viewport/visibility auto-pause, keyboard-only focus
+ * centering (never interfering with pointer/touch clicks), and progressive
+ * image warm-up to a mounted .thumbnail-marquee element.
  *
  * @param {HTMLElement|null} container - Grid container holding .thumbnail-marquee
  * @param {Array<object>} [projects=[]] - Published thumbnail projects for resize rebuilds
@@ -333,7 +301,6 @@ export function setupThumbnailMarquee(container, projects = []) {
   const rowsData = partitionMarqueeRows(projects).rows;
 
   const cleanups = [];
-  let userPaused = false;
   let warmDone = false;
   let lastInputWasPointer = false;
 
@@ -412,18 +379,6 @@ export function setupThumbnailMarquee(container, projects = []) {
     marqueeEl.removeEventListener('touchstart', onPointerDown, true);
     document.removeEventListener('keydown', onKeyDown, true);
   });
-
-  // Pause/resume button
-  const toggleBtn = marqueeEl.querySelector('.thumbnail-marquee__toggle');
-  if (toggleBtn) {
-    const onToggle = () => {
-      userPaused = !userPaused;
-      marqueeEl.setAttribute('data-paused', String(userPaused));
-      ensureToggleUi(toggleBtn, userPaused);
-    };
-    toggleBtn.addEventListener('click', onToggle);
-    cleanups.push(() => toggleBtn.removeEventListener('click', onToggle));
-  }
 
   // Keyboard-only focus centering: never run on cloned links or pointer/touch focus
   const onFocusIn = (e) => {

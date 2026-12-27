@@ -14,7 +14,6 @@ const EXPECTED_FONT_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@4
 
 const HTML_ENTRYPOINTS = [
   'index.html',
-  'work/index.html',
   'work/project.html',
   'privacy/index.html',
   'admin/index.html'
@@ -183,12 +182,12 @@ describe('MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimiz
   });
 
   describe('5. Production Build & Distribution Integrity', () => {
-    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 6 JS canonical + 6 JS hashed', () => {
+    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 5 JS canonical + 5 JS hashed', () => {
       const cssFiles = fs.readdirSync(path.join(distDir, 'css'));
       const jsFiles = fs.readdirSync(path.join(distDir, 'js'));
 
       assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS files (canonical + hashed)');
-      assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS files (6 canonical + 6 hashed)');
+      assert.equal(jsFiles.length, 10, 'Must have exactly 10 JS files (5 canonical + 5 hashed)');
     });
 
     it('manifest.json reflects valid style.bundle.css matching on-disk size', () => {

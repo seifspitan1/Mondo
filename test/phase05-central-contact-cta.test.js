@@ -75,7 +75,6 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
   it('3. Reconnects every former inert CTA across static HTML and dynamic JS renderers with zero inert leftovers', () => {
     const publicFiles = [
       'public/index.html',
-      'public/work/index.html',
       'public/work/project.html',
       'public/privacy/index.html',
       'public/css/base/typography.css',
@@ -93,9 +92,6 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/index.html'), 'utf8');
     const homeLinks = indexHtml.match(/href="\/?#contact-mondo"/g) || [];
     assert.equal(homeLinks.length, 2, 'Homepage must have 2 static #contact-mondo CTA anchors (FAQ, CTA banner; 3 package CTAs render dynamically after P09-FIX-D authoritative hydration)');
-
-    const workHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/work/index.html'), 'utf8');
-    assert.equal((workHtml.match(/href="\/#contact-mondo"/g) || []).length, 1);
 
     const projectHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/work/project.html'), 'utf8');
     assert.equal((projectHtml.match(/href="\/#contact-mondo"/g) || []).length, 1);
@@ -123,7 +119,7 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
       trackEvent: () => {}
     });
     assert.doesNotMatch(intro.innerHTML, /href="\/start|data-cta-inert/);
-    assert.match(intro.innerHTML, /<a href="\/work" class="back-link">/);
+    assert.match(intro.innerHTML, /<a href="\/#work" class="back-link">/);
 
     // Dynamic work empty state CTA
     const emptyHtml = renderWorkEmptyState('Trailers');

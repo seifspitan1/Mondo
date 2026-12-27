@@ -13,7 +13,6 @@ export const SEO_END_MARKER = '<!-- MONDO_SEO_END -->';
 
 export const STATIC_SITEMAP_PATHS = Object.freeze([
   '/',
-  '/work',
   '/privacy'
 ]);
 

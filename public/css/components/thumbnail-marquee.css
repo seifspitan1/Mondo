@@ -83,7 +83,7 @@
 }
 
 /* :where() keeps specificity low so row :hover / :focus-within always override cleanly */
-.thumbnail-marquee:where([data-marquee-mode="marquee"][data-in-view="true"][data-doc-hidden="false"][data-paused="false"][data-ready="true"]) .thumbnail-marquee__track {
+.thumbnail-marquee:where([data-marquee-mode="marquee"][data-in-view="true"][data-doc-hidden="false"][data-ready="true"]) .thumbnail-marquee__track {
   animation-play-state: running;
   will-change: transform;
 }
@@ -132,7 +132,7 @@
   animation-play-state: paused;
 }
 
-/* Static mode (1-3 thumbnails): calm, centered, zero cloning, no edge fade */
+/* Static mode (1 thumbnail): calm, centered, zero cloning, no edge fade */
 .thumbnail-marquee[data-marquee-mode="static"] {
   width: 100%;
   margin-inline: 0;
@@ -154,9 +154,9 @@
 
 .thumbnail-marquee[data-marquee-mode="static"] .thumbnail-marquee__group {
   display: grid;
-  grid-template-columns: repeat(var(--marquee-static-cols, 3), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--marquee-static-cols, 1), minmax(0, 1fr));
   width: 100%;
-  max-width: calc(var(--marquee-static-cols, 3) * 420px + (var(--marquee-static-cols, 3) - 1) * var(--marquee-gap));
+  max-width: calc(var(--marquee-static-cols, 1) * 420px + (var(--marquee-static-cols, 1) - 1) * var(--marquee-gap));
 }
 
 .thumbnail-marquee[data-marquee-mode="static"] .marquee-card {
@@ -266,56 +266,11 @@
   color: var(--color-ice);
 }
 
-/* Discreet Pause / Resume Control aligned to page container */
-.thumbnail-marquee__controls {
-  width: min(calc(100% - 96px), 1280px);
-  margin: 12px auto 0;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.thumbnail-marquee__toggle {
+/* Rebalanced two-filter container on homepage Selected Work */
+.selected-work .filter-list {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 5px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(214, 218, 223, 0.16);
-  background: linear-gradient(180deg, rgba(22, 24, 26, 0.9) 0%, rgba(13, 15, 17, 0.92) 100%);
-  color: var(--color-muted);
-  font-family: var(--font-body);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  transition: color 0.18s ease-out, border-color 0.18s ease-out;
-}
-
-.thumbnail-marquee__toggle:hover,
-.thumbnail-marquee__toggle[aria-pressed="true"] {
-  color: var(--color-ice);
-  border-color: rgba(237, 248, 255, 0.4);
-}
-
-.thumbnail-marquee__toggle:focus-visible {
-  outline: 2px solid var(--color-ice);
-  outline-offset: 2px;
-}
-
-/* Preserved Trailers grid beneath the marquee on "All" view */
-.selected-work-trailers {
-  margin-top: clamp(32px, 4vw, 46px);
-}
-
-.selected-work-trailers__heading {
-  font-family: var(--font-display);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-  margin: 0 0 18px;
+  gap: 10px;
 }
 
 /* Responsive sizing: Tablet */
@@ -325,10 +280,6 @@
     --marquee-gap: 16px;
     --marquee-row-gap: 16px;
     --marquee-fade-width: clamp(32px, 6.5vw, 80px);
-  }
-
-  .thumbnail-marquee__controls {
-    width: calc(100% - 48px);
   }
 }
 
@@ -340,16 +291,6 @@
     --marquee-row-gap: 14px;
     --marquee-fade-width: clamp(16px, 4.5vw, 32px);
     --marquee-radius: 10px;
-  }
-
-  .thumbnail-marquee__controls {
-    width: calc(100% - 40px);
-    margin-top: 10px;
-  }
-
-  .thumbnail-marquee__toggle {
-    min-height: 36px;
-    padding: 6px 13px;
   }
 
   .marquee-card__link {
@@ -368,10 +309,6 @@
 @media (max-width: 380px) {
   .thumbnail-marquee {
     --marquee-card-width: 212px;
-  }
-
-  .thumbnail-marquee__controls {
-    width: calc(100% - 28px);
   }
 }
 
@@ -408,8 +345,7 @@
     will-change: auto !important;
   }
 
-  .thumbnail-marquee__group--clone,
-  .thumbnail-marquee__controls {
+  .thumbnail-marquee__group--clone {
     display: none !important;
   }
 
@@ -419,8 +355,7 @@
 
   .marquee-card__media,
   .marquee-card__media > img,
-  .marquee-card__title,
-  .thumbnail-marquee__toggle {
+  .marquee-card__title {
     transition: none !important;
   }
 }

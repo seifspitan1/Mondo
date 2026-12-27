@@ -27,21 +27,23 @@ test('Normalizes public routes', () => {
 });
 
 test('Accepts supported public routes', () => {
-    for (const path of ['/', '/work', '/privacy', '/work/rainbow-orchard']) {
+    for (const path of ['/', '/privacy', '/work/rainbow-orchard']) {
         assert.equal(isSupportedCrossfadeRoute(path), true);
     }
 });
 
 test('Rejects excluded routes', () => {
-    for (const path of ['/admin', '/api/v1/load', '/assets/logo.png', '/work/project.html']) {
+    for (const path of ['/admin', '/api/v1/load', '/assets/logo.png', '/work', '/work/', '/work/project.html']) {
         assert.equal(isSupportedCrossfadeRoute(path), false);
     }
 });
 
 test('Validates cross-page navigation', () => {
-    assert.equal(isEligibleCrossfadePair('/', '/work'), true);
-    assert.equal(isEligibleCrossfadePair('/work', '/work/'), false);
-    assert.equal(isEligibleCrossfadePair('/admin', '/work'), false);
+    assert.equal(isEligibleCrossfadePair('/', '/privacy'), true);
+    assert.equal(isEligibleCrossfadePair('/', '/work/rainbow-orchard'), true);
+    assert.equal(isEligibleCrossfadePair('/privacy', '/privacy/'), false);
+    assert.equal(isEligibleCrossfadePair('/admin', '/privacy'), false);
+    assert.equal(isEligibleCrossfadePair('/', '/work'), false);
 });
 
 test('Detects native transition support', () => {
@@ -158,7 +160,7 @@ test('D2: isHomepageHeroLink selects only explicit internal root links without h
 
 test('D2: cross-page logo click records one-shot intent; non-hero, modified, Escape, bfcache, and non-root loads clear it', async () => {
     const mod = await freshCrossfade();
-    const env = makeD2Env({ pathname: '/work', native: true });
+    const env = makeD2Env({ pathname: '/privacy', native: true });
     const prevLoc = globalThis.location;
     globalThis.location = env.window.location;
     try {
@@ -194,7 +196,7 @@ test('D2: cross-page logo click records one-shot intent; non-hero, modified, Esc
 
     // Fallback Escape abort clears intent
     const fbMod = await freshCrossfade();
-    const fbEnv = makeD2Env({ pathname: '/work', native: false });
+    const fbEnv = makeD2Env({ pathname: '/privacy', native: false });
     globalThis.location = fbEnv.window.location;
     try {
         fbMod.initPureCrossfade({ document: fbEnv.document, window: fbEnv.window });

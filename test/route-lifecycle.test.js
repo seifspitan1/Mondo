@@ -16,7 +16,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 // Readiness & Contracts
@@ -32,7 +32,6 @@ import {
 
 // Route Modules
 import * as homeEntry from '../public/js/home.js';
-import * as workEntry from '../public/js/work.js';
 import * as projectEntry from '../public/js/project.js';
 
 import { mountHome, unmountHome } from '../public/js/features/home/home-page.js';
@@ -303,15 +302,6 @@ describe('Route Lifecycle Contract Exports & Aliases', () => {
     assert.equal(typeof homeEntry.unmount, 'function');
     assert.equal(homeEntry.mount, homeEntry.mountHome);
     assert.equal(homeEntry.unmount, homeEntry.unmountHome);
-  });
-
-  it('Work entry and feature module export canonical mount and unmount', () => {
-    assert.equal(typeof workEntry.mountWork, 'function');
-    assert.equal(typeof workEntry.unmountWork, 'function');
-    assert.equal(typeof workEntry.mount, 'function');
-    assert.equal(typeof workEntry.unmount, 'function');
-    assert.equal(workEntry.mount, workEntry.mountWork);
-    assert.equal(workEntry.unmount, workEntry.unmountWork);
   });
 
   it('Project entry and feature module export canonical mount and unmount', () => {
@@ -830,13 +820,8 @@ describe('Group D: Historical Phase 5C Preservation', () => {
     assert.ok(criticalCssMatch[1].includes('max-width: 100%'), 'img max-width 100% rule must be present');
   });
 
-  it('D24-LIMITED retired intro PNG prefetch hint is no longer present in work/index.html', () => {
-    const html = readPublicFile('work/index.html');
-    assert.equal(
-      html.includes('<link rel="prefetch" as="image" href="/assets/intro/mondo-white.png">'),
-      false,
-      'Retired intro PNG prefetch hint was intentionally removed from public/work/index.html'
-    );
+  it('D24-LIMITED standalone work/index.html archive and retired intro PNG prefetch hint are removed', () => {
+    assert.equal(existsSync(join(PUBLIC, 'work/index.html')), false);
   });
 });
 

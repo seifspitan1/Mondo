@@ -88,7 +88,8 @@ describe('MAINTENANCE-01 — Vercel Web Analytics Integration', () => {
   it('uses official Vercel Web Analytics script and collection endpoint paths without CSP changes', () => {
     assert.equal(VERCEL_ANALYTICS_SCRIPT_PATH, '/_vercel/insights/script.js');
     assert.equal(VERCEL_ANALYTICS_COLLECTION_ENDPOINT, '/_vercel/insights/view');
-    assert.equal(ENFORCED_CSP.length, 487);
+    assert.equal(ENFORCED_CSP.length, 433);
+    assert.equal((ENFORCED_CSP.match(/'sha256-[A-Za-z0-9+/=]+'/g) || []).length, 2);
     assert.match(ENFORCED_CSP, /script-src 'self' /);
     assert.match(ENFORCED_CSP, /connect-src 'self' /);
     assert.equal(ENFORCED_CSP.includes('unsafe-inline'), true); // style-src only

@@ -50,7 +50,6 @@ describe('MONDO Phase 05-R1 — Homepage Project Thumbnails Monochrome-to-Color 
     }
 
     const nonHomeHtmlFiles = [
-      'public/work/index.html',
       'public/work/project.html',
       'public/privacy/index.html',
       'public/admin/index.html'

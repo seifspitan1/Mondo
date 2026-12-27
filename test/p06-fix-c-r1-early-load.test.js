@@ -187,34 +187,17 @@ describe('P06-FIX-C-R1 early load bootstrap & single-request reuse', () => {
     assert.deepEqual(res2.projects, []);
   });
 
-  it('work/index.html & work/project.html contain safe bootstrap scripts; index.html & admin/index.html do not', async () => {
-    const workScript = extractEarlyBootstrap('public/work/index.html');
+  it('work/project.html contains safe bootstrap script; index.html & admin/index.html do not; work/index.html is removed', async () => {
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/index.html')), false);
     const projScript = extractEarlyBootstrap('public/work/project.html');
-    assert.ok(workScript, 'work/index.html must include early bootstrap');
     assert.ok(projScript, 'work/project.html must include early bootstrap');
     assert.equal(extractEarlyBootstrap('public/index.html'), null, 'Home hero must stay uncontended');
     assert.equal(extractEarlyBootstrap('public/admin/index.html'), null, 'Admin must not load public catalog');
 
-    // No hardcoded project titles/slugs/URLs inside inline bootstrap scripts
-    for (const src of [workScript, projScript]) {
-      assert.doesNotMatch(src, /rainbow-orchard|cat-battle|cosmic-egg|dragon-escape|legendary-orchard|Rainbow Orchard/i);
-    }
+    // No hardcoded project titles/slugs/URLs inside inline bootstrap script
+    assert.doesNotMatch(projScript, /rainbow-orchard|cat-battle|cosmic-egg|dragon-escape|legendary-orchard|Rainbow Orchard/i);
 
-    // Work bootstrap preloads ONLY first published project with exact DYNAMIC_CARD_SIZES
-    const wOk = await runBootstrap({
-      script: workScript,
-      pathname: '/work',
-      response: makeResponse({ body: { ok: true, projects: TEST_SIX_PROJECTS } })
-    });
-    assert.equal(wOk.fetchCalls, 1);
-    assert.equal(wOk.lastFetchOpts.url, '/api/v1/load');
-    assert.equal(wOk.lastFetchOpts.opts.priority, 'high');
-    assert.equal(wOk.appended.length, 1);
-    assert.equal(wOk.appended[0].getAttribute('imagesizes'), DYNAMIC_CARD_SIZES);
-    assert.equal(wOk.appended[0].getAttribute('imagesrcset'), '/assets/rainbow-orchard-small.webp 800w, /assets/rainbow-orchard.webp 1600w');
-    assert.equal(wOk.appended[0].getAttribute('fetchpriority'), 'high');
-
-    // Partial, 503, rejected, and unsafe/query URLs produce ZERO image preloads on /work and /work/:slug
+    // Partial, 503, rejected, and unsafe/query URLs produce ZERO image preloads on /work/:slug
     const unsafeResponses = [
       makeResponse({ body: { ok: true, projectsStatus: 'partial', projects: [TEST_PROJECTS[0]] } }),
       makeResponse({ ok: false, status: 503, body: { ok: false, code: 'PROJECTS_UNAVAILABLE' } }),
@@ -228,21 +211,9 @@ describe('P06-FIX-C-R1 early load bootstrap & single-request reuse', () => {
       makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'http://insecure.example.com/a.webp' }] } })
     ];
     for (const badRes of unsafeResponses) {
-      const rWork = await runBootstrap({ script: workScript, pathname: '/work', response: badRes.clone() });
-      assert.equal(rWork.appended.length, 0, 'Unsafe or non-complete /work response must not preload');
       const rDetail = await runBootstrap({ script: projScript, pathname: '/work/rainbow-orchard', response: badRes.clone() });
       assert.equal(rDetail.appended.length, 0, 'Unsafe or non-complete detail response must not preload');
     }
-
-    // Comma in HTTPS primary URL (valid per src/schemas/common.js) must NEVER emit imagesrcset
-    const rCommaWork = await runBootstrap({
-      script: workScript,
-      pathname: '/work',
-      response: makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'https://cdn.example.com/a.webp,bad' }] } })
-    });
-    assert.equal(rCommaWork.appended.length, 1);
-    assert.equal(rCommaWork.appended[0].getAttribute('imagesrcset'), null);
-    assert.equal(rCommaWork.appended[0].href, 'https://cdn.example.com/a.webp,bad');
 
     const rCommaDetail = await runBootstrap({
       script: projScript,
@@ -253,7 +224,7 @@ describe('P06-FIX-C-R1 early load bootstrap & single-request reuse', () => {
     assert.equal(rCommaDetail.appended[0].getAttribute('imagesrcset'), null);
     assert.equal(rCommaDetail.appended[0].href, 'https://cdn.example.com/a.webp,bad');
 
-    const rRej = await runBootstrap({ script: workScript, pathname: '/work', shouldReject: true });
+    const rRej = await runBootstrap({ script: projScript, pathname: '/work/rainbow-orchard', shouldReject: true });
     assert.equal(rRej.appended.length, 0);
     assert.ok(rRej.win.__MONDO_EARLY_LOAD__);
 

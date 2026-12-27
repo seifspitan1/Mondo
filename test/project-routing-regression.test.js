@@ -53,11 +53,28 @@ test('P0 Project Routing Regression: vercel.json cleanUrls & rewrite contract', 
   assert.ok(sitemapRewrite, 'Rewrite rule for /sitemap.xml must exist');
   assert.equal(sitemapRewrite.destination, '/api/seo?__seo_route=sitemap');
 
-  // Verify clean URL target exists on disk in public
+  // Verify clean URL target exists on disk in public and standalone archive is removed
   const targetHtmlPath = path.join(rootDir, 'public', 'work', 'project.html');
   assert.ok(
     fs.existsSync(targetHtmlPath),
     'Clean URL /work/project must correspond to public/work/project.html on disk'
+  );
+  assert.equal(
+    fs.existsSync(path.join(rootDir, 'public', 'work', 'index.html')),
+    false,
+    'Standalone /work archive HTML must remain removed (MAINTENANCE-04A-FIX-02)'
+  );
+  assert.ok(Array.isArray(vercelConfig.redirects), 'redirects must be an array');
+  for (const src of ['/work', '/work/', '/work/index.html', '/work/index']) {
+    const redir = vercelConfig.redirects.find((r) => r.source === src);
+    assert.ok(redir, `vercel.json must redirect legacy archive route ${src}`);
+    assert.equal(redir.destination, '/#work');
+    assert.equal(redir.permanent, true);
+  }
+  assert.equal(
+    vercelConfig.redirects.some((r) => String(r.source || '').includes(':slug')),
+    false,
+    'Legacy archive redirects must never match /work/:slug'
   );
 });
 
@@ -218,12 +235,18 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     assert.match(homeHtml, /<title>MONDO — Game Creative Studio<\/title>/);
     assert.match(homeHtml, /src="\/dist\/js\/home\.bundle\.js"/);
 
-    // Work portfolio
-    const workRes = await fetch(`${baseUrl}/work`);
-    assert.equal(workRes.status, 200);
-    const workHtml = await workRes.text();
-    assert.match(workHtml, /<title>Our work — MONDO<\/title>/);
-    assert.match(workHtml, /id="work-grid"/);
+    // Legacy standalone /work archive redirects permanently to /#work (preserving query params)
+    for (const [legacyPath, expectedLocation] of [
+      ['/work', '/#work'],
+      ['/work/', '/#work'],
+      ['/work/index', '/#work'],
+      ['/work/index.html', '/#work'],
+      ['/work?utm_source=legacy&ref=1', '/?utm_source=legacy&ref=1#work']
+    ]) {
+      const workRes = await fetch(`${baseUrl}${legacyPath}`, { redirect: 'manual' });
+      assert.equal(workRes.status, 301, `${legacyPath} must return 301 redirect`);
+      assert.equal(workRes.headers.get('location'), expectedLocation, `${legacyPath} redirect target mismatch`);
+    }
 
     // Removed start enquiry route returns 404 without application HTML
     const startRes = await fetch(`${baseUrl}/start`);

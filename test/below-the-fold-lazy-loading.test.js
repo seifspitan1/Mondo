@@ -49,7 +49,6 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     it('Main header brand mark in all public entrypoints is not lazily loaded', () => {
       const entrypoints = [
         'index.html',
-        'work/index.html',
         'work/project.html',
         'privacy/index.html'
       ];
@@ -81,12 +80,8 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
       }
     });
 
-    it('Work listing page shell is DB-only and dynamic Row 1 is eager while Row 2 is lazy', () => {
-      const workHtml = fs.readFileSync(path.join(publicDir, 'work', 'index.html'), 'utf8');
-      const gridMatch = workHtml.match(/<div class="work-grid" id="work-grid"[^>]*>([\s\S]*?)<\/div>\s*<\/section>/);
-      assert.ok(gridMatch, 'Must find #work-grid');
-      const staticCardImgs = gridMatch[1].match(/<img[^>]+>/g) || [];
-      assert.equal(staticCardImgs.length, 0, 'Static HTML shell omits hardcoded project cards (DB-only runtime)');
+    it('Standalone /work archive HTML is removed while Row 1/Row 2 renderProjectCard defaults remain intact', () => {
+      assert.equal(fs.existsSync(path.join(publicDir, 'work', 'index.html')), false);
 
       // Row 1 (cards 0, 1, 2)
       for (let i = 0; i < 3; i++) {
@@ -111,7 +106,7 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     });
 
     it('CTA decorative artwork across entrypoints declares loading="lazy"', () => {
-      const entrypoints = ['index.html', 'work/index.html', 'work/project.html'];
+      const entrypoints = ['index.html', 'work/project.html'];
       for (const entry of entrypoints) {
         const html = fs.readFileSync(path.join(publicDir, entry), 'utf8');
         const ctaMatch = html.match(/<div class="cta-art"[^>]*>([\s\S]*?)<\/div>/);
@@ -126,7 +121,6 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     it('Footer brand mark declares loading="lazy" and oversized watermark is absent across all entrypoints', () => {
       const entrypoints = [
         'index.html',
-        'work/index.html',
         'work/project.html',
         'privacy/index.html'
       ];

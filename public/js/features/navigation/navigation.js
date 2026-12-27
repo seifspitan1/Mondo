@@ -27,10 +27,25 @@ export function scrollToAnchor(target, {
     else window.location.hash = '#' + id;
   }
 
-  window.scrollTo({
-    top: destY,
-    behavior: isRed ? 'instant' : (smooth ? 'smooth' : 'auto')
-  });
+  const useSmooth = smooth && !isRed;
+  if (window.__MONDO_LENIS__ && typeof window.__MONDO_LENIS__.scrollTo === 'function') {
+    try {
+      if (typeof window.__MONDO_LENIS__.resize === 'function') {
+        window.__MONDO_LENIS__.resize();
+      }
+      window.__MONDO_LENIS__.scrollTo(destY, useSmooth ? { duration: 1.0 } : { immediate: true, force: true });
+    } catch {
+      window.scrollTo({ top: destY, behavior: useSmooth ? 'smooth' : 'instant' });
+    }
+    if (!useSmooth && Math.abs((window.scrollY || window.pageYOffset || 0) - destY) > 1) {
+      window.scrollTo({ top: destY, behavior: 'instant' });
+    }
+  } else {
+    window.scrollTo({
+      top: destY,
+      behavior: useSmooth ? 'smooth' : 'instant'
+    });
+  }
   return true;
 }
 

@@ -138,8 +138,10 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(html.includes('<video'), false, 'Marquee must never embed or autoplay video elements');
     assert.equal(html.includes('data-direction="left"'), true);
     assert.equal(html.includes('data-direction="right"'), true);
-    assert.equal(html.includes('class="thumbnail-marquee__toggle"'), true);
-    assert.equal(html.includes('aria-pressed="false"'), true);
+    assert.equal(html.includes('thumbnail-marquee__toggle'), false, 'Pause/Resume button must be completely removed (FIX-02)');
+    assert.equal(html.includes('thumbnail-marquee__controls'), false, 'Pause control wrapper must be completely removed (FIX-02)');
+    assert.equal(html.includes('data-paused'), false, 'data-paused state attribute must be completely removed (FIX-02)');
+    assert.equal(html.includes('aria-pressed='), false, 'No Pause/Resume aria-pressed button may exist in marquee markup');
 
     // Every cloned link must remain clickable while inert to keyboard focus and assistive tech
     const cloneLinks = html.match(/<div class="marquee-card" aria-hidden="true" data-marquee-clone="true"><a[^>]+>/g) || [];
@@ -157,13 +159,13 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(staticHtml.includes('thumbnail-marquee__toggle'), false);
     assert.deepEqual(countAccessibleLinks(staticHtml), ['/work/rainbow-orchard']);
 
-    // 2 thumbnails render one continuous moving row with pause button and strictly 2 accessible links
+    // 2 thumbnails render one continuous moving row with zero pause button and strictly 2 accessible links
     const twoHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 2), { cycleRepeats: 2 });
     assert.equal(twoHtml.includes('data-marquee-mode="marquee"'), true);
     assert.equal(twoHtml.includes('data-row-count="1"'), true);
     assert.equal(twoHtml.includes('data-direction="left"'), true);
     assert.equal(twoHtml.includes('data-direction="right"'), false);
-    assert.equal(twoHtml.includes('thumbnail-marquee__toggle'), true);
+    assert.equal(twoHtml.includes('thumbnail-marquee__toggle'), false);
     assert.deepEqual(countAccessibleLinks(twoHtml), ['/work/rainbow-orchard', '/work/cat-battle']);
 
     // 3 thumbnails render one continuous moving row with strictly 3 accessible links
@@ -208,12 +210,11 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.notEqual(buildMarqueeSignature(hidden), sigA);
   });
 
-  it('guards onFocusIn against pointer/clone jumps, lifts mask only on :focus-visible, and keeps work.bundle clean', () => {
+  it('guards onFocusIn against pointer/clone jumps, removes Pause button/state completely, and removes work.bundle', () => {
     const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const marqueeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/thumbnail-marquee.css'), 'utf8');
     const marqueeJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/thumbnail-marquee.js'), 'utf8');
     const filterJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/filter.js'), 'utf8');
-    const workBundle = fs.readFileSync(path.join(ROOT_DIR, 'public/dist/js/work.bundle.js'), 'utf8');
 
     assert.match(styleCss, /@import\s+['"]\.\/components\/thumbnail-marquee\.css['"];/);
     assert.ok(marqueeCss.includes('translate3d('));
@@ -222,10 +223,16 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.ok(marqueeCss.includes(':has(.marquee-card__link:focus-visible)'), 'Mask lift must apply only on keyboard focus-visible');
     assert.ok(marqueeCss.includes('touch-action: pan-y pinch-zoom;'));
     assert.ok(marqueeCss.includes('--marquee-speed: 30;'));
+    assert.equal(marqueeCss.includes('thumbnail-marquee__toggle'), false, 'Pause toggle CSS must be removed');
+    assert.equal(marqueeCss.includes('thumbnail-marquee__controls'), false, 'Pause controls CSS must be removed');
+    assert.equal(marqueeCss.includes('data-paused'), false, 'data-paused CSS selector must be removed');
+    assert.equal(marqueeJs.includes('thumbnail-marquee__toggle'), false, 'Pause toggle markup/handler must be removed');
+    assert.equal(marqueeJs.includes('userPaused'), false, 'Unused userPaused state must be removed');
+    assert.equal(marqueeJs.includes('data-paused'), false, 'data-paused attribute must be removed');
     assert.ok(marqueeJs.includes('lastInputWasPointer'), 'onFocusIn must guard against pointer-triggered focus jumps');
     assert.ok(marqueeJs.includes("link.closest('[data-marquee-clone=\"true\"]')"), 'onFocusIn must ignore cloned links');
     assert.ok(marqueeJs.includes('isKeyboardFocusVisible'), 'onFocusIn must verify :focus-visible before repositioning');
     assert.equal(filterJs.includes('thumbnail-marquee'), false, 'Shared filter.js must not statically import marquee code');
-    assert.equal(workBundle.includes('thumbnail-marquee'), false, 'work.bundle.js must remain free of marquee code');
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/dist/js/work.bundle.js')), false, 'Removed archive work.bundle.js must not exist');
   });
 });

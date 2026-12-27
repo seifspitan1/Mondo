@@ -342,9 +342,9 @@ export function setupWorkFilter(projects, {
 
   if (!isPendingOrDown && grid.id === HOME_WORK_GRID_ID && typeof grid.querySelectorAll === 'function') {
     const activeBtn = Array.from(filterBtns).find((b) => b.classList && b.classList.contains('active'));
-    const activeFilter = activeBtn && activeBtn.getAttribute ? (activeBtn.getAttribute('data-filter') || 'All') : 'All';
+    const activeFilter = activeBtn && activeBtn.getAttribute ? (activeBtn.getAttribute('data-filter') || 'Thumbnails') : 'Thumbnails';
     reconcileProjectsGrid(grid, list, activeFilter, limit, { catalogState, onRetry, customRenderer, customReconciler });
-    if (filterProjects(list, activeFilter, limit).length > 0) {
+    if (activeFilter === 'Trailers' && filterProjects(list, activeFilter, limit).length > 0) {
       setupTrailerPreviews(grid);
     }
   }
@@ -362,7 +362,7 @@ export function setupWorkFilter(projects, {
       btn.setAttribute('aria-pressed', 'true');
 
       const state = filterStateByGrid.get(grid) || { projects: list, limit, catalogState, onRetry, onFilterChange, customRenderer, customReconciler };
-      const filter = btn.getAttribute('data-filter') || 'All';
+      const filter = btn.getAttribute('data-filter') || (grid.id === HOME_WORK_GRID_ID ? 'Thumbnails' : 'All');
       if (state.catalogState !== CATALOG_STATES.LOADING && state.catalogState !== CATALOG_STATES.UNAVAILABLE) {
         renderFilteredProjectsGrid(grid, state.projects, filter, state.limit, {
           catalogState: state.catalogState,

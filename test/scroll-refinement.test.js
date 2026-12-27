@@ -48,7 +48,6 @@ describe('MONDO — SCROLL REFINEMENT 01-R4: Match ShatormFX Scroll Experience',
 
     const publicPages = [
       'index.html',
-      'work/index.html',
       'work/project.html',
       'privacy/index.html'
     ];

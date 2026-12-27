@@ -131,12 +131,8 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
       );
     });
 
-    it('public/work/index.html renders zero static project cards after DB-only cutover and shows neutral skeleton', () => {
-      const workHtml = fs.readFileSync(path.join(publicDir, 'work', 'index.html'), 'utf8');
-      const matches = [...workHtml.matchAll(/class="project-cover"/g)];
-      assert.equal(matches.length, 0, 'Must contain 0 static project cards after P06-FIX-C DB-only cutover');
-      assert.ok(workHtml.includes('data-catalog-state="loading"'));
-      assert.ok(workHtml.includes('class="work-skeleton"'));
+    it('standalone public/work/index.html archive is removed (MAINTENANCE-04A-FIX-02)', () => {
+      assert.equal(fs.existsSync(path.join(publicDir, 'work', 'index.html')), false);
     });
 
     it('renderProjectCard generator applies responsive srcset and DYNAMIC_CARD_SIZES from explicit DB metadata', () => {
@@ -179,7 +175,6 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
   describe('5. HTML Entrypoint Image Intrinsic Dimensions & Decoding', () => {
     const entrypoints = [
       'index.html',
-      'work/index.html',
       'work/project.html',
       'privacy/index.html'
     ];

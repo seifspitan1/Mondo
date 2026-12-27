@@ -15,9 +15,8 @@
 export const ENFORCED_CSP =
   "default-src 'self'; " +
   "script-src 'self' " +
-  "'sha256-P7FOsPEoRy94mN38elxUjrz80X1J8mhP3SCOOx82Sd8=' " +
   "'sha256-iMpW+K2z/xaa5LrIVpspN1MCZ0RSFkuJnMz3nqe4y0w=' " +
-  "'sha256-wDXyYvPu6LfNsnC0oJeFMruD6bb8HY6TlHzwEC0VHfM='; " +
+  "'sha256-sZ7NVU1tNovPiM5wgxNGqudFKxwKxG9h7GGSDvvyInQ='; " +
   "style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob: https:; " +
   "media-src 'self' blob: https:; " +

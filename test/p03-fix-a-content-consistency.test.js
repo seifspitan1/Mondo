@@ -591,7 +591,6 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
     const rootDir = process.cwd();
     const publicPages = [
       'public/index.html',
-      'public/work/index.html',
       'public/work/project.html',
       'public/privacy/index.html'
     ];

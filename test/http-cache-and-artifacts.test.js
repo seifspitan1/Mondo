@@ -28,7 +28,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
     assert.equal(vercelConfig.version, 2, 'vercel.json version must be 2');
     assert.equal(vercelConfig.cleanUrls, true, 'cleanUrls must remain true');
     assert.ok(Array.isArray(vercelConfig.rewrites), 'rewrites must be an array');
-    assert.equal(vercelConfig.rewrites.length, 10, 'All 10 required active rewrite rules must be present');
+    assert.equal(vercelConfig.rewrites.length, 9, 'All 9 required active rewrite rules must be present');
 
     const sitemapRewrite = vercelConfig.rewrites.find((r) => r.source === '/sitemap.xml');
     assert.ok(sitemapRewrite, 'Rewrite for /sitemap.xml must exist');
@@ -90,7 +90,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
   await t.test('TEST-04: vercel.json configures revalidation headers for public HTML documents', () => {
     const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
-    const htmlRoutes = ['/', '/work', '/work/:slug', '/privacy'];
+    const htmlRoutes = ['/', '/work/:slug', '/privacy'];
 
     for (const route of htmlRoutes) {
       const rule = vercelConfig.headers.find((h) => h.source === route);
@@ -158,7 +158,6 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
   await t.test('TEST-09: Server delivers active HTML routes with revalidation headers, /work/:slug via SEO handler, and returns 404 on /start', async () => {
     const routes = [
       { path: '/', expectedStatus: 200 },
-      { path: '/work', expectedStatus: 200 },
       { path: '/privacy', expectedStatus: 200 }
     ];
     for (const r of routes) {
@@ -171,6 +170,10 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
         `${r.path} must have revalidation header`
       );
     }
+
+    const workRedir = await fetch(`${baseUrl}/work`, { redirect: 'manual' });
+    assert.equal(workRedir.status, 301, 'Legacy /work archive must return 301 redirect');
+    assert.equal(workRedir.headers.get('location'), '/#work');
 
     const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
     const { TEST_PROJECTS } = await import('./fixtures/projects.fixture.js');
@@ -340,8 +343,8 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
     // Verify exactly 1 CSS canonical + 1 CSS hashed
     assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS bundles in public/dist/css');
-    // Verify exactly 6 JS canonical + 6 JS hashed
-    assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS bundles in public/dist/js');
+    // Verify exactly 5 JS canonical + 5 JS hashed (work.bundle removed in FIX-02)
+    assert.equal(jsFiles.length, 10, 'Must have exactly 10 JS bundles in public/dist/js');
   });
 
   await t.test('TEST-14: Service Worker transition allowlist assets are all reachable with safe headers', async () => {

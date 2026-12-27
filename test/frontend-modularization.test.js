@@ -24,7 +24,6 @@ import * as iconsEntry from '../public/js/icons.js';
 import * as brandEntry from '../public/js/brand.js';
 import * as apiEntry from '../public/js/api.js';
 import * as homeEntry from '../public/js/home.js';
-import * as workEntry from '../public/js/work.js';
 import * as projectEntry from '../public/js/project.js';
 import * as introEntry from '../public/js/intro.js';
 
@@ -65,7 +64,6 @@ test('root entry points re-export all legacy symbols required by admin and consu
   assert.equal(typeof apiEntry.checkSession, 'function');
 
   assert.equal(typeof homeEntry.initHome, 'function');
-  assert.equal(typeof workEntry.initWorkPage, 'function');
   assert.equal(typeof projectEntry.initProjectPage, 'function');
   assert.equal(typeof introEntry.initIntro, 'function');
 });
