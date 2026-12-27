@@ -15,7 +15,14 @@ import {
   renderWorkLoadingState,
   renderWorkUnavailableState
 } from '../work/filter.js';
-import { cleanupTrailerPreviews } from '../work/trailer-preview.js';
+import { cleanupTrailerPreviews, setupTrailerPreviews } from '../work/trailer-preview.js';
+import { renderProjectCard } from '../work/card.js';
+import {
+  buildMarqueeSignature,
+  cleanupThumbnailMarquee,
+  renderThumbnailMarqueeHtml,
+  setupThumbnailMarquee
+} from '../work/thumbnail-marquee.js';
 import { isValidFaqList, renderFaqs } from '../faq/faq-list.js';
 import { createCleanMorphRuntime } from '../film/film-playback-engine.js';
 
@@ -414,21 +421,100 @@ export async function mountHome({
     : (root.querySelector ? root.querySelector('#selected-work-grid') : null);
   let activeHomeFetchSeq = 0;
 
+  const renderHomeWork = ({ grid, displayList, filter, isPartial, onRetry, partialNoticeHtml }) => {
+    if (displayList.length === 0) {
+      cleanupThumbnailMarquee();
+      grid.classList?.remove?.('is-marquee-active');
+      if (grid.dataset) delete grid.dataset.marqueeSignature;
+      return false;
+    }
+
+    const usesMarqueeFilter = filter === 'All' || filter === 'Thumbnails';
+    const thumbnails = usesMarqueeFilter ? displayList.filter((p) => p.category === 'Thumbnails') : [];
+    const nonThumbnails = usesMarqueeFilter ? displayList.filter((p) => p.category !== 'Thumbnails') : displayList;
+
+    if (thumbnails.length === 0) {
+      cleanupThumbnailMarquee();
+      grid.classList?.remove?.('is-marquee-active');
+      if (grid.dataset) delete grid.dataset.marqueeSignature;
+      return false;
+    }
+
+    if (typeof grid.removeAttribute === 'function') {
+      grid.removeAttribute('aria-busy');
+      grid.removeAttribute('aria-label');
+    }
+    grid.classList?.add?.('is-marquee-active');
+    const marqueeHtml = renderThumbnailMarqueeHtml(thumbnails, { cycleRepeats: 1, eager: false });
+    let trailingHtml = '';
+    if (nonThumbnails.length > 0) {
+      const hasTrailers = nonThumbnails.some((p) => p.category === 'Trailers');
+      const subhead = hasTrailers
+        ? '<h3 class="selected-work-trailers__heading">Trailers</h3>'
+        : '';
+      const cardsHtml = nonThumbnails.map((p, i) => renderProjectCard(p, i, { eager: false })).join('');
+      trailingHtml = `<div class="selected-work-trailers">${subhead}<div class="work-grid selected-work-trailers-grid">${cardsHtml}</div></div>`;
+    }
+    grid.innerHTML = partialNoticeHtml + marqueeHtml + trailingHtml;
+    if (grid.dataset) {
+      grid.dataset.catalogState = isPartial ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
+      grid.dataset.marqueeSignature = buildMarqueeSignature(thumbnails);
+    }
+    if (isPartial && onRetry && grid.querySelector) {
+      const retryBtn = grid.querySelector('.work-retry-btn');
+      if (retryBtn && typeof retryBtn.addEventListener === 'function') {
+        retryBtn.addEventListener('click', onRetry);
+      }
+    }
+    setupThumbnailMarquee(grid, thumbnails);
+    if (nonThumbnails.length > 0) {
+      setupTrailerPreviews(grid);
+    }
+    return true;
+  };
+
+  const reconcileHomeWork = ({ grid, expected, filter, currentState, desiredState, cardMatchesProject }) => {
+    const usesMarqueeFilter = filter === 'All' || filter === 'Thumbnails';
+    const expectedThumbnails = usesMarqueeFilter ? expected.filter((p) => p.category === 'Thumbnails') : [];
+    const expectedOthers = usesMarqueeFilter ? expected.filter((p) => p.category !== 'Thumbnails') : expected;
+
+    if (expectedThumbnails.length === 0) {
+      return grid.dataset?.marqueeSignature ? false : undefined;
+    }
+    const expectedSig = buildMarqueeSignature(expectedThumbnails);
+    const hasMarquee = Boolean(grid.querySelector && grid.querySelector('.thumbnail-marquee'));
+    const cards = typeof grid.querySelectorAll === 'function'
+      ? Array.from(grid.querySelectorAll('.project-card'))
+      : [];
+    return Boolean(
+      currentState === desiredState &&
+      hasMarquee &&
+      grid.dataset?.marqueeSignature === expectedSig &&
+      cards.length === expectedOthers.length &&
+      cards.every((card, idx) => cardMatchesProject(card, expectedOthers[idx]))
+    );
+  };
+
   const applyHomeProjects = (projects, catalogState) => {
     if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
     setupWorkFilter(projects, {
       root,
       catalogState,
-      onRetry: () => loadHomeContent({ fresh: true })
+      onRetry: () => loadHomeContent({ fresh: true }),
+      customRenderer: renderHomeWork,
+      customReconciler: reconcileHomeWork
     });
   };
 
   const applyHomeUnavailable = (message) => {
     if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    cleanupThumbnailMarquee();
     setupWorkFilter([], {
       root,
       catalogState: CATALOG_STATES.UNAVAILABLE,
-      onRetry: () => loadHomeContent({ fresh: true })
+      onRetry: () => loadHomeContent({ fresh: true }),
+      customRenderer: renderHomeWork,
+      customReconciler: reconcileHomeWork
     });
     renderWorkUnavailableState(workGrid, {
       message: message || 'Portfolio projects are temporarily unavailable. Please try again.',
@@ -455,10 +541,13 @@ export async function mountHome({
     if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
     const seq = ++activeHomeFetchSeq;
     if (workGrid) {
+      cleanupThumbnailMarquee();
       setupWorkFilter([], {
         root,
         catalogState: CATALOG_STATES.LOADING,
-        onRetry: () => loadHomeContent({ fresh: true })
+        onRetry: () => loadHomeContent({ fresh: true }),
+        customRenderer: renderHomeWork,
+        customReconciler: reconcileHomeWork
       });
       renderWorkLoadingState(workGrid);
     }
@@ -576,6 +665,7 @@ export function unmountHome({ root = document } = {}) {
     activePackagesTimeoutCleanup = null;
   }
   cleanupTrailerPreviews();
+  cleanupThumbnailMarquee();
   if (activeCleanMorphRuntime && typeof activeCleanMorphRuntime.destroy === 'function') {
     activeCleanMorphRuntime.destroy();
     activeCleanMorphRuntime = null;

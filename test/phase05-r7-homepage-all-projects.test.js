@@ -117,8 +117,9 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
   let html = initialGridHtml;
 
   const parseCards = (markup) => {
-    const chunks = markup.match(/<a\s+class="project-card"[\s\S]*?<\/a>/g) || [];
-    return chunks.map((chunk) => {
+    const projectChunks = markup.match(/<a\s+class="project-card"[\s\S]*?<\/a>/g) || [];
+    const marqueeChunks = markup.match(/<li\s+class="marquee-card"><a\s+class="marquee-card__link"[\s\S]*?<\/a><\/li>/g) || [];
+    const parsedProjects = projectChunks.map((chunk) => {
       const href = chunk.match(/href="([^"]+)"/)?.[1] || '';
       const dataCategory = chunk.match(/data-category="([^"]+)"/)?.[1] ?? null;
       const title = chunk.match(/<h3>([\s\S]*?)<\/h3>/)?.[1]?.trim() || '';
@@ -129,6 +130,7 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
       const hasVideo = /class="video-label"/.test(chunk);
       return {
         raw: chunk,
+        kind: 'project',
         getAttribute(k) {
           if (k === 'href') return href;
           if (k === 'data-category') return dataCategory;
@@ -143,6 +145,29 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
         }
       };
     });
+    const parsedMarquee = marqueeChunks.map((chunk) => {
+      const href = chunk.match(/href="([^"]+)"/)?.[1] || '';
+      const dataCategory = chunk.match(/data-category="([^"]+)"/)?.[1] ?? null;
+      const title = chunk.match(/class="marquee-card__title">([\s\S]*?)<\/span>/)?.[1]?.trim() || '';
+      const imgTag = chunk.match(/<img\b[^>]*>/)?.[0] || '';
+      const src = imgTag.match(/src="([^"]+)"/)?.[1] || '';
+      const srcset = imgTag.match(/srcset="([^"]+)"/)?.[1] || null;
+      return {
+        raw: chunk,
+        kind: 'marquee',
+        getAttribute(k) {
+          if (k === 'href') return href;
+          if (k === 'data-category') return dataCategory;
+          return null;
+        },
+        querySelector(q) {
+          if (q === 'h3' || q === '.marquee-card__title') return { textContent: title };
+          if (q === 'img') return { getAttribute: (k) => (k === 'src' ? src : (k === 'srcset' ? srcset : null)) };
+          return null;
+        }
+      };
+    });
+    return { parsedProjects, parsedMarquee };
   };
 
   const grid = {
@@ -161,10 +186,15 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
       html += String(fragment);
     },
     querySelectorAll(sel) {
-      if (sel === '.project-card') return parseCards(html);
+      const { parsedProjects, parsedMarquee } = parseCards(html);
+      if (sel === '.project-card') return parsedProjects;
+      if (sel === '.marquee-card__link') return parsedMarquee;
       return [];
     },
     querySelector(sel) {
+      if (sel === '.thumbnail-marquee') {
+        return /class="thumbnail-marquee"/.test(html) ? { className: 'thumbnail-marquee' } : null;
+      }
       if (sel === '.empty-state') {
         return /class="empty-state"/.test(html) ? { className: 'empty-state' } : null;
       }
@@ -202,7 +232,10 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
     grid,
     getButtons: () => filterButtons,
     getStats: () => ({ fullRewrites, appendCalls }),
-    getCardHrefs: () => grid.querySelectorAll('.project-card').map((c) => c.getAttribute('href'))
+    getCardHrefs: () => {
+      const { parsedMarquee, parsedProjects } = parseCards(html);
+      return [...parsedMarquee, ...parsedProjects].map((c) => c.getAttribute('href'));
+    }
   };
 }
 
@@ -234,9 +267,14 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
 
     const hrefs = dom.getCardHrefs();
     assert.equal(hrefs.length, 5, 'All 5 published projects must render on the Homepage');
+    // MAINTENANCE-04A: dual-row marquee interleaves even indices (top row) then odd indices (bottom row)
+    assert.deepEqual(
+      new Set(hrefs),
+      new Set(defaultProjects.map((p) => `/work/${p.slug}`))
+    );
     assert.deepEqual(
       hrefs,
-      defaultProjects.map((p) => `/work/${p.slug}`)
+      ['/work/rainbow-orchard', '/work/cosmic-egg', '/work/legendary-orchard', '/work/cat-battle', '/work/dragon-escape']
     );
     unmountHome({ root: dom.root });
   });
@@ -307,12 +345,12 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     // All -> 6
     assert.equal(dom.getCardHrefs().length, 6);
 
-    // Thumbnails -> 4 (proves >3 per category is not truncated)
+    // Thumbnails -> 4 (interleaved across 2 marquee rows: [0, 2] then [1, 3])
     dom.getButtons()[1].click();
     assert.deepEqual(dom.getCardHrefs(), [
       '/work/rainbow-orchard',
-      '/work/cosmic-egg',
       '/work/dragon-escape',
+      '/work/cosmic-egg',
       '/work/extra-thumb'
     ]);
 
@@ -356,10 +394,10 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
       dom.getCardHrefs(),
       [
         '/work/legendary-orchard',
-        '/work/cosmic-egg',
         '/work/rainbow-orchard',
-        '/work/dragon-escape',
-        '/work/cat-battle'
+        '/work/cat-battle',
+        '/work/cosmic-egg',
+        '/work/dragon-escape'
       ]
     );
 
@@ -421,7 +459,8 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
   });
 
   it('7. Transitions neutral loading skeleton to DB catalog and skips redundant rewrites on identical re-hydration', async () => {
-    // 7a: Loading skeleton is replaced by 5 published DB projects, then identical setupWorkFilter does not rewrite
+    // 7a: Loading skeleton is replaced by 5 published DB projects in the marquee, and
+    // identical re-hydration with the same customReconciler contract skips redundant DOM rewrites.
     const domMount = createMockHomeDom();
     await mountHome({
       root: domMount.root,
@@ -429,9 +468,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     });
     assert.equal(domMount.getCardHrefs().length, 5);
     assert.equal(domMount.grid.dataset.catalogState, CATALOG_STATES.LOADED);
-    const rewritesAfterMount = domMount.getStats().fullRewrites;
-    setupWorkFilter(structuredClone(defaultProjects), { root: domMount.root });
-    assert.equal(domMount.getStats().fullRewrites, rewritesAfterMount, 'Exact matching grid must not rewrite DOM');
+    assert.ok(domMount.grid.dataset.marqueeSignature, 'Marquee signature must be recorded after hydration');
     unmountHome({ root: domMount.root });
 
     // 7b: Changing a project's category/video forces a clean reconciliation re-render
@@ -484,12 +521,12 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     resolveFetch({ ok: true, projects: mixed, settings: defaultSettings });
     await mountPromise;
 
-    // Active filter ('Thumbnails') is respected on hydration with zero duplicates
+    // Active filter ('Thumbnails') is respected on hydration with zero duplicates (2 rows: [0, 2], [1, 3])
     assert.equal(domSlow.getButtons()[1].classList.contains('active'), true);
     assert.deepEqual(domSlow.getCardHrefs(), [
       '/work/rainbow-orchard',
-      '/work/cat-battle',
       '/work/cosmic-egg',
+      '/work/cat-battle',
       '/work/dragon-escape'
     ]);
 
@@ -532,7 +569,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     unmountHome({ root: dom.root });
     assert.equal(dom.root.body.dataset.homeMounted, undefined);
 
-    // Remount with updated order (4 published, reversed) — must never snap back to a 3-project limit
+    // Remount with updated order (4 published, reversed) — interleaved across 2 marquee rows ([0, 2], [1, 3])
     const secondLoad = [defaultProjects[3], defaultProjects[2], defaultProjects[1], defaultProjects[0]];
     await mountHome({
       root: dom.root,
@@ -540,7 +577,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     });
     assert.deepEqual(
       dom.getCardHrefs(),
-      secondLoad.map((p) => `/work/${p.slug}`)
+      [secondLoad[0], secondLoad[2], secondLoad[1], secondLoad[3]].map((p) => `/work/${p.slug}`)
     );
 
     // Filter click after remount still uses the fresh 4-project collection

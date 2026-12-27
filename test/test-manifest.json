@@ -323,6 +323,10 @@
         "purpose": "P08-FIX-A test runner, manifest validation, and command-scoped isolation self-tests"
       },
       {
+        "path": "test/thumbnail-marquee.test.js",
+        "purpose": "MAINTENANCE-04A Cinematic Thumbnail Marquee partitioning, bounded clones, accessibility, escaping, CSS specificity, and work bundle isolation"
+      },
+      {
         "path": "test/vercel-web-analytics.test.js",
         "purpose": "MAINTENANCE-01 Vercel Web Analytics plain HTML integration, Admin/local exclusion, dedupe, CSP, SW, and privacy disclosure"
       },

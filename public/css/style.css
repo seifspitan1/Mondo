@@ -104,3 +104,8 @@
    16. SITE BACKGROUND — DARK CHARCOAL GRADIENT ATMOSPHERE (LOCAL ONLY)
    ----------------------------------------------------------------------------- */
 @import './features/site-background.css';
+
+/* -----------------------------------------------------------------------------
+   17. MAINTENANCE-04A — CINEMATIC THUMBNAIL MARQUEE (HOMEPAGE SELECTED WORK)
+   ----------------------------------------------------------------------------- */
+@import './components/thumbnail-marquee.css';

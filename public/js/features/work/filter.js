@@ -63,6 +63,10 @@ export function renderWorkEmptyState(filter = 'All', { hasProjects = false } = {
 export function renderWorkLoadingState(grid) {
   if (!grid) return;
   stopActiveTrailerPreview();
+  if (grid.id === HOME_WORK_GRID_ID) {
+    grid.classList?.remove?.('is-marquee-active');
+    if (grid.dataset) delete grid.dataset.marqueeSignature;
+  }
   if (grid.dataset) {
     grid.dataset.catalogState = CATALOG_STATES.LOADING;
   }
@@ -87,6 +91,10 @@ export function renderWorkLoadingState(grid) {
 export function renderWorkUnavailableState(grid, { message = '', onRetry = null } = {}) {
   if (!grid) return;
   stopActiveTrailerPreview();
+  if (grid.id === HOME_WORK_GRID_ID) {
+    grid.classList?.remove?.('is-marquee-active');
+    if (grid.dataset) delete grid.dataset.marqueeSignature;
+  }
   if (grid.dataset) {
     grid.dataset.catalogState = CATALOG_STATES.UNAVAILABLE;
   }
@@ -149,6 +157,21 @@ export function renderFilteredProjectsGrid(grid, projects, filter = 'All', limit
   const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
   const visibleTotal = filterProjects(projects, 'All', null).length;
   const displayList = filterProjects(projects, filter, limit);
+
+  if (typeof options.customRenderer === 'function') {
+    const handled = options.customRenderer({
+      grid,
+      projects,
+      displayList,
+      filter,
+      limit,
+      visibleTotal,
+      isPartial,
+      onRetry,
+      partialNoticeHtml: isPartial ? buildPartialNoticeMarkup(Boolean(onRetry)) : ''
+    });
+    if (handled === true) return;
+  }
 
   if (typeof grid.removeAttribute === 'function') {
     grid.removeAttribute('aria-busy');
@@ -247,6 +270,23 @@ function reconcileProjectsGrid(grid, projects, filter, limit, options = {}) {
   const desiredState = options.catalogState === CATALOG_STATES.PARTIAL
     ? CATALOG_STATES.PARTIAL
     : (expected.length > 0 ? CATALOG_STATES.LOADED : CATALOG_STATES.EMPTY);
+
+  if (typeof options.customReconciler === 'function') {
+    const matched = options.customReconciler({
+      grid,
+      expected,
+      filter,
+      currentState,
+      desiredState,
+      cardMatchesProject
+    });
+    if (matched === true) return;
+    if (matched === false) {
+      renderFilteredProjectsGrid(grid, projects, filter, limit, options);
+      return;
+    }
+  }
+
   const cards = typeof grid.querySelectorAll === 'function'
     ? Array.from(grid.querySelectorAll('.project-card'))
     : [];
@@ -286,14 +326,16 @@ export function setupWorkFilter(projects, {
   limit = null,
   catalogState = CATALOG_STATES.LOADED,
   onRetry = null,
-  onFilterChange
+  onFilterChange,
+  customRenderer = null,
+  customReconciler = null
 } = {}) {
   const filterBtns = root.querySelectorAll(selector);
   const grid = root.getElementById ? root.getElementById(gridId) : root.querySelector(`#${gridId}`);
   if (!grid || !filterBtns.length) return;
 
   const list = Array.isArray(projects) ? projects : [];
-  filterStateByGrid.set(grid, { projects: list, limit, catalogState, onRetry, onFilterChange });
+  filterStateByGrid.set(grid, { projects: list, limit, catalogState, onRetry, onFilterChange, customRenderer, customReconciler });
 
   const isPendingOrDown =
     catalogState === CATALOG_STATES.LOADING || catalogState === CATALOG_STATES.UNAVAILABLE;
@@ -301,7 +343,7 @@ export function setupWorkFilter(projects, {
   if (!isPendingOrDown && grid.id === HOME_WORK_GRID_ID && typeof grid.querySelectorAll === 'function') {
     const activeBtn = Array.from(filterBtns).find((b) => b.classList && b.classList.contains('active'));
     const activeFilter = activeBtn && activeBtn.getAttribute ? (activeBtn.getAttribute('data-filter') || 'All') : 'All';
-    reconcileProjectsGrid(grid, list, activeFilter, limit, { catalogState, onRetry });
+    reconcileProjectsGrid(grid, list, activeFilter, limit, { catalogState, onRetry, customRenderer, customReconciler });
     if (filterProjects(list, activeFilter, limit).length > 0) {
       setupTrailerPreviews(grid);
     }
@@ -319,12 +361,14 @@ export function setupWorkFilter(projects, {
       btn.classList.add('active');
       btn.setAttribute('aria-pressed', 'true');
 
-      const state = filterStateByGrid.get(grid) || { projects: list, limit, catalogState, onRetry, onFilterChange };
+      const state = filterStateByGrid.get(grid) || { projects: list, limit, catalogState, onRetry, onFilterChange, customRenderer, customReconciler };
       const filter = btn.getAttribute('data-filter') || 'All';
       if (state.catalogState !== CATALOG_STATES.LOADING && state.catalogState !== CATALOG_STATES.UNAVAILABLE) {
         renderFilteredProjectsGrid(grid, state.projects, filter, state.limit, {
           catalogState: state.catalogState,
-          onRetry: state.onRetry
+          onRetry: state.onRetry,
+          customRenderer: state.customRenderer,
+          customReconciler: state.customReconciler
         });
       }
 
