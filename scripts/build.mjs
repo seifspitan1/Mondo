@@ -58,7 +58,7 @@ async function build() {
 
   // 2. JavaScript Entry-Point Bundles
   console.log('-> Bundling JavaScript ES Modules...');
-  const jsEntries = ['home', 'site', 'intro', 'project', 'admin'];
+  const jsEntries = ['home', 'site', 'intro', 'admin'];
 
   for (const entry of jsEntries) {
     const entryPath = path.join(publicDir, 'js', `${entry}.js`);

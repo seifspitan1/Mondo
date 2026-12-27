@@ -234,12 +234,12 @@ export function injectProjectHeadMarkup(templateHtml, headMarkup) {
 }
 
 /**
- * Generates a UTF-8 XML sitemap containing static public routes and authoritative
- * published project URLs with optional verified <lastmod> timestamps and zero duplicates.
- * @param {Array<{ slug: string, published?: boolean, updatedAt?: string | null }>} publishedProjects
+ * Generates a UTF-8 XML sitemap containing solely the active public pages
+ * (`/` and `/privacy`). Retired /work archive, /work/:slug project URLs, and
+ * homepage fragments (/#work) are intentionally excluded (MAINTENANCE-04A-FIX-03).
  * @returns {string}
  */
-export function buildSitemapXml(publishedProjects = []) {
+export function buildSitemapXml() {
   const seen = new Set();
   const entries = [];
 
@@ -247,25 +247,11 @@ export function buildSitemapXml(publishedProjects = []) {
     const loc = buildCanonicalUrl(staticPath);
     if (seen.has(loc)) continue;
     seen.add(loc);
-    entries.push({ loc, lastmod: null });
-  }
-
-  for (const project of Array.isArray(publishedProjects) ? publishedProjects : []) {
-    if (!project || project.published !== true) continue;
-    if (!isValidProjectSlug(project.slug)) continue;
-    const loc = buildCanonicalUrl(`/work/${project.slug}`);
-    if (seen.has(loc)) continue;
-    seen.add(loc);
-    entries.push({ loc, lastmod: formatLastMod(project.updatedAt) });
+    entries.push({ loc });
   }
 
   const body = entries
-    .map((entry) => {
-      if (entry.lastmod) {
-        return `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>\n  </url>`;
-      }
-      return `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>\n  </url>`;
-    })
+    .map((entry) => `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>\n  </url>`)
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;

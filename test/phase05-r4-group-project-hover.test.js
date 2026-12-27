@@ -47,13 +47,13 @@ function createMockFilterDom(initialHtml = '') {
     innerHTML: initialHtml,
     querySelectorAll(sel) {
       if (sel !== '.project-card') return [];
-      const matches = grid.innerHTML.match(/<a\s+class="project-card"[\s\S]*?<\/a>/g) || [];
+      const matches = grid.innerHTML.match(/<article\s+class="project-card"[\s\S]*?<\/article>/g) || [];
       return matches.map((chunk) => {
-        const href = chunk.match(/href="([^"]+)"/)?.[1] || '';
+        const slug = chunk.match(/data-slug="([^"]+)"/)?.[1] || '';
         const title = chunk.match(/<h3>([^<]+)<\/h3>/)?.[1] || '';
         const src = chunk.match(/<img[^>]*src="([^"]+)"/)?.[1] || '';
         return {
-          getAttribute: (k) => (k === 'href' ? href : null),
+          getAttribute: (k) => (k === 'data-slug' ? slug : null),
           querySelector: (q) => {
             if (q === 'h3') return { textContent: title };
             if (q === 'img') return { getAttribute: (k) => (k === 'src' ? src : null) };
@@ -147,13 +147,12 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
     const beforeGrid = sectionHtml.slice(0, gridStart);
     const gridAndAfter = sectionHtml.slice(gridStart);
 
-    // Heading, Explore all work link, signature mark, and filter buttons sit outside #selected-work-grid
+    // Heading, signature mark, and filter buttons sit outside #selected-work-grid; Explore all work CTA removed (FIX-03)
     assert.ok(beforeGrid.includes('SELECTED WORK'));
     assert.ok(beforeGrid.includes('mondo-mark--signature'));
-    assert.ok(beforeGrid.includes('Explore all work'));
+    assert.equal(sectionHtml.includes('Explore all work'), false);
     assert.ok(beforeGrid.includes('class="filter-list"'));
     assert.equal(gridAndAfter.includes('filter-list'), false);
-    assert.equal(gridAndAfter.includes('Explore all work'), false);
 
     // Must never activate via container :hover (which would trigger on empty grid space or section padding)
     for (const css of [homeCss, styleBundle]) {
@@ -172,7 +171,7 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
     setupWorkFilter(reordered, { root });
     const hydratedCards = grid.querySelectorAll('.project-card');
     assert.equal(hydratedCards.length, 4);
-    assert.equal(hydratedCards[0].getAttribute('href'), `/work/${defaultProjects[3].slug}`);
+    assert.equal(hydratedCards[0].getAttribute('data-slug'), defaultProjects[3].slug);
     assert.equal((grid.innerHTML.match(/class="project-cover"/g) || []).length, 4);
 
     // Filter to Thumbnails -> preserves .project-card > .project-cover > img inside #selected-work-grid
@@ -229,13 +228,12 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
   it('5. Isolates /work, /work/:slug, and /admin completely and preserves individual card lift/scale/border', async () => {
     const cardsCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/project-cards.css'), 'utf8');
     const workCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/work.css'), 'utf8');
-    const projectCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/project.css'), 'utf8');
     const adminCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/admin.css'), 'utf8');
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/css/pages/project.css')), false);
 
     for (const [name, css] of [
       ['project-cards.css', cardsCss],
       ['work.css', workCss],
-      ['project.css', projectCss],
       ['admin.css', adminCss]
     ]) {
       assert.equal(css.includes('grayscale('), false, `${name} must not apply grayscale`);
@@ -248,11 +246,14 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
     assert.match(cardsCss, /\.project-card:hover,[\s\S]*border-color:\s*var\(--color-ice\);[\s\S]*transform:\s*translateY\(-2px\);/);
     assert.match(cardsCss, /\.project-card:hover\s+\.project-cover>img\s*\{[\s\S]*transform:\s*scale\(1\.025\);/);
 
-    // Verify routes and CSS bundle delivery over HTTP (project route uses isolated DB fixture)
-    for (const route of ['/', '/work', '/admin']) {
+    // Verify routes and CSS bundle delivery over HTTP (retired /work and /work/:slug redirect 301 -> /#work)
+    for (const route of ['/', '/admin']) {
       const res = await fetch(`${baseUrl}${route}`);
       assert.equal(res.status, 200, `Expected 200 for ${route}`);
     }
+    const workRedirect = await fetch(`${baseUrl}/work`, { redirect: 'manual' });
+    assert.equal(workRedirect.status, 301);
+    assert.equal(workRedirect.headers.get('location'), '/#work');
     const http = await import('node:http');
     const { _resetSupabaseClientForTesting } = await import('../src/config/supabase.js');
     const prevUrl = process.env.SUPABASE_URL;
@@ -277,8 +278,9 @@ describe('MONDO Phase 05-R4 — Group Color Reveal on Homepage Project Hover', (
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-hover-test-key-0123456789';
     _resetSupabaseClientForTesting();
     try {
-      const projRes = await fetch(`${baseUrl}/work/rainbow-orchard`);
-      assert.equal(projRes.status, 200, 'Expected 200 for /work/rainbow-orchard');
+      const projRes = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
+      assert.equal(projRes.status, 301, 'Expected 301 redirect for published /work/rainbow-orchard');
+      assert.equal(projRes.headers.get('location'), '/#work');
     } finally {
       await new Promise((resolve) => mockDb.close(resolve));
       if (prevUrl !== undefined) process.env.SUPABASE_URL = prevUrl;

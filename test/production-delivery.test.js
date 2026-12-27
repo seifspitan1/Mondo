@@ -50,7 +50,7 @@ test('Production Delivery Smoke Tests', async (t) => {
   });
 
   await t.test('server delivers compiled JS bundles for active entry points', async () => {
-    const entries = ['home', 'site', 'intro', 'project', 'admin'];
+    const entries = ['home', 'site', 'intro', 'admin'];
     for (const entry of entries) {
       const res = await fetch(`${baseUrl}/js/${entry}.js`);
       assert.equal(res.status, 200, `Entry /js/${entry}.js must return 200`);
@@ -64,6 +64,8 @@ test('Production Delivery Smoke Tests', async (t) => {
     assert.equal(removedStartJs.status, 404);
     const removedWorkJs = await fetch(`${baseUrl}/js/work.js`);
     assert.equal(removedWorkJs.status, 404);
+    const removedProjectJs = await fetch(`${baseUrl}/js/project.js`);
+    assert.equal(removedProjectJs.status, 404);
   });
 
   await t.test('server delivers content-hashed immutable assets under /dist/', async () => {
@@ -103,8 +105,7 @@ test('Production Delivery Smoke Tests', async (t) => {
     try {
       const routes = [
         { path: '/privacy', status: 200 },
-        { path: '/admin', status: 200 },
-        { path: '/work/rainbow-orchard', status: 200 }
+        { path: '/admin', status: 200 }
       ];
       for (const r of routes) {
         const res = await fetch(`${baseUrl}${r.path}`);
@@ -115,6 +116,10 @@ test('Production Delivery Smoke Tests', async (t) => {
       const workRedir = await fetch(`${baseUrl}/work`, { redirect: 'manual' });
       assert.equal(workRedir.status, 301);
       assert.equal(workRedir.headers.get('location'), '/#work');
+
+      const projRedir = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
+      assert.equal(projRedir.status, 301);
+      assert.equal(projRedir.headers.get('location'), '/#work');
 
       const startRes = await fetch(`${baseUrl}/start`);
       assert.equal(startRes.status, 404);
@@ -127,12 +132,11 @@ test('Production Delivery Smoke Tests', async (t) => {
     }
   });
 
-  await t.test('all 4 HTML pages reference compiled /dist/ bundles directly with zero duplicates (P09-FIX-A)', () => {
+  await t.test('all 3 HTML pages reference compiled /dist/ bundles directly with zero duplicates (P09-FIX-A)', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
     const validCanonical = new Set(Object.values(manifest.bundles).map((b) => b.canonical));
     const pageSpecs = [
       { file: 'public/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js', '/dist/js/home.bundle.js'] },
-      { file: 'public/work/project.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js', '/dist/js/project.bundle.js'] },
       { file: 'public/privacy/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/site.bundle.js'] },
       { file: 'public/admin/index.html', css: ['/dist/css/style.bundle.css'], js: ['/dist/js/admin.bundle.js'] }
     ];

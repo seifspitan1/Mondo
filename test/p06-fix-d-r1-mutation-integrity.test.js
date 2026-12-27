@@ -800,7 +800,8 @@ describe('P06-FIX-D-R1 — Project mutation integrity & regression recovery', ()
     }
 
     const r1TestSrc = fs.readFileSync(path.join(process.cwd(), 'test/p06-fix-c-r1-early-load.test.js'), 'utf8');
-    assert.match(r1TestSrc, /getAttribute\('imagesrcset'\), null/);
-    assert.match(r1TestSrc, /rCommaWork\.appended\[0\]\.href, 'https:\/\/cdn\.example\.com\/a\.webp,bad'/);
+    assert.match(r1TestSrc, /active HTML entrypoints contain zero inline __MONDO_EARLY_LOAD__ bootstrap scripts/);
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/index.html')), false);
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/project.html')), false);
   });
 });

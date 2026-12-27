@@ -115,9 +115,9 @@ export function computeCycleRepeats(viewportWidth, baseGroupWidth, maxRepeats = 
 }
 
 /**
- * Pure HTML template for a single thumbnail marquee card.
- * Duplicate/clone cards remain pointer-clickable to their real project URL while
- * being strictly excluded from keyboard tab order and screen readers.
+ * Pure HTML template for a single non-navigating thumbnail marquee card.
+ * Public portfolio thumbnails display pure 16:9 artwork without links,
+ * visible titles, or keyboard tab stops (MAINTENANCE-04A-FIX-03).
  *
  * @param {object} project
  * @param {object} [options]
@@ -132,31 +132,28 @@ export function renderMarqueeCard(project, { isClone = false, eager = false } = 
   const sizesAttr = imgAttrs.srcset ? `sizes="${escapeHtml(MARQUEE_CARD_SIZES)}" ` : '';
   const srcSetAttr = imgAttrs.srcset ? `srcset="${escapeHtml(imgAttrs.srcset)}" ` : '';
   const titleText = escapeHtml(project.title || '');
-  const slug = escapeHtml(project.slug || '');
   const category = escapeHtml(project.category || 'Thumbnails');
-  const alt = isClone ? '' : `${titleText} — game thumbnail`;
+  const alt = isClone ? '' : (titleText ? `${titleText} — game thumbnail` : 'Game thumbnail');
   const loading = eager ? 'eager' : 'lazy';
 
   if (isClone) {
     return (
       `<div class="marquee-card" aria-hidden="true" data-marquee-clone="true">` +
-      `<a class="marquee-card__link" href="/work/${slug}" tabindex="-1" aria-hidden="true" data-category="${category}">` +
+      `<div class="marquee-card__item" data-category="${category}">` +
       `<span class="marquee-card__media">` +
       `<img ${srcSetAttr}${sizesAttr}src="${escapeHtml(imgAttrs.src)}" alt="" width="${imgAttrs.width}" height="${imgAttrs.height}" loading="${loading}" decoding="async" />` +
       `</span>` +
-      `<span class="marquee-card__title" aria-hidden="true">${titleText}</span>` +
-      `</a></div>`
+      `</div></div>`
     );
   }
 
   return (
     `<li class="marquee-card">` +
-    `<a class="marquee-card__link" href="/work/${slug}" data-category="${category}">` +
+    `<div class="marquee-card__item" data-category="${category}">` +
     `<span class="marquee-card__media">` +
     `<img ${srcSetAttr}${sizesAttr}src="${escapeHtml(imgAttrs.src)}" alt="${alt}" width="${imgAttrs.width}" height="${imgAttrs.height}" loading="${loading}" decoding="async" />` +
     `</span>` +
-    `<span class="marquee-card__title">${titleText}</span>` +
-    `</a></li>`
+    `</div></li>`
   );
 }
 
@@ -261,15 +258,6 @@ function warmMarqueeImages(marqueeEl) {
   });
 }
 
-function isKeyboardFocusVisible(el) {
-  if (!el || typeof el.matches !== 'function') return true;
-  try {
-    return el.matches(':focus-visible');
-  } catch {
-    return true;
-  }
-}
-
 /**
  * Releases observers, listeners, and timers associated with the active marquee.
  */
@@ -281,8 +269,7 @@ export function cleanupThumbnailMarquee() {
 }
 
 /**
- * Binds layout sizing, viewport/visibility auto-pause, keyboard-only focus
- * centering (never interfering with pointer/touch clicks), and progressive
+ * Binds layout sizing, viewport/visibility auto-pause, and progressive
  * image warm-up to a mounted .thumbnail-marquee element.
  *
  * @param {HTMLElement|null} container - Grid container holding .thumbnail-marquee
@@ -302,7 +289,6 @@ export function setupThumbnailMarquee(container, projects = []) {
 
   const cleanups = [];
   let warmDone = false;
-  let lastInputWasPointer = false;
 
   const reducedMotionMq = typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -359,68 +345,6 @@ export function setupThumbnailMarquee(container, projects = []) {
   } else {
     marqueeEl.setAttribute('data-in-view', 'true');
   }
-
-  // Track pointer vs keyboard intent so mouse/touch focusin never repositions the track
-  const onPointerDown = () => {
-    lastInputWasPointer = true;
-  };
-  const onKeyDown = (e) => {
-    if (e && (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')) {
-      lastInputWasPointer = false;
-    }
-  };
-  marqueeEl.addEventListener('pointerdown', onPointerDown, true);
-  marqueeEl.addEventListener('mousedown', onPointerDown, true);
-  marqueeEl.addEventListener('touchstart', onPointerDown, { capture: true, passive: true });
-  document.addEventListener('keydown', onKeyDown, true);
-  cleanups.push(() => {
-    marqueeEl.removeEventListener('pointerdown', onPointerDown, true);
-    marqueeEl.removeEventListener('mousedown', onPointerDown, true);
-    marqueeEl.removeEventListener('touchstart', onPointerDown, true);
-    document.removeEventListener('keydown', onKeyDown, true);
-  });
-
-  // Keyboard-only focus centering: never run on cloned links or pointer/touch focus
-  const onFocusIn = (e) => {
-    if (reducedMotionMq?.matches || lastInputWasPointer) return;
-    const link = e.target && typeof e.target.closest === 'function'
-      ? e.target.closest('.marquee-card__link')
-      : null;
-    if (!link || !marqueeEl.contains(link)) return;
-    if (link.closest('[data-marquee-clone="true"]')) return;
-    if (!isKeyboardFocusVisible(link)) return;
-
-    const rowEl = link.closest('.thumbnail-marquee__row');
-    const trackEl = rowEl?.querySelector('.thumbnail-marquee__track');
-    if (!rowEl || !trackEl) return;
-
-    const cyclePx = Number.parseFloat(trackEl.style.getPropertyValue('--marquee-cycle'));
-    const durationSec = Number.parseFloat(trackEl.style.getPropertyValue('--marquee-duration'));
-    if (!Number.isFinite(cyclePx) || cyclePx <= 0 || !Number.isFinite(durationSec) || durationSec <= 0) return;
-
-    const rowRect = rowEl.getBoundingClientRect();
-    const linkRect = link.getBoundingClientRect();
-    const margin = 32;
-    if (linkRect.left >= rowRect.left + margin && linkRect.right <= rowRect.right - margin) {
-      return;
-    }
-
-    const direction = rowEl.getAttribute('data-direction');
-    const cardEl = link.closest('.marquee-card');
-    const desiredLeft = Math.max(margin, (rowRect.width - linkRect.width) / 2);
-    const naturalOffset = cardEl ? cardEl.offsetLeft : 0;
-    const targetShift = Math.max(0, Math.min(cyclePx, naturalOffset - desiredLeft));
-    const progress = direction === 'right'
-      ? (cyclePx - targetShift) / cyclePx
-      : targetShift / cyclePx;
-    const offsetSec = (progress * durationSec).toFixed(3);
-    trackEl.style.animationName = 'none';
-    void trackEl.offsetWidth;
-    trackEl.style.animationDelay = `-${offsetSec}s`;
-    trackEl.style.animationName = '';
-  };
-  marqueeEl.addEventListener('focusin', onFocusIn);
-  cleanups.push(() => marqueeEl.removeEventListener('focusin', onFocusIn));
 
   const syncClonesAndMetrics = () => {
     const vpWidth = Math.max(1, document.documentElement?.clientWidth || window.innerWidth || 1280);

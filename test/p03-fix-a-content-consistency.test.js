@@ -591,9 +591,9 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
     const rootDir = process.cwd();
     const publicPages = [
       'public/index.html',
-      'public/work/project.html',
       'public/privacy/index.html'
     ];
+    assert.equal(fs.existsSync(path.join(rootDir, 'public/work/project.html')), false);
 
     for (const rel of publicPages) {
       const html = fs.readFileSync(path.join(rootDir, rel), 'utf8');

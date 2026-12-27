@@ -231,7 +231,9 @@ function categoryFromLabel(label) {
  */
 function cardMatchesProject(card, p) {
   if (!p) return false;
-  const href = card.getAttribute ? (card.getAttribute('href') || card.getAttribute('data-href')) : '';
+  const slugAttr = card.getAttribute ? (card.getAttribute('data-slug') || '') : '';
+  const href = card.getAttribute ? (card.getAttribute('href') || card.getAttribute('data-href') || '') : '';
+  const identityMatches = slugAttr ? slugAttr === p.slug : href === `/work/${p.slug}`;
   const titleEl = card.querySelector ? card.querySelector('h3') : null;
   const imgEl = card.querySelector ? card.querySelector('img') : null;
   const labelEl = card.querySelector ? card.querySelector('.project-meta p') : null;
@@ -246,7 +248,7 @@ function cardMatchesProject(card, p) {
     typeof imgEl.getAttribute !== 'function' ||
     imgEl.getAttribute('srcset') === expectedImg.srcset;
   return Boolean(
-    href === `/work/${p.slug}` &&
+    identityMatches &&
     (!titleEl || titleEl.textContent.trim() === p.title) &&
     (!imgEl || imgEl.getAttribute('src') === p.image) &&
     srcSetMatches &&

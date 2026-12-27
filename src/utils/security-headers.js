@@ -14,9 +14,7 @@
 
 export const ENFORCED_CSP =
   "default-src 'self'; " +
-  "script-src 'self' " +
-  "'sha256-iMpW+K2z/xaa5LrIVpspN1MCZ0RSFkuJnMz3nqe4y0w=' " +
-  "'sha256-sZ7NVU1tNovPiM5wgxNGqudFKxwKxG9h7GGSDvvyInQ='; " +
+  "script-src 'self'; " +
   "style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob: https:; " +
   "media-src 'self' blob: https:; " +

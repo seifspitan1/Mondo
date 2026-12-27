@@ -28,7 +28,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
     assert.equal(vercelConfig.version, 2, 'vercel.json version must be 2');
     assert.equal(vercelConfig.cleanUrls, true, 'cleanUrls must remain true');
     assert.ok(Array.isArray(vercelConfig.rewrites), 'rewrites must be an array');
-    assert.equal(vercelConfig.rewrites.length, 9, 'All 9 required active rewrite rules must be present');
+    assert.equal(vercelConfig.rewrites.length, 8, 'All 8 required active rewrite rules must be present');
 
     const sitemapRewrite = vercelConfig.rewrites.find((r) => r.source === '/sitemap.xml');
     assert.ok(sitemapRewrite, 'Rewrite for /sitemap.xml must exist');
@@ -36,12 +36,12 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
     const projectRewrite = vercelConfig.rewrites.find((r) => r.source === '/work/:slug');
     assert.ok(projectRewrite, 'Rewrite for /work/:slug must exist');
-    assert.equal(projectRewrite.destination, '/api/seo?__seo_route=project&__seo_slug=:slug', 'Destination must route to unified SEO handler for dynamic metadata & HTTP status');
+    assert.equal(projectRewrite.destination, '/api/seo?__seo_route=project&__seo_slug=:slug', 'Destination must route to unified SEO handler for legacy redirect & HTTP status');
 
     assert.equal(
       vercelConfig.functions?.['api/seo.js']?.includeFiles,
-      'public/work/project.html',
-      'api/seo.js must bundle public/work/project.html template'
+      undefined,
+      'api/seo.js must not bundle removed public/work/project.html template'
     );
 
     for (const r of vercelConfig.rewrites) {
@@ -90,7 +90,7 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
   await t.test('TEST-04: vercel.json configures revalidation headers for public HTML documents', () => {
     const vercelConfig = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
-    const htmlRoutes = ['/', '/work/:slug', '/privacy'];
+    const htmlRoutes = ['/', '/privacy'];
 
     for (const route of htmlRoutes) {
       const rule = vercelConfig.headers.find((h) => h.source === route);
@@ -184,9 +184,8 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
     process.env.SUPABASE_URL = '';
     process.env.SUPABASE_SERVICE_ROLE_KEY = '';
     _resetSupabaseClientForTesting();
-    const projUnconf = await fetch(`${baseUrl}/work/rainbow-orchard`);
+    const projUnconf = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
     assert.equal(projUnconf.status, 503);
-    assert.match(projUnconf.headers.get('content-type'), /text\/html/);
     assert.equal(projUnconf.headers.get('cache-control'), 'no-store');
     assert.equal(projUnconf.headers.get('x-robots-tag'), 'noindex, nofollow');
 
@@ -215,9 +214,9 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
       process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-local-service-role-key-0123456789';
       _resetSupabaseClientForTesting();
 
-      const projOk = await fetch(`${baseUrl}/work/rainbow-orchard`);
-      assert.equal(projOk.status, 200);
-      assert.match(projOk.headers.get('content-type'), /text\/html/);
+      const projOk = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
+      assert.equal(projOk.status, 301);
+      assert.equal(projOk.headers.get('location'), '/#work');
       assert.equal(projOk.headers.get('cache-control'), 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
     } finally {
       await new Promise((resolve) => mockDb.close(resolve));
@@ -343,8 +342,8 @@ test('MONDO Phase 5D-C.1C: HTTP Cache-Control, CDN Headers & Artifact Safety', a
 
     // Verify exactly 1 CSS canonical + 1 CSS hashed
     assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS bundles in public/dist/css');
-    // Verify exactly 5 JS canonical + 5 JS hashed (work.bundle removed in FIX-02)
-    assert.equal(jsFiles.length, 10, 'Must have exactly 10 JS bundles in public/dist/js');
+    // Verify exactly 4 JS canonical + 4 JS hashed (work.bundle removed in FIX-02, project.bundle removed in FIX-03)
+    assert.equal(jsFiles.length, 8, 'Must have exactly 8 JS bundles in public/dist/js');
   });
 
   await t.test('TEST-14: Service Worker transition allowlist assets are all reachable with safe headers', async () => {

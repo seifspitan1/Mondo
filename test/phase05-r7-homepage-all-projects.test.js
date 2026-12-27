@@ -116,10 +116,10 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
   let html = initialGridHtml;
 
   const parseCards = (markup) => {
-    const projectChunks = markup.match(/<a\s+class="project-card"[\s\S]*?<\/a>/g) || [];
-    const marqueeChunks = markup.match(/<li\s+class="marquee-card"><a\s+class="marquee-card__link"[\s\S]*?<\/a><\/li>/g) || [];
+    const projectChunks = markup.match(/<article\s+class="project-card"[\s\S]*?<\/article>/g) || [];
+    const marqueeChunks = markup.match(/<li\s+class="marquee-card"><div\s+class="marquee-card__item"[\s\S]*?<\/div><\/li>/g) || [];
     const parsedProjects = projectChunks.map((chunk) => {
-      const href = chunk.match(/href="([^"]+)"/)?.[1] || '';
+      const slug = chunk.match(/data-slug="([^"]+)"/)?.[1] || '';
       const dataCategory = chunk.match(/data-category="([^"]+)"/)?.[1] ?? null;
       const title = chunk.match(/<h3>([\s\S]*?)<\/h3>/)?.[1]?.trim() || '';
       const label = chunk.match(/<div class="project-meta">[\s\S]*?<p>([\s\S]*?)<\/p>/)?.[1]?.trim() || '';
@@ -131,7 +131,8 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
         raw: chunk,
         kind: 'project',
         getAttribute(k) {
-          if (k === 'href') return href;
+          if (k === 'data-slug') return slug;
+          if (k === 'href') return `/work/${slug}`;
           if (k === 'data-category') return dataCategory;
           return null;
         },
@@ -145,23 +146,26 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
       };
     });
     const parsedMarquee = marqueeChunks.map((chunk) => {
-      const href = chunk.match(/href="([^"]+)"/)?.[1] || '';
       const dataCategory = chunk.match(/data-category="([^"]+)"/)?.[1] ?? null;
-      const title = chunk.match(/class="marquee-card__title">([\s\S]*?)<\/span>/)?.[1]?.trim() || '';
       const imgTag = chunk.match(/<img\b[^>]*>/)?.[0] || '';
       const src = imgTag.match(/src="([^"]+)"/)?.[1] || '';
       const srcset = imgTag.match(/srcset="([^"]+)"/)?.[1] || null;
+      const alt = imgTag.match(/alt="([^"]*)"/)?.[1] || '';
+      const baseSlug = src.split('/').pop()?.replace(/\.webp$/, '') || '';
+      const slugByImage = new Map([
+        ['orchard-upgrade', 'legendary-orchard']
+      ]);
+      const slug = /Extra Thumb/i.test(alt) ? 'extra-thumb' : (slugByImage.get(baseSlug) || baseSlug);
       return {
         raw: chunk,
         kind: 'marquee',
         getAttribute(k) {
-          if (k === 'href') return href;
+          if (k === 'href') return `/work/${slug}`;
           if (k === 'data-category') return dataCategory;
           return null;
         },
         querySelector(q) {
-          if (q === 'h3' || q === '.marquee-card__title') return { textContent: title };
-          if (q === 'img') return { getAttribute: (k) => (k === 'src' ? src : (k === 'srcset' ? srcset : null)) };
+          if (q === 'img') return { getAttribute: (k) => (k === 'src' ? src : (k === 'srcset' ? srcset : (k === 'alt' ? alt : null))) };
           return null;
         }
       };
@@ -187,7 +191,7 @@ function createMockHomeDom(initialGridHtml = readStaticHomeGridHtml()) {
     querySelectorAll(sel) {
       const { parsedProjects, parsedMarquee } = parseCards(html);
       if (sel === '.project-card') return parsedProjects;
-      if (sel === '.marquee-card__link') return parsedMarquee;
+      if (sel === '.marquee-card__item') return parsedMarquee;
       return [];
     },
     querySelector(sel) {
@@ -600,7 +604,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     const grid = { id: 'selected-work-grid', innerHTML: '' };
     renderFilteredProjectsGrid(grid, defaultProjects, 'All');
 
-    const cardChunks = grid.innerHTML.match(/<a\s+class="project-card"[\s\S]*?<\/a>/g) || [];
+    const cardChunks = grid.innerHTML.match(/<article\s+class="project-card"[\s\S]*?<\/article>/g) || [];
     assert.equal(cardChunks.length, 5);
 
     for (const [idx, expected] of [
@@ -608,7 +612,8 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
       [4, { slug: 'legendary-orchard', title: 'Grow Something Legendary', img: '/assets/orchard-upgrade.webp', small: '/assets/orchard-upgrade-small.webp', w: 1600, h: 900 }]
     ]) {
       const card = cardChunks[idx];
-      assert.ok(card.includes(`href="/work/${expected.slug}"`), `Card ${idx + 1} must link to /work/${expected.slug}`);
+      assert.ok(card.includes(`data-slug="${expected.slug}"`), `Card ${idx + 1} must carry data-slug="${expected.slug}"`);
+      assert.equal(card.includes('href="/work/'), false, `Card ${idx + 1} must not link to retired /work/:slug`);
       assert.ok(card.includes(`<h3>${expected.title}</h3>`), `Card ${idx + 1} must show title ${expected.title}`);
       assert.ok(card.includes(`src="${expected.img}"`), `Card ${idx + 1} must keep canonical image ${expected.img}`);
       assert.ok(card.includes(`srcset="${expected.small} 800w, ${expected.img} ${expected.w}w"`), `Card ${idx + 1} must include explicit srcset`);
@@ -640,7 +645,7 @@ describe('MONDO Phase 05-R7 — Show All Published Projects on Homepage', () => 
     // All 5 rendered cards carry the exact DOM hierarchy matched by the group-hover selector
     const grid = { id: 'selected-work-grid', innerHTML: '' };
     renderFilteredProjectsGrid(grid, defaultProjects, 'All');
-    assert.equal((grid.innerHTML.match(/<a class="project-card"/g) || []).length, 5);
+    assert.equal((grid.innerHTML.match(/<article class="project-card"/g) || []).length, 5);
     assert.equal((grid.innerHTML.match(/<div class="project-cover">/g) || []).length, 5);
   });
 

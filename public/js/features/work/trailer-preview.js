@@ -567,20 +567,23 @@ function enhanceTrailerCards(grid) {
     const src = (card.getAttribute('data-video-src') || card.getAttribute('data-video') || '').trim();
     if (!isSafeTrailerVideoUrl(src)) continue;
 
-    const href = card.getAttribute('href') || card.getAttribute('data-href') || '';
     const title = card.querySelector('h3')?.textContent?.trim() || '';
-    const slugMatch = href.match(/^\/work\/([^/?#]+)$/);
-    const slug = slugMatch ? slugMatch[1] : '';
+    const legacyHref = card.getAttribute('href') || card.getAttribute('data-href') || '';
+    const legacySlugMatch = legacyHref.match(/^\/work\/([^/?#]+)$/);
+    const slug = (card.getAttribute('data-slug') || (legacySlugMatch ? legacySlugMatch[1] : '')).trim();
     const cover = card.querySelector('.project-cover');
     const meta = card.querySelector('.project-meta');
     if (!cover || !meta) continue;
 
-    const article = document.createElement('article');
-    article.className = card.className;
+    const article = card.tagName === 'ARTICLE' ? card : document.createElement('article');
+    if (article !== card) {
+      article.className = card.className;
+    }
+    article.removeAttribute?.('href');
+    article.removeAttribute?.('data-href');
     article.setAttribute('data-category', 'Trailers');
     article.setAttribute('data-video-src', src);
     article.setAttribute('data-has-video', 'true');
-    if (href) article.setAttribute('data-href', href);
     if (slug) article.setAttribute('data-slug', slug);
     if (title) article.setAttribute('data-title', title);
 
@@ -605,20 +608,12 @@ function enhanceTrailerCards(grid) {
       viewBadge.setAttribute('aria-hidden', 'true');
     }
 
-    if (href && !meta.querySelector('.project-meta-link')) {
-      const link = document.createElement('a');
-      link.className = 'project-meta-link';
-      link.href = href;
-      while (meta.firstChild) {
-        link.appendChild(meta.firstChild);
+    if (article !== card) {
+      article.appendChild(cover);
+      article.appendChild(meta);
+      if (typeof card.replaceWith === 'function') {
+        card.replaceWith(article);
       }
-      meta.appendChild(link);
-    }
-
-    article.appendChild(cover);
-    article.appendChild(meta);
-    if (typeof card.replaceWith === 'function') {
-      card.replaceWith(article);
     }
   }
 }

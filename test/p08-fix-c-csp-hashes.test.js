@@ -124,13 +124,12 @@ function findGeneratedInlineEventHandlersInScripts(html) {
 }
 
 describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compatibility', () => {
-  it('discovers all four public HTML pages and synchronizes exact LF-normalized SHA-256 hashes in Express and Vercel', () => {
+  it('discovers all three public HTML pages and verifies zero inline scripts in Express and Vercel CSP', () => {
     const htmlFiles = discoverHtmlFiles(PUBLIC_DIR);
     assert.deepEqual(htmlFiles, [
       'public/admin/index.html',
       'public/index.html',
-      'public/privacy/index.html',
-      'public/work/project.html'
+      'public/privacy/index.html'
     ]);
 
     const expectedHashes = [];
@@ -140,7 +139,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
         expectedHashes.push({ file: rel, hash: s.hash, lfBytes: s.lfBytes });
       }
     }
-    assert.equal(expectedHashes.length, 2, 'Expected exactly 2 executable inline scripts across the 4 public HTML pages');
+    assert.equal(expectedHashes.length, 0, 'Expected zero executable inline scripts across the 3 remaining public HTML pages');
 
     const expectedHashSet = new Set(expectedHashes.map((e) => e.hash));
     const expressDirectives = parseCspDirectives(ENFORCED_CSP);
@@ -151,6 +150,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
 
     assert.equal(new Set(expressHashes).size, expressHashes.length, 'Express script-src must not duplicate hashes');
     assert.deepEqual(new Set(expressHashes), expectedHashSet, 'Express CSP hashes must match exact LF-normalized inline scripts with zero stale hashes');
+    assert.deepEqual(expressScriptSrc, ["'self'"], 'With zero inline scripts remaining, script-src must be strictly self');
 
     const vc = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
     const globalHeaders = vc.headers.find((h) => h.source === '/(.*)')?.headers || [];
@@ -181,7 +181,7 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
     assert.equal(extracted[0].hash, `sha256-${expected}`);
   });
 
-  it('eliminates inline HTML event-handler attributes and generated inline retry handlers across all four public HTML pages', () => {
+  it('eliminates inline HTML event-handler attributes and generated inline retry handlers across all three public HTML pages', () => {
     for (const rel of discoverHtmlFiles(PUBLIC_DIR)) {
       const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
       assert.deepEqual(findInlineEventHandlersInMarkup(html), [], `${rel} must have zero inline HTML event-handler attributes`);
@@ -194,12 +194,8 @@ describe('P08-FIX-C — CSP Inline Script Hash Synchronization & Handler Compati
     assert.equal(findGeneratedInlineEventHandlersInScripts('<script>el.innerHTML = \'<button onclick="go()">Retry</button>\';</script>').length, 1);
     assert.equal(findGeneratedInlineEventHandlersInScripts('<script>btn.addEventListener("click", go);</script>').length, 0);
 
-    // Ensure project.html keeps early capture-phase listener ahead of module script tags
-    const projectHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'work/project.html'), 'utf8');
-    const errListenerIdx = projectHtml.indexOf("window.addEventListener('error'");
-    const siteTagIdx = projectHtml.indexOf('id="mondo-site-script"');
-    const projTagIdx = projectHtml.indexOf('id="mondo-project-script"');
-    assert.ok(errListenerIdx > 0 && errListenerIdx < siteTagIdx && siteTagIdx < projTagIdx);
+    // Retired project detail HTML template must remain removed
+    assert.equal(fs.existsSync(path.join(PUBLIC_DIR, 'work/project.html')), false);
   });
 
   it('promotes CSP to enforced mode, keeps zero unsafe script-src tokens, and preserves full enforced Admin CSP without override loss', () => {

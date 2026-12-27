@@ -16,7 +16,7 @@ describe('Phase 05-R8-R10: Unify Project Card Navigation Cue & Remove Standalone
   const styleBundlePath = path.join(ROOT_DIR, 'public/dist/css/style.bundle.css');
   const manifestPath = path.join(ROOT_DIR, 'public/dist/manifest.json');
 
-  it('1. Unified Single Navigation Cue: Exactly ONE navigation cue per card across HTML, JS template, and CSS overrides', () => {
+  it('1. Unified Non-Navigating Card Surface: Removes .project-view and duplicate svg arrows on active card markup (FIX-03)', () => {
     const sampleProject = {
       slug: 'test-project',
       title: 'Test Project Title',
@@ -24,7 +24,9 @@ describe('Phase 05-R8-R10: Unify Project Card Navigation Cue & Remove Standalone
       image: '/assets/rainbow-orchard.webp'
     };
     const renderedHtml = renderProjectCard(sampleProject, 0);
-    assert.match(renderedHtml, /class="project-view"/, 'Rendered card must include top-right .project-view cue');
+    assert.match(renderedHtml, /^<article class="project-card" data-slug="test-project"/, 'Rendered card must be non-linking <article>');
+    assert.doesNotMatch(renderedHtml, /class="project-view"/, 'Rendered card must omit retired .project-view link cue');
+    assert.doesNotMatch(renderedHtml, /href="\/work\//, 'Rendered card must omit retired /work/:slug href');
     assert.doesNotMatch(renderedHtml, /<div class="project-meta">[\s\S]*?<svg[\s\S]*?<\/div>/, 'Rendered card .project-meta must NOT contain duplicate svg arrow');
 
     const cardJsContent = fs.readFileSync(cardJsPath, 'utf8');

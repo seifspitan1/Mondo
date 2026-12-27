@@ -210,31 +210,26 @@ describe('MAINTENANCE-03 — Pure SEO helpers, URL normalization, and escaping',
     assert.ok(trimmed.endsWith('\u2026'));
   });
 
-  it('builds deduplicated UTF-8 XML sitemap excluding drafts, invalid slugs, and fabricated static lastmod', () => {
+  it('builds UTF-8 XML sitemap containing solely / and /privacy (retired /work and /work/:slug excluded)', () => {
     const xml = buildSitemapXml([
       { slug: 'cat-battle', published: true, updatedAt: '2026-12-20T02:42:51.000Z' },
-      { slug: 'cat-battle', published: true, updatedAt: '2026-12-21T00:00:00.000Z' },
       { slug: 'secret-draft', published: false, updatedAt: '2026-12-21T00:00:00.000Z' },
-      { slug: 'project', published: true, updatedAt: '2026-12-21T00:00:00.000Z' },
-      { slug: 'Bad Slug', published: true, updatedAt: '2026-12-21T00:00:00.000Z' },
       { slug: 'no-ts-project', published: true, updatedAt: null }
     ]);
 
     assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
-    assert.equal((xml.match(/<loc>https:\/\/www\.mondo-studio\.org\/work\/cat-battle<\/loc>/g) || []).length, 1);
+    assert.equal((xml.match(/<loc>/g) || []).length, 2);
     assert.ok(xml.includes('<loc>https://www.mondo-studio.org/</loc>'));
-    assert.equal(xml.includes('<loc>https://www.mondo-studio.org/work</loc>'), false);
-    assert.equal(xml.includes('#work'), false);
     assert.ok(xml.includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
-    assert.ok(xml.includes('<lastmod>2026-12-20T02:42:51.000Z</lastmod>'));
-    assert.ok(xml.includes('<loc>https://www.mondo-studio.org/work/no-ts-project</loc>'));
-    assert.equal((xml.match(/<lastmod>/g) || []).length, 1, 'Only project with valid timestamp may emit <lastmod>');
+    assert.equal(xml.includes('<loc>https://www.mondo-studio.org/work</loc>'), false);
+    assert.equal(xml.includes('/work/'), false);
+    assert.equal(xml.includes('#work'), false);
+    assert.equal(xml.includes('<lastmod>'), false);
     assert.equal(xml.includes('secret-draft'), false);
     assert.equal(xml.includes('/admin'), false);
     assert.equal(xml.includes('/api/'), false);
     assert.equal(xml.includes('/media/'), false);
     assert.equal(xml.includes('vercel.app'), false);
-    assert.equal(xml.includes('/work/project'), false);
   });
 
   it('escapes untrusted project title and description in initial HTML head markup', () => {
@@ -275,15 +270,11 @@ describe('MAINTENANCE-03 — Static public HTML metadata & Admin exclusion', () 
     });
   }
 
-  it('public/admin/index.html keeps noindex, nofollow and public/work/project.html has no static noindex', () => {
+  it('public/admin/index.html keeps noindex, nofollow and retired public/work/project.html is removed', () => {
     const adminHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'admin', 'index.html'), 'utf8');
     assert.match(adminHtml, /<meta\s+name="robots"\s+content="noindex, nofollow"\s*\/>/);
     assert.doesNotMatch(adminHtml, /rel="canonical"/i);
-
-    const projectTemplate = fs.readFileSync(path.join(PUBLIC_DIR, 'work', 'project.html'), 'utf8');
-    assert.doesNotMatch(projectTemplate, /content=["'][^"']*noindex/i);
-    assert.ok(projectTemplate.includes('<!-- MONDO_SEO_START -->'));
-    assert.ok(projectTemplate.includes('<!-- MONDO_SEO_END -->'));
+    assert.equal(fs.existsSync(path.join(PUBLIC_DIR, 'work', 'project.html')), false);
   });
 });
 
@@ -329,7 +320,7 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
       assert.equal(load405.status, 405);
       assert.equal(load405.headers.get('x-robots-tag'), 'noindex');
 
-      // 2. DB unconfigured: sitemap.xml and /work/:slug MUST return 503 (never false 404 or empty authoritative sitemap)
+      // 2. DB unconfigured: /work/:slug MUST return 503 (never false 404); /sitemap.xml serves static active pages only
       process.env.SUPABASE_URL = '';
       process.env.SUPABASE_SERVICE_ROLE_KEY = '';
       _resetSupabaseClientForTesting();
@@ -338,21 +329,20 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
       assert.equal(load503.headers.get('x-robots-tag'), 'noindex');
 
       const unconfSitemap = await fetch(`${base}/sitemap.xml`);
-      assert.equal(unconfSitemap.status, 503);
-      assert.equal(unconfSitemap.headers.get('cache-control'), 'no-store');
-      assert.equal(unconfSitemap.headers.get('retry-after'), '60');
-      assert.doesNotMatch(await unconfSitemap.text(), /<urlset/i);
+      assert.equal(unconfSitemap.status, 200);
+      assert.match(unconfSitemap.headers.get('content-type') || '', /^application\/xml/i);
+      const unconfSmXml = await unconfSitemap.text();
+      assert.equal((unconfSmXml.match(/<loc>/g) || []).length, 2);
+      assert.ok(unconfSmXml.includes('<loc>https://www.mondo-studio.org/</loc>'));
+      assert.ok(unconfSmXml.includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
 
-      const unconfProj = await fetch(`${base}/work/cat-battle`);
+      const unconfProj = await fetch(`${base}/work/cat-battle`, { redirect: 'manual' });
       assert.equal(unconfProj.status, 503);
       assert.equal(unconfProj.headers.get('cache-control'), 'no-store');
       assert.equal(unconfProj.headers.get('retry-after'), '60');
       assert.equal(unconfProj.headers.get('x-robots-tag'), 'noindex, nofollow');
-      const unconfProjHtml = await unconfProj.text();
-      assert.doesNotMatch(unconfProjHtml, /rel="canonical"/i);
-      assert.match(unconfProjHtml, /id="project-main"/);
 
-      // 3. Configured DB: dynamic sitemap.xml reflects published projects only
+      // 3. Configured DB: dynamic sitemap.xml strictly lists / and /privacy only (retired projects excluded)
       process.env.SUPABASE_URL = `http://127.0.0.1:${mockDb.address().port}`;
       process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-seo-test-key-0123456789';
       _resetSupabaseClientForTesting();
@@ -362,58 +352,52 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
       assert.match(smRes.headers.get('content-type') || '', /^application\/xml/i);
       assert.equal(smRes.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
       const smXml = await smRes.text();
+      assert.equal((smXml.match(/<loc>/g) || []).length, 2);
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/</loc>'));
-      assert.equal(smXml.includes('<loc>https://www.mondo-studio.org/work</loc>'), false);
-      assert.equal(smXml.includes('#work'), false);
       assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
-      assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/work/cat-battle</loc>'));
-      assert.ok(smXml.includes('<loc>https://www.mondo-studio.org/work/escape-check</loc>'));
-      assert.ok(smXml.includes('<lastmod>2026-12-20T12:00:00.000Z</lastmod>'));
+      assert.equal(smXml.includes('/work'), false);
+      assert.equal(smXml.includes('#work'), false);
+      assert.equal(smXml.includes('cat-battle'), false);
       assert.equal(smXml.includes('secret-draft'), false);
 
-      // Reflects dynamic unpublish immediately when rows change
+      // 4. Published project URL permanently redirects to /#work (preserving query params)
+      const catRes = await fetch(`${base}/work/cat-battle?utm_source=social&foo=1`, { redirect: 'manual' });
+      assert.equal(catRes.status, 301);
+      assert.equal(catRes.headers.get('location'), '/?utm_source=social&foo=1#work');
+      assert.equal(catRes.headers.get('cache-control'), 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+      assert.equal(catRes.headers.get('content-security-policy'), ENFORCED_CSP);
+
+      // Unpublishing dynamically switches /work/cat-battle from 301 to genuine 404
       rows[0].data = JSON.stringify({ ...FIXTURE_PROJECTS[0], published: false });
-      const smAfterUnpub = await fetch(`${base}/sitemap.xml`);
-      assert.equal((await smAfterUnpub.text()).includes('cat-battle'), false);
+      const catAfterUnpub = await fetch(`${base}/work/cat-battle`, { redirect: 'manual' });
+      assert.equal(catAfterUnpub.status, 404);
       rows[0].data = JSON.stringify(FIXTURE_PROJECTS[0]);
 
-      // 4. Published project delivers unique metadata in initial HTML (no JS execution)
-      const catRes = await fetch(`${base}/work/cat-battle?utm_source=social&foo=1`);
-      assert.equal(catRes.status, 200);
-      assert.match(catRes.headers.get('content-type') || '', /^text\/html/i);
-      assert.equal(catRes.headers.get('cache-control'), 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
-      assert.equal(catRes.headers.get('x-robots-tag'), null);
-      assert.equal(catRes.headers.get('content-security-policy'), ENFORCED_CSP);
-      const catHtml = await catRes.text();
-      assert.match(catHtml, /<title>Cat Battles — MONDO<\/title>/);
-      assert.match(catHtml, /<meta name="robots" content="index, follow" \/>/);
-      assert.equal(extractTagContent(catHtml, /<link rel="canonical" href="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/cat-battle');
-      assert.equal(extractTagContent(catHtml, /<meta property="og:url" content="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/cat-battle');
-      assert.equal(extractTagContent(catHtml, /<meta property="og:image" content="([^"]+)" \/>/), 'https://www.mondo-studio.org/assets/cat-battle.webp');
-      assert.equal(extractTagContent(catHtml, /<meta name="twitter:image" content="([^"]+)" \/>/), 'https://www.mondo-studio.org/assets/cat-battle.webp');
-      assert.equal(catHtml.includes('utm_source'), false);
-
       // 5. Unpublished draft and missing slug return identical 404 without leaking draft metadata
-      const draftRes = await fetch(`${base}/work/secret-draft`);
-      const missRes = await fetch(`${base}/work/does-not-exist`);
+      const draftRes = await fetch(`${base}/work/secret-draft`, { redirect: 'manual' });
+      const missRes = await fetch(`${base}/work/does-not-exist`, { redirect: 'manual' });
       assert.equal(draftRes.status, 404);
       assert.equal(missRes.status, 404);
       assert.equal(draftRes.headers.get('x-robots-tag'), 'noindex, nofollow');
       assert.equal(missRes.headers.get('x-robots-tag'), 'noindex, nofollow');
       assert.equal(draftRes.headers.get('cache-control'), 'no-store');
       assert.equal(missRes.headers.get('cache-control'), 'no-store');
-      const draftHtml = await draftRes.text();
-      const missHtml = await missRes.text();
-      assert.equal(draftHtml, missHtml, 'Unpublished and missing slugs must return identical 404 bodies');
-      assert.equal(draftHtml.includes('Confidential Unreleased Game'), false);
-      assert.equal(draftHtml.includes('Private draft description'), false);
-      assert.doesNotMatch(draftHtml, /rel="canonical"/i);
+      const draftBody = await draftRes.text();
+      const missBody = await missRes.text();
+      assert.equal(draftBody, missBody, 'Unpublished and missing slugs must return identical 404 bodies');
+      assert.equal(draftBody.includes('Confidential Unreleased Game'), false);
+      assert.equal(draftBody.includes('Private draft description'), false);
 
-      // 6. Admin and internal /work/project template carry X-Robots-Tag: noindex, nofollow
-      for (const excluded of ['/admin', '/admin/', '/work/project', '/work/project.html']) {
+      // 6. Admin returns 200 noindex; retired /work/project template paths return 404 noindex
+      for (const excluded of ['/admin', '/admin/']) {
         const res = await fetch(`${base}${excluded}`);
         assert.equal(res.status, 200, `${excluded} expected 200`);
         assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow', `${excluded} must send X-Robots-Tag: noindex, nofollow`);
+      }
+      for (const retiredTpl of ['/work/project', '/work/project.html']) {
+        const res = await fetch(`${base}${retiredTpl}`, { redirect: 'manual' });
+        assert.equal(res.status, 404, `${retiredTpl} expected 404 after removal`);
+        assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow', `${retiredTpl} must send X-Robots-Tag: noindex, nofollow`);
       }
 
       // 7. HEAD & 405 enforcement
@@ -438,7 +422,7 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     }
   });
 
-  it('fails closed with 503 on partial catalogs for both sitemap and missing slug lookup', async () => {
+  it('fails closed with 503 on partial catalogs for missing legacy slugs and serves static sitemap cleanly', async () => {
     const partialLoader = async () => ({
       projects: [{ ...FIXTURE_PROJECTS[0], updatedAt: '2026-12-20T00:00:00.000Z' }],
       status: 'partial',
@@ -446,10 +430,11 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     });
 
     const smRes = makeRes();
-    await handleSitemapRequest({ method: 'GET' }, smRes, { loadPublishedProjects: partialLoader });
-    assert.equal(smRes.state.statusCode, 503);
-    assert.equal(smRes.state.headers['cache-control'], 'no-store');
-    assert.equal(smRes.state.headers['retry-after'], '60');
+    await handleSitemapRequest({ method: 'GET' }, smRes);
+    assert.equal(smRes.state.statusCode, 200);
+    assert.ok(String(smRes.state.body).includes('<loc>https://www.mondo-studio.org/</loc>'));
+    assert.ok(String(smRes.state.body).includes('<loc>https://www.mondo-studio.org/privacy</loc>'));
+    assert.equal(String(smRes.state.body).includes('/work'), false);
 
     const missRes = makeRes();
     await handleProjectDocumentRequest({ method: 'GET' }, missRes, 'maybe-corrupt-row', { loadPublishedProjects: partialLoader });
@@ -458,8 +443,9 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     assert.equal(missRes.state.headers['x-robots-tag'], 'noindex, nofollow');
 
     const hitRes = makeRes();
-    await handleProjectDocumentRequest({ method: 'GET' }, hitRes, 'cat-battle', { loadPublishedProjects: partialLoader });
-    assert.equal(hitRes.state.statusCode, 200);
+    await handleProjectDocumentRequest({ method: 'GET', url: '/work/cat-battle' }, hitRes, 'cat-battle', { loadPublishedProjects: partialLoader });
+    assert.equal(hitRes.state.statusCode, 301);
+    assert.equal(hitRes.state.headers['location'], '/#work');
     assert.equal(hitRes.state.headers['cache-control'], 'no-store');
 
     // Direct /api/seo without valid route returns 404 noindex
@@ -529,15 +515,9 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=project&__seo_route=sitemap&__seo_slug=cat-battle', query: { __seo_route: ['project', 'sitemap'], __seo_slug: 'cat-battle' } }), { kind: 'invalid' });
     assert.deepEqual(resolveSeoDispatch({ url: '/api/seo?__seo_route=project&__seo_slug=cat-battle&__seo_slug=escape-check', query: { __seo_route: 'project', __seo_slug: ['cat-battle', 'escape-check'] } }), { kind: 'invalid' });
 
-    // 2. Upstream timeout returns clean 503 with Retry-After: 60 and noindex
+    // 2. Upstream timeout returns clean 503 with Retry-After: 60 and noindex for legacy project lookup
     assert.equal(SEO_READ_TIMEOUT_MS, 5000);
     const hangingLoader = () => new Promise(() => {});
-    const smTimeoutRes = makeRes();
-    await handleSitemapRequest({ method: 'GET' }, smTimeoutRes, { loadPublishedProjects: hangingLoader, timeoutMs: 25 });
-    assert.equal(smTimeoutRes.state.statusCode, 503);
-    assert.equal(smTimeoutRes.state.headers['cache-control'], 'no-store');
-    assert.equal(smTimeoutRes.state.headers['retry-after'], '60');
-
     const projTimeoutRes = makeRes();
     await handleProjectDocumentRequest({ method: 'GET' }, projTimeoutRes, 'cat-battle', { loadPublishedProjects: hangingLoader, timeoutMs: 25 });
     assert.equal(projTimeoutRes.state.statusCode, 503);
@@ -545,7 +525,7 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     assert.equal(projTimeoutRes.state.headers['retry-after'], '60');
     assert.equal(projTimeoutRes.state.headers['x-robots-tag'], 'noindex, nofollow');
 
-    // 3. Single DB query per uncached project request + cold/warm timing + zero cross-project leakage
+    // 3. Single DB query per uncached legacy project lookup + correct 301 / 404 separation
     let dbQueries = 0;
     const rows = FIXTURE_PROJECTS.map((p, i) => ({
       id: p.id,
@@ -567,34 +547,23 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     _resetSupabaseClientForTesting();
 
     try {
-      const t0 = performance.now();
-      const coldRes = await fetch(`${base}/work/cat-battle`);
-      const coldMs = performance.now() - t0;
-      assert.equal(coldRes.status, 200);
-      assert.equal(dbQueries, 1, 'Expected exactly 1 DB query per uncached project request');
-      const coldHtml = await coldRes.text();
-      assert.match(coldHtml, /<title>Cat Battles — MONDO<\/title>/);
+      const coldRes = await fetch(`${base}/work/cat-battle`, { redirect: 'manual' });
+      assert.equal(coldRes.status, 301);
+      assert.equal(coldRes.headers.get('location'), '/#work');
+      assert.equal(dbQueries, 1, 'Expected exactly 1 DB query per uncached project lookup');
 
       dbQueries = 0;
-      const t1 = performance.now();
       const [rA, rB, rMiss] = await Promise.all([
-        fetch(`${base}/work/cat-battle`),
-        fetch(`${base}/work/escape-check`),
-        fetch(`${base}/work/does-not-exist`)
+        fetch(`${base}/work/cat-battle`, { redirect: 'manual' }),
+        fetch(`${base}/work/escape-check?ref=x`, { redirect: 'manual' }),
+        fetch(`${base}/work/does-not-exist`, { redirect: 'manual' })
       ]);
-      const warmBatchMs = performance.now() - t1;
-      assert.equal(dbQueries, 3, 'Expected exactly 1 DB query per concurrent uncached project request');
-      assert.equal(rA.status, 200);
-      assert.equal(rB.status, 200);
+      assert.equal(dbQueries, 3, 'Expected exactly 1 DB query per concurrent uncached project lookup');
+      assert.equal(rA.status, 301);
+      assert.equal(rA.headers.get('location'), '/#work');
+      assert.equal(rB.status, 301);
+      assert.equal(rB.headers.get('location'), '/?ref=x#work');
       assert.equal(rMiss.status, 404);
-      const [hA, hB, hMiss] = await Promise.all([rA.text(), rB.text(), rMiss.text()]);
-      assert.equal(extractTagContent(hA, /<link rel="canonical" href="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/cat-battle');
-      assert.equal(extractTagContent(hB, /<link rel="canonical" href="([^"]+)" \/>/), 'https://www.mondo-studio.org/work/escape-check');
-      assert.equal(hA.includes('escape-check'), false);
-      assert.equal(hB.includes('cat-battle'), false);
-      assert.doesNotMatch(hMiss, /rel="canonical"/i);
-      assert.ok(Number.isFinite(coldMs) && Number.isFinite(warmBatchMs));
-      console.log(`SEO_LOCAL_LOOPBACK_TIMING coldMs=${coldMs.toFixed(2)} concurrentBatch3Ms=${warmBatchMs.toFixed(2)}`);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       await new Promise((resolve) => mockDb.close(resolve));
@@ -611,7 +580,7 @@ describe('MAINTENANCE-03 — Express runtime SEO endpoints, 404/503 semantics, h
     assert.equal(vc.rewrites.some((r) => r.source === '/(.*)' || r.source === '/:path*'), false);
     assert.ok(vc.rewrites.some((r) => r.source === '/sitemap.xml' && r.destination === '/api/seo?__seo_route=sitemap'));
     assert.ok(vc.rewrites.some((r) => r.source === '/work/:slug' && r.destination === '/api/seo?__seo_route=project&__seo_slug=:slug'));
-    assert.equal(vc.functions?.['api/seo.js']?.includeFiles, 'public/work/project.html');
+    assert.equal(vc.functions?.['api/seo.js']?.includeFiles, undefined, 'Removed project.html must no longer be bundled into api/seo.js');
 
     for (const src of ['/work/project', '/work/project.html', '/admin', '/admin/(.*)']) {
       const hdrs = vc.headers.find((h) => h.source === src)?.headers || [];

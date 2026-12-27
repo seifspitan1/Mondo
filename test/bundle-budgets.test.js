@@ -46,7 +46,7 @@ describe('MONDO Approved Local Bundle Budgets (A2-D07)', () => {
   it('verifies manifest entries exist with exact canonical-to-hashed byte and SHA-256 prefix parity', () => {
     const manifest = readManifest();
     const entries = Object.entries(manifest.bundles || {});
-    assert.equal(entries.length, 6, `Expected 6 manifest bundle entries, found ${entries.length}`);
+    assert.equal(entries.length, 5, `Expected 5 manifest bundle entries, found ${entries.length}`);
 
     for (const [key, info] of entries) {
       const { canonicalAbs, hashedAbs } = resolveDeployedBundlePath(info, key);

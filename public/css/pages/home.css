@@ -465,10 +465,6 @@ body {
     gap: 12px;
   }
 
-  .selected-work .section-heading .text-link {
-    white-space: nowrap;
-  }
-
   .selected-work .work-toolbar {
     margin-bottom: 16px;
   }

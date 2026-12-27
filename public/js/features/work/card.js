@@ -86,12 +86,14 @@ export function buildProjectImageAttrs(project, { context = 'card' } = {}) {
 }
 
 /**
- * Pure template generator rendering a responsive 16:9 portfolio project card.
+ * Pure template generator rendering a responsive non-navigating 16:9 portfolio card.
+ * Public project detail pages are retired (MAINTENANCE-04A-FIX-03); trailer playback
+ * uses the in-page preview and modal via data-slug and data-video attributes.
  * @param {object} project - Project data record
  * @param {number} [index=0] - Card index used for eager/lazy loading decision
  * @param {object} [options={}] - Optional rendering configuration
  * @param {boolean} [options.eager] - Explicit eager loading override
- * @returns {string} HTML string representing the card anchor element
+ * @returns {string} HTML string representing the card article element
  */
 export function renderProjectCard(project, index = 0, options = {}) {
   if (!project) return '';
@@ -108,5 +110,5 @@ export function renderProjectCard(project, index = 0, options = {}) {
       ? 'Game trailer'
       : 'Creative campaign';
 
-  return `<a class="project-card" href="/work/${escapeHtml(project.slug)}" data-category="${escapeHtml(project.category)}"${project.video ? ` data-video="${escapeHtml(project.video)}"` : ''}><div class="project-cover"><img ${srcSetAttr}${sizesAttr}src="${escapeHtml(imgAttrs.src)}" alt="${escapeHtml(project.title)} — ${escapeHtml(project.category ? project.category.toLowerCase() : '')} creative" width="${imgAttrs.width}" height="${imgAttrs.height}" loading="${isEager ? 'eager' : 'lazy'}"${fetchPriorityAttr} decoding="async" /><span class="project-view">${icons.arrowUpRight(22)}</span>${project.video ? `<span class="video-label">${icons.play(12)} Watch trailer</span>` : ''}</div><div class="project-meta"><div><h3>${escapeHtml(project.title)}</h3><p>${categoryLabel}</p></div></div></a>`;
+  return `<article class="project-card" data-slug="${escapeHtml(project.slug)}" data-category="${escapeHtml(project.category)}"${project.video ? ` data-video="${escapeHtml(project.video)}"` : ''}><div class="project-cover"><img ${srcSetAttr}${sizesAttr}src="${escapeHtml(imgAttrs.src)}" alt="${escapeHtml(project.title)} — ${escapeHtml(project.category ? project.category.toLowerCase() : '')} creative" width="${imgAttrs.width}" height="${imgAttrs.height}" loading="${isEager ? 'eager' : 'lazy'}"${fetchPriorityAttr} decoding="async" />${project.video ? `<span class="video-label">${icons.play(12)} Watch trailer</span>` : ''}</div><div class="project-meta"><div><h3>${escapeHtml(project.title)}</h3><p>${categoryLabel}</p></div></div></article>`;
 }

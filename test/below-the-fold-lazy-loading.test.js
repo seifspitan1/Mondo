@@ -49,7 +49,6 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     it('Main header brand mark in all public entrypoints is not lazily loaded', () => {
       const entrypoints = [
         'index.html',
-        'work/project.html',
         'privacy/index.html'
       ];
       for (const entry of entrypoints) {
@@ -106,7 +105,7 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     });
 
     it('CTA decorative artwork across entrypoints declares loading="lazy"', () => {
-      const entrypoints = ['index.html', 'work/project.html'];
+      const entrypoints = ['index.html'];
       for (const entry of entrypoints) {
         const html = fs.readFileSync(path.join(publicDir, entry), 'utf8');
         const ctaMatch = html.match(/<div class="cta-art"[^>]*>([\s\S]*?)<\/div>/);
@@ -121,7 +120,6 @@ describe('MONDO Phase 5D-C.2D: Below-the-Fold Lazy Loading & Initial Image Reduc
     it('Footer brand mark declares loading="lazy" and oversized watermark is absent across all entrypoints', () => {
       const entrypoints = [
         'index.html',
-        'work/project.html',
         'privacy/index.html'
       ];
       for (const entry of entrypoints) {

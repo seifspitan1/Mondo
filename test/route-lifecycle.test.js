@@ -32,7 +32,6 @@ import {
 
 // Route Modules
 import * as homeEntry from '../public/js/home.js';
-import * as projectEntry from '../public/js/project.js';
 
 import { mountHome, unmountHome } from '../public/js/features/home/home-page.js';
 import { mountWork, unmountWork } from '../public/js/features/work/work-page.js';
@@ -304,13 +303,8 @@ describe('Route Lifecycle Contract Exports & Aliases', () => {
     assert.equal(homeEntry.unmount, homeEntry.unmountHome);
   });
 
-  it('Project entry and feature module export canonical mount and unmount', () => {
-    assert.equal(typeof projectEntry.mountProject, 'function');
-    assert.equal(typeof projectEntry.unmountProject, 'function');
-    assert.equal(typeof projectEntry.mount, 'function');
-    assert.equal(typeof projectEntry.unmount, 'function');
-    assert.equal(projectEntry.mount, projectEntry.mountProject);
-    assert.equal(projectEntry.unmount, projectEntry.unmountProject);
+  it('Retired project entry bundle file is removed (MAINTENANCE-04A-FIX-03)', () => {
+    assert.equal(existsSync(join(PUBLIC, 'js/project.js')), false);
   });
 });
 
@@ -324,11 +318,11 @@ describe('Central Readiness Extensions & Contracts', () => {
     assert.equal(DEP_STATES.CANCELLED, 'cancelled');
   });
 
-  it('ROUTE_READINESS_CONTRACTS covers active public routes without retired /start', () => {
+  it('ROUTE_READINESS_CONTRACTS covers active public routes without retired /start, /work, or /work/:slug', () => {
     const routes = Object.keys(ROUTE_READINESS_CONTRACTS);
     assert.ok(routes.includes('/'), 'Missing / contract');
-    assert.ok(routes.includes('/work'), 'Missing /work contract');
-    assert.ok(routes.includes('/work/:slug'), 'Missing /work/:slug contract');
+    assert.equal(routes.includes('/work'), false, '/work contract must be removed');
+    assert.equal(routes.includes('/work/:slug'), false, '/work/:slug contract must be removed');
     assert.equal(routes.includes('/start'), false, '/start contract must be removed');
     assert.ok(routes.includes('/privacy'), 'Missing /privacy contract');
 
@@ -340,11 +334,11 @@ describe('Central Readiness Extensions & Contracts', () => {
     }
   });
 
-  it('getRouteReadinessContract resolves static and dynamic routes with safe null fallback', () => {
+  it('getRouteReadinessContract resolves static active routes with safe null fallback', () => {
     assert.equal(getRouteReadinessContract('/').id, 'home');
-    assert.equal(getRouteReadinessContract('/work').id, 'work');
-    assert.equal(getRouteReadinessContract('/work/rainbow-orchard').id, 'project');
-    assert.equal(getRouteReadinessContract('/work/cat-battle').id, 'project');
+    assert.equal(getRouteReadinessContract('/work'), null);
+    assert.equal(getRouteReadinessContract('/work/rainbow-orchard'), null);
+    assert.equal(getRouteReadinessContract('/work/cat-battle'), null);
     assert.equal(getRouteReadinessContract('/start'), null);
     assert.equal(getRouteReadinessContract('/privacy').id, 'privacy');
     assert.equal(getRouteReadinessContract('/unknown-page'), null);
@@ -813,11 +807,8 @@ describe('Group D: Historical Phase 5C Preservation', () => {
     delete globalThis.window;
   });
 
-  it('G1-MINIMAL Geometry critical CSS remains intact in project.html', () => {
-    const html = readPublicFile('work/project.html');
-    const criticalCssMatch = html.match(/<style\s+id=["']mondo-pilot-critical-css["']>([\s\S]*?)<\/style>/i);
-    assert.ok(criticalCssMatch, '<style id="mondo-pilot-critical-css"> must exist');
-    assert.ok(criticalCssMatch[1].includes('max-width: 100%'), 'img max-width 100% rule must be present');
+  it('Retired public/work/project.html is absent (MAINTENANCE-04A-FIX-03)', () => {
+    assert.equal(existsSync(join(PUBLIC, 'work/project.html')), false);
   });
 
   it('D24-LIMITED standalone work/index.html archive and retired intro PNG prefetch hint are removed', () => {

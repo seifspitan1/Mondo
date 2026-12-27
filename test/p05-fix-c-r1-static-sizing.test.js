@@ -28,15 +28,12 @@ test('public/index.html contains zero static project cards and neutral loading p
   assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
 });
 
-test('public/work/index.html standalone archive is removed while shared project.html :empty shells remain intact', () => {
+test('standalone public/work/index.html archive and public/work/project.html detail page are removed (MAINTENANCE-04A-FIX-02/03)', () => {
   assert.equal(fs.existsSync(path.join(repoRoot, 'public/work/index.html')), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, 'public/work/project.html')), false);
 });
 
-test('P05-FIX-C media cache constants and project.html :empty shells remain intact', () => {
+test('P05-FIX-C media cache constants remain intact', () => {
   assert.equal(MEDIA_REDIRECT_CACHE_CONTROL, 'public, max-age=60, s-maxage=300');
   assert.equal(MEDIA_ERROR_CACHE_CONTROL, 'no-store');
-  const projectHtml = fs.readFileSync(path.join(repoRoot, 'public/work/project.html'), 'utf8');
-  for (const id of ['project-intro-wrap', 'project-media', 'project-story', 'explore-grid']) {
-    assert.ok(new RegExp(`id="${id}"></`).test(projectHtml), `#${id} must stay strictly empty`);
-  }
 });

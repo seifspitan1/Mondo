@@ -26,20 +26,22 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-function countAccessibleLinks(html) {
+function countAccessibleImages(html) {
   const ulBlocks = html.match(/<ul\b[^>]*data-marquee-primary="true"[^>]*>[\s\S]*?<\/ul>/g)
     || html.match(/<ul\b[^>]*class="thumbnail-marquee__group"[^>]*>[\s\S]*?<\/ul>/g)
     || [];
-  const hrefs = [];
+  const alts = [];
   for (const ul of ulBlocks) {
-    for (const m of ul.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g)) {
-      const tag = m[0];
-      assert.equal(tag.includes('tabindex="-1"'), false, 'Primary marquee link must remain keyboard-focusable');
-      assert.equal(tag.includes('aria-hidden="true"'), false, 'Primary marquee link must remain accessible');
-      hrefs.push(m[1]);
+    assert.equal(/<a\b/i.test(ul), false, 'Marquee cards must not render navigation links (FIX-03)');
+    assert.equal(/href=/i.test(ul), false, 'Marquee cards must not contain href attributes (FIX-03)');
+    assert.equal(/tabindex=/i.test(ul), false, 'Non-interactive marquee cards must not add tab stops (FIX-03)');
+    assert.equal(ul.includes('marquee-card__title'), false, 'Marquee cards must not render visible titles (FIX-03)');
+    for (const m of ul.matchAll(/<img\b[^>]*alt="([^"]*)"[^>]*>/g)) {
+      assert.ok(m[1].length > 0, 'Primary marquee image must carry meaningful alt text');
+      alts.push(m[1]);
     }
   }
-  return hrefs;
+  return alts;
 }
 
 describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
@@ -97,9 +99,9 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.deepEqual(topEnrich.map((p) => p.slug), ['cat-battle', 'dragon-escape']);
     assert.deepEqual(botEnrich.map((p) => p.slug), ['cosmic-egg', 'legendary-orchard', 'rainbow-orchard']);
 
-    // Verify rendered HTML still exposes strictly 5 unique accessible links
+    // Verify rendered HTML exposes strictly 5 unique accessible images with meaningful alt text
     const html5 = renderThumbnailMarqueeHtml(TEST_PROJECTS, { cycleRepeats: 1, eager: false });
-    const acc5 = countAccessibleLinks(html5);
+    const acc5 = countAccessibleImages(html5);
     assert.equal(acc5.length, 5);
     assert.equal(new Set(acc5).size, 5);
 
@@ -129,13 +131,16 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(computeCycleRepeats(1440, 0), 1);
   });
 
-  it('renders accessible unique links only, hides clones from keyboard/SR, and omits videos', () => {
+  it('renders non-navigating title-free thumbnails with accessible alt text, inert clones, and zero videos', () => {
     const html = renderThumbnailMarqueeHtml(TEST_PROJECTS, { cycleRepeats: 2, eager: false });
-    const accessible = countAccessibleLinks(html);
+    const accessible = countAccessibleImages(html);
     assert.equal(accessible.length, 5);
     assert.equal(new Set(accessible).size, 5);
 
     assert.equal(html.includes('<video'), false, 'Marquee must never embed or autoplay video elements');
+    assert.equal(/<a\b/i.test(html), false, 'Marquee must contain zero anchor links (FIX-03)');
+    assert.equal(html.includes('href='), false, 'Marquee must contain zero href attributes (FIX-03)');
+    assert.equal(html.includes('marquee-card__title'), false, 'Marquee must omit visible title elements (FIX-03)');
     assert.equal(html.includes('data-direction="left"'), true);
     assert.equal(html.includes('data-direction="right"'), true);
     assert.equal(html.includes('thumbnail-marquee__toggle'), false, 'Pause/Resume button must be completely removed (FIX-02)');
@@ -143,13 +148,13 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(html.includes('data-paused'), false, 'data-paused state attribute must be completely removed (FIX-02)');
     assert.equal(html.includes('aria-pressed='), false, 'No Pause/Resume aria-pressed button may exist in marquee markup');
 
-    // Every cloned link must remain clickable while inert to keyboard focus and assistive tech
-    const cloneLinks = html.match(/<div class="marquee-card" aria-hidden="true" data-marquee-clone="true"><a[^>]+>/g) || [];
-    assert.ok(cloneLinks.length > 0);
-    for (const tag of cloneLinks) {
-      assert.ok(tag.includes('tabindex="-1"'), `Clone link missing tabindex=-1: ${tag}`);
-      assert.ok(tag.includes('aria-hidden="true"'), `Clone link missing aria-hidden=true: ${tag}`);
-      assert.ok(tag.includes('href="/work/'), `Clone link must preserve real project href: ${tag}`);
+    // Every clone stays aria-hidden with empty alt and zero links/titles
+    const clones = html.match(/<div class="marquee-card" aria-hidden="true" data-marquee-clone="true">[\s\S]*?<\/div><\/div>/g) || [];
+    assert.ok(clones.length > 0);
+    for (const chunk of clones) {
+      assert.equal(chunk.includes('alt=""'), true, `Clone img missing empty alt: ${chunk}`);
+      assert.equal(/<a\b/i.test(chunk), false, `Clone must not render a link: ${chunk}`);
+      assert.equal(chunk.includes('marquee-card__title'), false, `Clone must not render a title: ${chunk}`);
     }
 
     // 1 thumbnail stays static with zero clones and no pause button
@@ -157,25 +162,29 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.equal(staticHtml.includes('data-marquee-mode="static"'), true);
     assert.equal(staticHtml.includes('data-marquee-clone="true"'), false);
     assert.equal(staticHtml.includes('thumbnail-marquee__toggle'), false);
-    assert.deepEqual(countAccessibleLinks(staticHtml), ['/work/rainbow-orchard']);
+    assert.deepEqual(countAccessibleImages(staticHtml), ['Rainbow Orchard — game thumbnail']);
 
-    // 2 thumbnails render one continuous moving row with zero pause button and strictly 2 accessible links
+    // 2 thumbnails render one continuous moving row with zero pause button and strictly 2 accessible images
     const twoHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 2), { cycleRepeats: 2 });
     assert.equal(twoHtml.includes('data-marquee-mode="marquee"'), true);
     assert.equal(twoHtml.includes('data-row-count="1"'), true);
     assert.equal(twoHtml.includes('data-direction="left"'), true);
     assert.equal(twoHtml.includes('data-direction="right"'), false);
     assert.equal(twoHtml.includes('thumbnail-marquee__toggle'), false);
-    assert.deepEqual(countAccessibleLinks(twoHtml), ['/work/rainbow-orchard', '/work/cat-battle']);
+    assert.deepEqual(countAccessibleImages(twoHtml), ['Rainbow Orchard — game thumbnail', 'Cat Battles — game thumbnail']);
 
-    // 3 thumbnails render one continuous moving row with strictly 3 accessible links
+    // 3 thumbnails render one continuous moving row with strictly 3 accessible images
     const threeHtml = renderThumbnailMarqueeHtml(TEST_PROJECTS.slice(0, 3), { cycleRepeats: 2 });
     assert.equal(threeHtml.includes('data-marquee-mode="marquee"'), true);
     assert.equal(threeHtml.includes('data-row-count="1"'), true);
-    assert.deepEqual(countAccessibleLinks(threeHtml), ['/work/rainbow-orchard', '/work/cat-battle', '/work/cosmic-egg']);
+    assert.deepEqual(countAccessibleImages(threeHtml), [
+      'Rainbow Orchard — game thumbnail',
+      'Cat Battles — game thumbnail',
+      'The Cosmic Upgrade — game thumbnail'
+    ]);
   });
 
-  it('reuses responsive WebP srcset, escapes untrusted titles, and keeps lazy loading default', () => {
+  it('reuses responsive WebP srcset, escapes untrusted alt text, omits visible titles, and keeps lazy loading default', () => {
     const xssProject = {
       ...TEST_PROJECTS[0],
       title: 'Test <img src=x onerror=alert(1)>'
@@ -185,12 +194,14 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.ok(cardHtml.includes(`sizes="${MARQUEE_CARD_SIZES}"`));
     assert.ok(cardHtml.includes('loading="lazy"'));
     assert.ok(cardHtml.includes('decoding="async"'));
-    assert.equal(cardHtml.includes('<img src=x'), false, 'Project title must be HTML-escaped');
-    assert.ok(cardHtml.includes('&lt;img src=x'));
+    assert.equal(cardHtml.includes('<img src=x'), false, 'Project title in alt must be HTML-escaped');
+    assert.ok(cardHtml.includes('alt="Test &lt;img src=x'));
+    assert.equal(cardHtml.includes('marquee-card__title'), false);
+    assert.equal(cardHtml.includes('href='), false);
 
     const cloneHtml = renderMarqueeCard(TEST_PROJECTS[0], { isClone: true, eager: false });
     assert.ok(cloneHtml.includes('alt=""'));
-    assert.ok(cloneHtml.includes('tabindex="-1"'));
+    assert.equal(/<a\b/i.test(cloneHtml), false);
   });
 
   it('produces deterministic signatures reflecting edits, ordering, and visibility', () => {
@@ -210,7 +221,7 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.notEqual(buildMarqueeSignature(hidden), sigA);
   });
 
-  it('guards onFocusIn against pointer/clone jumps, removes Pause button/state completely, and removes work.bundle', () => {
+  it('removes Pause button/state, links, titles, focus handlers, and retired bundles cleanly', () => {
     const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/style.css'), 'utf8');
     const marqueeCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/components/thumbnail-marquee.css'), 'utf8');
     const marqueeJs = fs.readFileSync(path.join(ROOT_DIR, 'public/js/features/work/thumbnail-marquee.js'), 'utf8');
@@ -219,20 +230,23 @@ describe('MAINTENANCE-04A — Cinematic Thumbnail Marquee', () => {
     assert.match(styleCss, /@import\s+['"]\.\/components\/thumbnail-marquee\.css['"];/);
     assert.ok(marqueeCss.includes('translate3d('));
     assert.ok(marqueeCss.includes('@media (prefers-reduced-motion: reduce)'));
-    assert.ok(marqueeCss.includes(':where('), 'Running rule must use :where() so row :hover/:focus-within pause wins');
-    assert.ok(marqueeCss.includes(':has(.marquee-card__link:focus-visible)'), 'Mask lift must apply only on keyboard focus-visible');
+    assert.ok(marqueeCss.includes(':where('), 'Running rule must use :where() so row :hover pause wins');
+    assert.ok(marqueeCss.includes('cursor: default;'), 'Non-navigating thumbnails must use default cursor');
     assert.ok(marqueeCss.includes('touch-action: pan-y pinch-zoom;'));
     assert.ok(marqueeCss.includes('--marquee-speed: 30;'));
+    assert.equal(marqueeCss.includes('marquee-card__link'), false, 'Link styles must be removed');
+    assert.equal(marqueeCss.includes('marquee-card__title'), false, 'Title styles must be removed');
     assert.equal(marqueeCss.includes('thumbnail-marquee__toggle'), false, 'Pause toggle CSS must be removed');
     assert.equal(marqueeCss.includes('thumbnail-marquee__controls'), false, 'Pause controls CSS must be removed');
     assert.equal(marqueeCss.includes('data-paused'), false, 'data-paused CSS selector must be removed');
+    assert.equal(marqueeJs.includes('marquee-card__link'), false, 'Link markup/handler must be removed');
+    assert.equal(marqueeJs.includes('marquee-card__title'), false, 'Title markup must be removed');
+    assert.equal(marqueeJs.includes('onFocusIn'), false, 'Navigation-only focus handler must be removed');
     assert.equal(marqueeJs.includes('thumbnail-marquee__toggle'), false, 'Pause toggle markup/handler must be removed');
     assert.equal(marqueeJs.includes('userPaused'), false, 'Unused userPaused state must be removed');
     assert.equal(marqueeJs.includes('data-paused'), false, 'data-paused attribute must be removed');
-    assert.ok(marqueeJs.includes('lastInputWasPointer'), 'onFocusIn must guard against pointer-triggered focus jumps');
-    assert.ok(marqueeJs.includes("link.closest('[data-marquee-clone=\"true\"]')"), 'onFocusIn must ignore cloned links');
-    assert.ok(marqueeJs.includes('isKeyboardFocusVisible'), 'onFocusIn must verify :focus-visible before repositioning');
     assert.equal(filterJs.includes('thumbnail-marquee'), false, 'Shared filter.js must not statically import marquee code');
     assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/dist/js/work.bundle.js')), false, 'Removed archive work.bundle.js must not exist');
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/dist/js/project.bundle.js')), false, 'Removed detail project.bundle.js must not exist');
   });
 });

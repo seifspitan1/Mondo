@@ -97,9 +97,9 @@ test('Phase 5B.3A Removal: site.js is clean native navigation with no transition
 test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session keys', () => {
   const htmlPages = [
     path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
     path.join(rootDir, 'public', 'privacy', 'index.html')
   ];
+  assert.equal(fs.existsSync(path.join(rootDir, 'public', 'work', 'project.html')), false);
 
   for (const pagePath of htmlPages) {
     const content = fs.readFileSync(pagePath, 'utf8');
@@ -340,7 +340,6 @@ test('Pure Crossfade: only approved public routes can transition', () => {
   const supported = [
     '/',
     '/index.html',
-    '/work/sample-project',
     '/privacy/'
   ];
 
@@ -361,6 +360,7 @@ test('Pure Crossfade: only approved public routes can transition', () => {
     '/work',
     '/work/',
     '/work/project.html',
+    '/work/sample-project',
     '/work/admin',
     '/work/x/y'
   ];
@@ -379,8 +379,13 @@ test('Pure Crossfade: only approved public routes can transition', () => {
   );
 
   assert.equal(
-    isEligibleCrossfadePair('/', '/work/project-one'),
+    isEligibleCrossfadePair('/', '/privacy'),
     true
+  );
+
+  assert.equal(
+    isEligibleCrossfadePair('/', '/work/project-one'),
+    false
   );
 
   assert.equal(
@@ -446,12 +451,13 @@ test('Pure Crossfade: same-document links are not cross-page transitions', async
         );
       }
 
-      for (const href of ['/privacy', '/work/sample-project']) {
+      for (const href of ['/privacy']) {
         const anchor = makeAnchor(href);
 
         assert.equal(isSameDocumentLink(anchor), false);
         assert.equal(isEligibleCrossfadeLink(anchor), true);
       }
+      assert.equal(isEligibleCrossfadeLink(makeAnchor('/work/sample-project')), false);
     }
   );
 
@@ -480,21 +486,7 @@ test('Pure Crossfade: same-document links are not cross-page transitions', async
 
       assert.equal(
         isEligibleCrossfadeLink(makeAnchor('/work/sample-project')),
-        true
-      );
-    }
-  );
-
-  await withLocation(
-    new URL('/work/sample-project', 'http://localhost:3005'),
-    () => {
-      assert.equal(
-        isEligibleCrossfadeLink(makeAnchor('/privacy')),
-        true
-      );
-      assert.equal(
-        isEligibleCrossfadeLink(makeAnchor('/#work')),
-        true
+        false
       );
     }
   );

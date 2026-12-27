@@ -109,12 +109,9 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
       assert.ok(content.includes('decoding="sync"'), 'Must preserve decoding="sync" on critical hero');
     });
 
-    it('project.bundle.js contains compiled DB-metadata responsive image logic', () => {
+    it('project.bundle.js is removed with retired /work/:slug project detail page (MAINTENANCE-04A-FIX-03)', () => {
       const bundlePath = path.join(publicDir, 'dist', 'js', 'project.bundle.js');
-      assert.ok(fs.existsSync(bundlePath), 'project.bundle.js must exist');
-      const bundleContent = fs.readFileSync(bundlePath, 'utf8');
-      assert.ok(bundleContent.includes('isDynamicResponsive'), 'project.bundle.js must contain buildProjectImageAttrs logic');
-      assert.ok(bundleContent.includes('min(53vw, 683px)'), 'project.bundle.js must contain DYNAMIC_DETAIL_SIZES');
+      assert.equal(fs.existsSync(bundlePath), false, 'project.bundle.js must be removed');
     });
   });
 
@@ -175,7 +172,6 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
   describe('5. HTML Entrypoint Image Intrinsic Dimensions & Decoding', () => {
     const entrypoints = [
       'index.html',
-      'work/project.html',
       'privacy/index.html'
     ];
 

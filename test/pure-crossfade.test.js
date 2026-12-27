@@ -27,20 +27,20 @@ test('Normalizes public routes', () => {
 });
 
 test('Accepts supported public routes', () => {
-    for (const path of ['/', '/privacy', '/work/rainbow-orchard']) {
+    for (const path of ['/', '/privacy']) {
         assert.equal(isSupportedCrossfadeRoute(path), true);
     }
 });
 
 test('Rejects excluded routes', () => {
-    for (const path of ['/admin', '/api/v1/load', '/assets/logo.png', '/work', '/work/', '/work/project.html']) {
+    for (const path of ['/admin', '/api/v1/load', '/assets/logo.png', '/work', '/work/', '/work/project.html', '/work/rainbow-orchard']) {
         assert.equal(isSupportedCrossfadeRoute(path), false);
     }
 });
 
 test('Validates cross-page navigation', () => {
     assert.equal(isEligibleCrossfadePair('/', '/privacy'), true);
-    assert.equal(isEligibleCrossfadePair('/', '/work/rainbow-orchard'), true);
+    assert.equal(isEligibleCrossfadePair('/', '/work/rainbow-orchard'), false);
     assert.equal(isEligibleCrossfadePair('/privacy', '/privacy/'), false);
     assert.equal(isEligibleCrossfadePair('/admin', '/privacy'), false);
     assert.equal(isEligibleCrossfadePair('/', '/work'), false);

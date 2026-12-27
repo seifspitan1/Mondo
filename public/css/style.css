@@ -46,7 +46,7 @@
    ----------------------------------------------------------------------------- */
 @import './pages/home.css';
 @import './pages/work.css';
-@import './pages/project.css';
+/* ./pages/project.css removed in MAINTENANCE-04A-FIX-03 */
 @import './pages/privacy.css';
 @import './pages/admin.css';
 

@@ -53,11 +53,11 @@ test('P0 Project Routing Regression: vercel.json cleanUrls & rewrite contract', 
   assert.ok(sitemapRewrite, 'Rewrite rule for /sitemap.xml must exist');
   assert.equal(sitemapRewrite.destination, '/api/seo?__seo_route=sitemap');
 
-  // Verify clean URL target exists on disk in public and standalone archive is removed
-  const targetHtmlPath = path.join(rootDir, 'public', 'work', 'project.html');
-  assert.ok(
-    fs.existsSync(targetHtmlPath),
-    'Clean URL /work/project must correspond to public/work/project.html on disk'
+  // Verify retired standalone archive and project detail HTML are removed on disk
+  assert.equal(
+    fs.existsSync(path.join(rootDir, 'public', 'work', 'project.html')),
+    false,
+    'Retired project detail HTML must remain removed (MAINTENANCE-04A-FIX-03)'
   );
   assert.equal(
     fs.existsSync(path.join(rootDir, 'public', 'work', 'index.html')),
@@ -186,45 +186,21 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
   });
 
   for (const slug of VALID_PROJECT_SLUGS) {
-    const fixture = TEST_PROJECTS.find((p) => p.slug === slug);
-    await t.test(`Route /work/${slug} delivers Project Details HTML with project-specific SEO metadata, NOT Homepage`, async () => {
-      const res = await fetch(`${baseUrl}/work/${slug}`);
-      assert.equal(res.status, 200, `HTTP status must be 200 for /work/${slug}`);
-      assert.match(res.headers.get('content-type'), /text\/html/);
-
-      const html = await res.text();
-
-      // Document identity & SEO metadata assertions
-      assert.match(html, new RegExp(`<title>${fixture.title} — MONDO<\\/title>`), 'Page title must match project title');
-      assert.match(html, new RegExp(`<link rel="canonical" href="https://www\\.mondo-studio\\.org/work/${slug}" />`));
-      assert.match(html, /id="project-main"/, 'Must contain #project-main container');
-      assert.match(html, /id="project-intro-wrap"/, 'Must contain #project-intro-wrap');
-      assert.match(html, /id="project-media"/, 'Must contain #project-media');
-      assert.match(html, /id="project-story"/, 'Must contain #project-story');
-      assert.match(html, /id="explore-grid"/, 'Must contain #explore-grid');
-      assert.match(html, /src="\/dist\/js\/project\.bundle\.js"/, 'Must load compiled project.bundle.js module');
-
-      // STRICT NEGATIVE ASSERTIONS: Must NEVER contain Homepage Hero
-      assert.doesNotMatch(html, /Make your<br \/>game the<br \/><span>next click\.<\/span>/, 'Must NOT contain Homepage hero headline');
-      assert.doesNotMatch(html, /class="hero"/, 'Must NOT contain Homepage .hero class');
-      assert.doesNotMatch(html, /src="\/(?:dist\/)?js\/home(?:\.bundle)?\.js"/, 'Must NOT load home.js or home.bundle.js');
+    await t.test(`Legacy route /work/${slug} permanently redirects (301) to /#work`, async () => {
+      const res = await fetch(`${baseUrl}/work/${slug}`, { redirect: 'manual' });
+      assert.equal(res.status, 301, `HTTP status must be 301 for published legacy /work/${slug}`);
+      assert.equal(res.headers.get('location'), '/#work');
+      assert.doesNotMatch(res.headers.get('content-type') || '', /text\/html/);
     });
   }
 
-  await t.test('Unknown project slug returns HTTP 404 with Project Details template (noindex), NOT Homepage', async () => {
-    const res = await fetch(`${baseUrl}/work/non-existent-mystery-slug-xyz`);
+  await t.test('Unknown project slug returns genuine HTTP 404 (noindex, no-store), NOT HTML page or redirect', async () => {
+    const res = await fetch(`${baseUrl}/work/non-existent-mystery-slug-xyz`, { redirect: 'manual' });
     assert.equal(res.status, 404);
-    assert.match(res.headers.get('content-type'), /text\/html/);
     assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
-
-    const html = await res.text();
-    assert.match(html, /<title>Project not found — MONDO<\/title>/);
-    assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/);
-    assert.doesNotMatch(html, /rel="canonical"/i);
-    assert.match(html, /id="project-main"/);
-    assert.match(html, /id="project-error-host"/);
-    assert.doesNotMatch(html, /Make your<br \/>game the<br \/><span>next click\.<\/span>/);
-    assert.doesNotMatch(html, /src="\/(?:dist\/)?js\/home(?:\.bundle)?\.js"/);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const body = await res.text();
+    assert.doesNotMatch(body, /<!doctype html/i);
   });
 
   await t.test('Non-project routes retain their expected document identities', async () => {

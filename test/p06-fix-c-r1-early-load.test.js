@@ -187,70 +187,12 @@ describe('P06-FIX-C-R1 early load bootstrap & single-request reuse', () => {
     assert.deepEqual(res2.projects, []);
   });
 
-  it('work/project.html contains safe bootstrap script; index.html & admin/index.html do not; work/index.html is removed', async () => {
+  it('active HTML entrypoints contain zero inline __MONDO_EARLY_LOAD__ bootstrap scripts after FIX-03 removal of work/project.html', () => {
     assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/index.html')), false);
-    const projScript = extractEarlyBootstrap('public/work/project.html');
-    assert.ok(projScript, 'work/project.html must include early bootstrap');
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/project.html')), false);
     assert.equal(extractEarlyBootstrap('public/index.html'), null, 'Home hero must stay uncontended');
+    assert.equal(extractEarlyBootstrap('public/privacy/index.html'), null, 'Privacy must stay free of inline bootstrap');
     assert.equal(extractEarlyBootstrap('public/admin/index.html'), null, 'Admin must not load public catalog');
-
-    // No hardcoded project titles/slugs/URLs inside inline bootstrap script
-    assert.doesNotMatch(projScript, /rainbow-orchard|cat-battle|cosmic-egg|dragon-escape|legendary-orchard|Rainbow Orchard/i);
-
-    // Partial, 503, rejected, and unsafe/query URLs produce ZERO image preloads on /work/:slug
-    const unsafeResponses = [
-      makeResponse({ body: { ok: true, projectsStatus: 'partial', projects: [TEST_PROJECTS[0]] } }),
-      makeResponse({ ok: false, status: 503, body: { ok: false, code: 'PROJECTS_UNAVAILABLE' } }),
-      makeResponse({ body: '{broken-json' }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: '/assets/../secret.webp' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: '/assets/%2e%2e/secret.webp' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: '/media/nested/file.webp' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'https://user:pass@cdn.example.com/a.webp' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'https://cdn.example.com/a.webp?token=secret' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'javascript:alert(1)' }] } }),
-      makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'http://insecure.example.com/a.webp' }] } })
-    ];
-    for (const badRes of unsafeResponses) {
-      const rDetail = await runBootstrap({ script: projScript, pathname: '/work/rainbow-orchard', response: badRes.clone() });
-      assert.equal(rDetail.appended.length, 0, 'Unsafe or non-complete detail response must not preload');
-    }
-
-    const rCommaDetail = await runBootstrap({
-      script: projScript,
-      pathname: '/work/rainbow-orchard',
-      response: makeResponse({ body: { ok: true, projects: [{ ...TEST_PROJECTS[0], image: 'https://cdn.example.com/a.webp,bad' }] } })
-    });
-    assert.equal(rCommaDetail.appended.length, 1);
-    assert.equal(rCommaDetail.appended[0].getAttribute('imagesrcset'), null);
-    assert.equal(rCommaDetail.appended[0].href, 'https://cdn.example.com/a.webp,bad');
-
-    const rRej = await runBootstrap({ script: projScript, pathname: '/work/rainbow-orchard', shouldReject: true });
-    assert.equal(rRej.appended.length, 0);
-    assert.ok(rRej.win.__MONDO_EARLY_LOAD__);
-
-    // Detail bootstrap preloads matching non-video slug with DYNAMIC_DETAIL_SIZES; skips video & missing slug
-    const dOk = await runBootstrap({
-      script: projScript,
-      pathname: '/work/dragon-escape',
-      response: makeResponse({ body: { ok: true, projects: TEST_SIX_PROJECTS } })
-    });
-    assert.equal(dOk.appended.length, 1);
-    assert.equal(dOk.appended[0].getAttribute('imagesizes'), DYNAMIC_DETAIL_SIZES);
-    assert.equal(dOk.appended[0].getAttribute('imagesrcset'), '/assets/dragon-escape-small.webp 800w, /assets/dragon-escape.webp 1600w');
-
-    const dVid = await runBootstrap({
-      script: projScript,
-      pathname: '/work/testtest',
-      response: makeResponse({ body: { ok: true, projects: TEST_SIX_PROJECTS } })
-    });
-    assert.equal(dVid.appended.length, 0, 'Video hero must not preload image');
-
-    const dMiss = await runBootstrap({
-      script: projScript,
-      pathname: '/work/missing-slug',
-      response: makeResponse({ body: { ok: true, projects: TEST_SIX_PROJECTS } })
-    });
-    assert.equal(dMiss.appended.length, 0);
   });
 
   it('sets fetchpriority="high" strictly on the first eager /work card and never on Home or cards 2+', () => {
