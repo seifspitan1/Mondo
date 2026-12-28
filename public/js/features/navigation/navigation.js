@@ -196,9 +196,6 @@ export function initNavigation({ root = document } = {}) {
     window.addEventListener('pageshow', (e) => { if (e?.persisted) clearContactHighlight(); });
   }
 
-  const yearEl = findEl('footer-year', root);
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
   if (typeof window !== 'undefined' && window.location.hash) {
     const cl = document.documentElement.classList;
     if (!cl.contains('has-intro') && !cl.contains('is-quiet-mark-inbound')) {
