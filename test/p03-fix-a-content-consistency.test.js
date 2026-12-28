@@ -609,8 +609,9 @@ describe('MONDO P03-FIX-A — Public Content Consistency', () => {
       assert.match(footer, /<img src="\/assets\/mondo-mark\.webp" alt="MONDO Mark" class="brand-mark" width="54" height="74"/);
       assert.match(footer, /<img src="\/assets\/mondo-wordmark\.svg" alt="MONDO" class="brand-wordmark" width="170" height="36"/);
       assert.match(footer, /<a class="footer-privacy-link" href="\/privacy">Privacy<\/a>/);
-      assert.match(footer, /© <span id="footer-year">2026<\/span> MONDO/);
-      assert.match(footer, /Crafted by <span class="footer-credit__author"\s+data-developer-credit>Spitan<\/span>/);
+      assert.match(footer, /© <span id="footer-year">2027<\/span> MONDO/);
+      assert.match(footer, /Developed by <a class="footer-credit__author" data-developer-credit href="https:\/\/x\.com\/Spitan176" target="_blank" rel="noopener noreferrer">Spitan<\/a>/);
+      assert.doesNotMatch(footer, /Crafted by/i);
     }
 
     const indexHtml = fs.readFileSync(path.join(rootDir, 'public/index.html'), 'utf8');
