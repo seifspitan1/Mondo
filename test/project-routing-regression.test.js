@@ -208,7 +208,9 @@ test('P0 Project Routing Regression: Express server route-to-document delivery',
     const homeRes = await fetch(`${baseUrl}/`);
     assert.equal(homeRes.status, 200);
     const homeHtml = await homeRes.text();
-    assert.match(homeHtml, /<title>MONDO \| Roblox Thumbnails &amp; Trailers<\/title>/);
+    assert.match(homeHtml, /<title>MONDO<\/title>/);
+    assert.match(homeHtml, /<meta property="og:title" content="MONDO \| Roblox Thumbnails &amp; Trailers" \/>/);
+    assert.match(homeHtml, /<meta name="twitter:title" content="MONDO \| Roblox Thumbnails &amp; Trailers" \/>/);
     assert.match(homeHtml, /src="\/dist\/js\/home\.bundle\.js"/);
 
     // Legacy standalone /work archive redirects permanently to /#work (preserving query params)
