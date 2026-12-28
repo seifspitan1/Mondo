@@ -1,45 +1,17 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getPublishedProjectsForSeo } from '../src/services/project.service.js';
 import {
   isValidProjectSlug,
-  buildProjectHeadMarkup,
-  buildStatusHeadMarkup,
-  injectProjectHeadMarkup,
   buildSitemapXml
 } from '../src/utils/seo.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 export const SEO_READ_TIMEOUT_MS = 5000;
-const PUBLIC_CACHE_CONTROL = 'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
+const PUBLIC_REDIRECT_CACHE_CONTROL = 'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
 const SITEMAP_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
 const NO_STORE = 'no-store';
 const NOINDEX_ROBOTS = 'noindex, nofollow';
 
 const INTERNAL_ROUTE_KEY = '__seo_route';
 const INTERNAL_SLUG_KEY = '__seo_slug';
-
-let cachedProjectTemplate = null;
-
-function readProjectTemplate() {
-  if (cachedProjectTemplate !== null) {
-    return cachedProjectTemplate;
-  }
-  const candidates = [
-    path.resolve(__dirname, '..', 'public', 'work', 'project.html'),
-    path.resolve(process.cwd(), 'public', 'work', 'project.html')
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      cachedProjectTemplate = fs.readFileSync(candidate, 'utf8');
-      return cachedProjectTemplate;
-    }
-  }
-  throw new Error('Project HTML template could not be located.');
-}
 
 function sendBody(req, res, statusCode, body) {
   res.status(statusCode);
@@ -60,18 +32,35 @@ function enforceReadMethod(req, res) {
   return false;
 }
 
-function sendSitemapUnavailable(req, res) {
-  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', NO_STORE);
-  res.setHeader('Retry-After', '60');
-  return sendBody(req, res, 503, 'Sitemap temporarily unavailable.');
-}
-
 function sendNotFoundPlain(req, res) {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Cache-Control', NO_STORE);
   res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
   return sendBody(req, res, 404, 'Not found.');
+}
+
+function sendProjectUnavailablePlain(req, res) {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', NO_STORE);
+  res.setHeader('Retry-After', '60');
+  res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
+  return sendBody(req, res, 503, 'Project lookup temporarily unavailable.');
+}
+
+function buildPreservedRedirectLocation(req) {
+  let preservedSearch = '';
+  if (typeof req?.url === 'string' && req.url.includes('?')) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      parsed.searchParams.delete(INTERNAL_ROUTE_KEY);
+      parsed.searchParams.delete(INTERNAL_SLUG_KEY);
+      const s = parsed.searchParams.toString();
+      if (s) preservedSearch = `?${s}`;
+    } catch {
+      preservedSearch = '';
+    }
+  }
+  return preservedSearch ? `/${preservedSearch}#work` : '/#work';
 }
 
 /**
@@ -101,51 +90,25 @@ async function loadWithTimeout(loadPublishedProjects, timeoutMs) {
 }
 
 /**
- * Handles GET/HEAD /sitemap.xml using the authoritative published-project database source.
- * Fails closed with 503 on database unavailability, timeout, or partial/corrupt catalogs
- * so incomplete sitemaps are never served as authoritative.
+ * Handles GET/HEAD /sitemap.xml returning strictly the active public pages
+ * (`/` and `/privacy`). Retired /work archive, /work/:slug project URLs, and
+ * homepage fragments are excluded (MAINTENANCE-04A-FIX-03).
  */
-export async function handleSitemapRequest(
-  req,
-  res,
-  { loadPublishedProjects = getPublishedProjectsForSeo, timeoutMs = SEO_READ_TIMEOUT_MS } = {}
-) {
+export async function handleSitemapRequest(req, res) {
   if (!enforceReadMethod(req, res)) return;
-
-  let result;
-  try {
-    result = await loadWithTimeout(loadPublishedProjects, timeoutMs);
-  } catch (err) {
-    console.warn('SEO sitemap unavailable:', err?.code || 'PROJECTS_UNAVAILABLE');
-    return sendSitemapUnavailable(req, res);
-  }
-
-  if (!result || result.status !== 'complete' || !Array.isArray(result.projects)) {
-    console.warn('SEO sitemap suppressed for incomplete catalog:', result?.status || 'invalid');
-    return sendSitemapUnavailable(req, res);
-  }
-
-  const xml = buildSitemapXml(result.projects);
+  const xml = buildSitemapXml();
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', SITEMAP_CACHE_CONTROL);
   return sendBody(req, res, 200, xml);
 }
 
-function sendProjectStatusHtml(req, res, statusCode, { title, description, retryAfter = null, templateHtml }) {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', NO_STORE);
-  res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
-  if (retryAfter !== null) {
-    res.setHeader('Retry-After', String(retryAfter));
-  }
-  const html = injectProjectHeadMarkup(templateHtml, buildStatusHeadMarkup({ title, description }));
-  return sendBody(req, res, statusCode, html);
-}
-
 /**
- * Handles GET/HEAD /work/:slug returning project-specific metadata in the initial HTTP
- * HTML response, HTTP 404 for confirmed missing/unpublished slugs, and HTTP 503 when the
- * database is unavailable, times out, or catalog completeness cannot be confirmed.
+ * Handles legacy GET/HEAD /work/:slug requests after public project detail pages
+ * were retired (MAINTENANCE-04A-FIX-03):
+ * - Confirmed valid published project -> permanent 301 redirect to /#work
+ *   (preserving non-internal query parameters)
+ * - Confirmed missing, invalid, or unpublished slug -> genuine 404 (noindex, no-store)
+ * - Database unavailable, timeout, or partial catalog -> 503 (Retry-After: 60, noindex)
  */
 export async function handleProjectDocumentRequest(
   req,
@@ -153,51 +116,25 @@ export async function handleProjectDocumentRequest(
   rawSlug,
   {
     loadPublishedProjects = getPublishedProjectsForSeo,
-    getTemplate = readProjectTemplate,
     timeoutMs = SEO_READ_TIMEOUT_MS
   } = {}
 ) {
   if (!enforceReadMethod(req, res)) return;
 
-  let templateHtml;
-  try {
-    templateHtml = getTemplate();
-  } catch (err) {
-    console.error('SEO project template error:', err?.message || err);
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', NO_STORE);
-    res.setHeader('X-Robots-Tag', NOINDEX_ROBOTS);
-    return sendBody(req, res, 500, 'Internal Server Error');
-  }
-
   if (typeof rawSlug !== 'string' || !isValidProjectSlug(rawSlug)) {
-    return sendProjectStatusHtml(req, res, 404, {
-      title: 'Project not found — MONDO',
-      description: 'The project you are looking for does not exist or has been moved.',
-      templateHtml
-    });
+    return sendNotFoundPlain(req, res);
   }
 
   let result;
   try {
     result = await loadWithTimeout(loadPublishedProjects, timeoutMs);
   } catch (err) {
-    console.warn('SEO project lookup unavailable:', err?.code || 'PROJECTS_UNAVAILABLE');
-    return sendProjectStatusHtml(req, res, 503, {
-      title: 'Unable to load project — MONDO',
-      description: 'Portfolio projects are temporarily unavailable. Please try again shortly.',
-      retryAfter: 60,
-      templateHtml
-    });
+    console.warn('SEO legacy project redirect lookup unavailable:', err?.code || 'PROJECTS_UNAVAILABLE');
+    return sendProjectUnavailablePlain(req, res);
   }
 
   if (!result || !Array.isArray(result.projects) || (result.status !== 'complete' && result.status !== 'partial')) {
-    return sendProjectStatusHtml(req, res, 503, {
-      title: 'Unable to load project — MONDO',
-      description: 'Portfolio projects are temporarily unavailable. Please try again shortly.',
-      retryAfter: 60,
-      templateHtml
-    });
+    return sendProjectUnavailablePlain(req, res);
   }
 
   const project = result.projects.find((p) => p && p.published === true && p.slug === rawSlug) || null;
@@ -205,24 +142,16 @@ export async function handleProjectDocumentRequest(
   if (!project) {
     if (result.status === 'partial') {
       // Do not emit a confirmed 404 when invalid database rows prevented a complete catalog scan.
-      return sendProjectStatusHtml(req, res, 503, {
-        title: 'Unable to load project — MONDO',
-        description: 'Portfolio projects are temporarily unavailable. Please try again shortly.',
-        retryAfter: 60,
-        templateHtml
-      });
+      return sendProjectUnavailablePlain(req, res);
     }
-    return sendProjectStatusHtml(req, res, 404, {
-      title: 'Project not found — MONDO',
-      description: 'The project you are looking for does not exist or has been moved.',
-      templateHtml
-    });
+    return sendNotFoundPlain(req, res);
   }
 
-  const html = injectProjectHeadMarkup(templateHtml, buildProjectHeadMarkup(project));
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', result.status === 'complete' ? PUBLIC_CACHE_CONTROL : NO_STORE);
-  return sendBody(req, res, 200, html);
+  const location = buildPreservedRedirectLocation(req);
+  res.setHeader('Location', location);
+  res.setHeader('Cache-Control', result.status === 'complete' ? PUBLIC_REDIRECT_CACHE_CONTROL : NO_STORE);
+  res.status(301);
+  return res.end();
 }
 
 /**
@@ -291,8 +220,8 @@ export function resolveSeoDispatch(req) {
 }
 
 /**
- * Single Vercel Serverless Function entry point serving /sitemap.xml and /work/:slug
- * (keeps total serverless function count at 12, matching the Hobby-plan limit).
+ * Single Vercel Serverless Function entry point serving /sitemap.xml and legacy /work/:slug
+ * reconciliation (keeps total serverless function count at 12, matching the Hobby-plan limit).
  */
 export default async function handler(req, res, deps) {
   const target = resolveSeoDispatch(req);

@@ -12,7 +12,13 @@ import {
   isValidDiscordContactUrl,
   updateCentralDiscordCta
 } from '../public/js/features/home/home-page.js';
-import { scrollToAnchor } from '../public/js/features/navigation/navigation.js';
+import {
+  CONTACT_HIGHLIGHT_CLASS,
+  CONTACT_HIGHLIGHT_MS,
+  clearContactHighlight,
+  scrollToAnchor,
+  triggerContactHighlight
+} from '../public/js/features/navigation/navigation.js';
 
 const ROOT_DIR = process.cwd();
 
@@ -75,8 +81,6 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
   it('3. Reconnects every former inert CTA across static HTML and dynamic JS renderers with zero inert leftovers', () => {
     const publicFiles = [
       'public/index.html',
-      'public/work/index.html',
-      'public/work/project.html',
       'public/privacy/index.html',
       'public/css/base/typography.css',
       'public/css/components/buttons.css',
@@ -94,11 +98,7 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
     const homeLinks = indexHtml.match(/href="\/?#contact-mondo"/g) || [];
     assert.equal(homeLinks.length, 2, 'Homepage must have 2 static #contact-mondo CTA anchors (FAQ, CTA banner; 3 package CTAs render dynamically after P09-FIX-D authoritative hydration)');
 
-    const workHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/work/index.html'), 'utf8');
-    assert.equal((workHtml.match(/href="\/#contact-mondo"/g) || []).length, 1);
-
-    const projectHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/work/project.html'), 'utf8');
-    assert.equal((projectHtml.match(/href="\/#contact-mondo"/g) || []).length, 1);
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/work/project.html')), false);
 
     const privacyHtml = fs.readFileSync(path.join(ROOT_DIR, 'public/privacy/index.html'), 'utf8');
     assert.equal((privacyHtml.match(/href="\/#contact-mondo"/g) || []).length, 0);
@@ -123,7 +123,7 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
       trackEvent: () => {}
     });
     assert.doesNotMatch(intro.innerHTML, /href="\/start|data-cta-inert/);
-    assert.match(intro.innerHTML, /<a href="\/work" class="back-link">/);
+    assert.match(intro.innerHTML, /<a href="\/#work" class="back-link">/);
 
     // Dynamic work empty state CTA
     const emptyHtml = renderWorkEmptyState('Trailers');
@@ -164,11 +164,29 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
     assert.match(container.innerHTML, /<a class="contact-discord-btn" href="https:\/\/discord\.gg\/mondo-official" target="_blank" rel="noopener noreferrer" data-contact-destination="discord">/);
   });
 
-  it('5. scrollToAnchor offsets #contact-mondo below sticky header + clearance and honors reduced motion', () => {
+  it('5. scrollToAnchor centers #contact-mondo with header/boundary guards and restores temporary 1200ms highlight lifecycle', async () => {
     let scrolledTo = null;
+    const classes = new Set();
+    let focusCount = 0;
+    const btnMock = {
+      getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      focus: (opts) => {
+        if (opts?.preventScroll) focusCount += 1;
+      }
+    };
     const sectionMock = {
       id: 'contact-mondo',
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c)
+      },
       getBoundingClientRect: () => ({ top: 2910, height: 112 }),
+      querySelector: (sel) => (sel === '.contact-discord-btn' ? btnMock : null)
+    };
+    const servicesMock = {
+      id: 'services',
+      getBoundingClientRect: () => ({ top: 1200, height: 400 }),
       querySelector: () => null
     };
 
@@ -178,10 +196,11 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
     globalThis.document = {
       documentElement: { scrollTop: 0, clientHeight: 900, scrollHeight: 5000 },
       body: { scrollHeight: 5000 },
-      getElementById: (id) => (id === 'contact-mondo' ? sectionMock : null),
+      getElementById: (id) => (id === 'contact-mondo' ? sectionMock : id === 'services' ? servicesMock : null),
       querySelector: (sel) => (sel === '.site-header' ? { offsetHeight: 87 } : null)
     };
     globalThis.window = {
+      scrollY: 0,
       pageYOffset: 0,
       innerWidth: 1440,
       innerHeight: 900,
@@ -191,14 +210,56 @@ describe('MONDO Phase 05 — Central Discord Contact CTA & Sitewide CTA Routing'
     };
 
     try {
+      assert.equal(CONTACT_HIGHLIGHT_MS, 1200);
+      assert.equal(CONTACT_HIGHLIGHT_CLASS, 'is-contact-highlighted');
+
+      // Reduced motion -> instant centered jump (2910 - (900 - 112)/2 = 2516) + immediate highlight
       const ok = scrollToAnchor('#contact-mondo', { smooth: true });
       assert.equal(ok, true);
-      assert.equal(scrolledTo.top, 2910 - 87 - 28);
+      assert.equal(scrolledTo.top, 2516);
       assert.equal(scrolledTo.behavior, 'instant');
+      assert.equal(classes.has('is-contact-highlighted'), true);
+      assert.equal(focusCount, 1);
 
+      // Navigating to another section clears highlight immediately
+      scrollToAnchor('#services', { smooth: true });
+      assert.equal(classes.has('is-contact-highlighted'), false);
+
+      // Distant smooth scroll with addEventListener defers highlight until settled arrival (zero premature blue)
+      const listeners = new Map();
       globalThis.window.matchMedia = () => ({ matches: false });
-      scrollToAnchor('#contact-mondo', { smooth: true });
-      assert.equal(scrolledTo.behavior, 'smooth');
+      globalThis.window.addEventListener = (type, fn) => listeners.set(type, fn);
+      globalThis.window.removeEventListener = (type) => listeners.delete(type);
+      const prevRaf = globalThis.requestAnimationFrame;
+      globalThis.requestAnimationFrame = undefined;
+      try {
+        scrollToAnchor('#contact-mondo', { smooth: true });
+        assert.equal(scrolledTo.behavior, 'smooth');
+        assert.equal(classes.has('is-contact-highlighted'), false, 'Must not highlight prematurely while scrolling');
+
+        // Stale scrollend far from destination is ignored
+        globalThis.window.scrollY = 400;
+        listeners.get('scrollend')?.();
+        assert.equal(classes.has('is-contact-highlighted'), false, 'Stale scrollend must be ignored');
+
+        // Settled arrival activates highlight & removes listeners
+        globalThis.window.scrollY = 2516;
+        listeners.get('scrollend')?.();
+        assert.equal(classes.has('is-contact-highlighted'), true, 'Highlight must activate once settled');
+        assert.equal(listeners.size, 0, 'Arrival listeners must be cleaned up');
+
+        // Repeat trigger restarts timer cleanly without premature expiry
+        assert.equal(triggerContactHighlight(sectionMock, 80), true);
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(triggerContactHighlight(sectionMock, 100), true);
+        await new Promise((r) => setTimeout(r, 60));
+        assert.equal(classes.has('is-contact-highlighted'), true, 'Restarted highlight must still be active');
+        await new Promise((r) => setTimeout(r, 80));
+        assert.equal(classes.has('is-contact-highlighted'), false, 'Highlight must expire cleanly after hold');
+      } finally {
+        globalThis.requestAnimationFrame = prevRaf;
+        clearContactHighlight(globalThis.document);
+      }
     } finally {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;

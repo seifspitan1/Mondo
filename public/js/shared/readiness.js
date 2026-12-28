@@ -807,16 +807,6 @@ export const ROUTE_READINESS_CONTRACTS = Object.freeze({
     critical: ['critical_css', 'critical_fonts', 'initial_data', 'hero_brand_mark'],
     optional: ['background_imagery', 'footer_socials']
   },
-  '/work': {
-    id: 'work',
-    critical: ['critical_css', 'critical_fonts', 'projects_data', 'above_fold_thumbnails'],
-    optional: ['below_fold_thumbnails']
-  },
-  '/work/:slug': {
-    id: 'project',
-    critical: ['critical_css', 'critical_fonts', 'project_record', 'hero_media'],
-    optional: ['related_thumbnails', 'background_refresh']
-  },
   '/privacy': {
     id: 'privacy',
     critical: ['critical_css', 'critical_fonts', 'static_content'],
@@ -827,8 +817,5 @@ export const ROUTE_READINESS_CONTRACTS = Object.freeze({
 export function getRouteReadinessContract(routePath) {
   if (!routePath || typeof routePath !== 'string') return null;
   const clean = routePath.replace(/\/+$/, '') || '/';
-  if (clean.startsWith('/work/') && clean !== '/work') {
-    return ROUTE_READINESS_CONTRACTS['/work/:slug'];
-  }
   return ROUTE_READINESS_CONTRACTS[clean] || null;
 }

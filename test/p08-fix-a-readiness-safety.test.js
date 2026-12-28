@@ -12,7 +12,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -127,16 +127,9 @@ describe('P08-FIX-A Extracted Readiness & Project Safety Contracts', () => {
     });
   });
 
-  describe('2. No-JavaScript Fallback (public/work/project.html)', () => {
-    it('places <noscript> guidance with /work link inside #project-main', () => {
-      const html = readPublicFile('work/project.html');
-      const mainStart = html.indexOf('id="project-main"');
-      const noscriptStart = html.indexOf('<noscript>');
-      const mainEnd = html.indexOf('</main>');
-      assert.ok(noscriptStart > mainStart && noscriptStart < mainEnd);
-      const noscriptBody = html.match(/<noscript>([\s\S]*?)<\/noscript>/)[1];
-      assert.ok(noscriptBody.includes('JavaScript'));
-      assert.ok(noscriptBody.includes('href="/work"'));
+  describe('2. Retired Project Detail Page (public/work/project.html)', () => {
+    it('confirms public/work/project.html is removed (MAINTENANCE-04A-FIX-03)', () => {
+      assert.equal(existsSync(join(PUBLIC, 'work/project.html')), false);
     });
   });
 
@@ -203,67 +196,9 @@ describe('P08-FIX-A Extracted Readiness & Project Safety Contracts', () => {
   });
 
   describe('4. D21/D22/D26 Brand & Error Button Parity + G1-MINIMAL Geometry', () => {
-    it('excludes textual fallback and legacy #d2ff28 while keeping canonical Dark Ice button parity and img max-width', () => {
-      const html = readPublicFile('work/project.html');
-      const criticalCss = html.match(/<style\s+id=["']mondo-pilot-critical-css["']>([\s\S]*?)<\/style>/i)[1];
-
-      // D21 & D22
-      assert.equal(html.includes('mondo-logo-fallback'), false);
-      assert.equal(html.includes('#d2ff28'), false);
-      assert.ok(criticalCss.includes('background-color: #08090B'));
-      assert.ok(criticalCss.includes('color: #F5F7FA'));
-
-      // D26 58px / 50px faceted parity + focus ring
-      assert.ok(criticalCss.includes('height: 58px;'));
-      assert.ok(criticalCss.includes('height: 50px;'));
-      assert.ok(criticalCss.includes('/assets/facet-button-left.svg'));
-      assert.ok(criticalCss.includes('/assets/facet-button-right.svg'));
-      assert.ok(criticalCss.includes('/assets/facet-button-secondary-left.svg'));
-      assert.ok(criticalCss.includes('outline: 2px solid rgba(245, 247, 250, 0.9);'));
-
-      // G1-MINIMAL geometry guard without unauthorized global resets
-      assert.match(criticalCss, /img\s*\{[^}]*max-width:\s*100%[^}]*\}/i);
-      assert.equal(criticalCss.includes('* { box-sizing'), false);
-      assert.equal(criticalCss.includes('overflow-x: hidden'), false);
-      assert.equal(criticalCss.includes('100dvh'), false);
-    });
-  });
-
-  describe('5. D29/D30 Slow-Network Startup & Pre-Hydration Recovery', () => {
-    it('initializes bootstrap state machine, script error capture, and pre-hydration retry delegation', () => {
-      const html = readPublicFile('work/project.html');
+    it('confirms retired project.html is removed while project-page.js preserves hydration state markers', () => {
+      assert.equal(existsSync(join(PUBLIC, 'work/project.html')), false);
       const projectJs = readPublicFile('js/features/project/project-page.js');
-
-      assert.ok(html.includes('<div id="project-error-host" class="project-error-host" hidden></div>'));
-      assert.ok(html.includes("window.__MONDO_BOOTSTRAP_STATE__ = 'bootstrap_pending';"));
-      assert.ok(html.includes('window.__MONDO_SCRIPT_ERROR__ = false;'));
-      assert.ok(html.includes('window.__MONDO_RETRY_INTENT__ = false;'));
-      assert.match(html, /function\s+onScriptError\s*\(/);
-      assert.ok(html.includes('window.__MONDO_ON_SCRIPT_ERROR__ = onScriptError;'));
-      assert.ok(html.includes('function handlePreHydrationRetry()'));
-      assert.ok(html.includes('window.__MONDO_HANDLE_RETRY__ = handlePreHydrationRetry;'));
-      assert.match(html, /addEventListener\(\s*['"]error['"][\s\S]*?tagName\s*===\s*['"]SCRIPT['"]/);
-      assert.ok(html.includes('window.__MONDO_HANDLE_RETRY__'));
-      assert.ok(html.includes('window.__MONDO_RETRY_PROJECT__'));
-      assert.ok(html.includes('window.location.reload()'));
-      assert.equal(html.includes('main.innerHTML ='), false);
-
-      // Script tags stay free of inline onerror attributes; capture-phase listener handles both bundles (P08-FIX-C)
-      for (const [scriptId, source] of [
-        ['mondo-site-script', 'site'],
-        ['mondo-project-script', 'project']
-      ]) {
-        const tag = html.match(new RegExp(`<script\\b[^>]*\\bid="${scriptId}"[^>]*>`, 'i'))?.[0];
-        assert.ok(tag, `${scriptId} must exist`);
-        assert.equal(/\bon[a-z]+\s*=/i.test(tag), false, `${scriptId} must not carry inline event-handler attributes`);
-        assert.ok(html.includes(`'${source}'`), `capture-phase listener must map ${scriptId} to '${source}'`);
-      }
-      assert.equal(/\sonclick\s*=/i.test(html), false, 'project.html must not contain inline onclick handlers');
-      assert.ok(html.includes("retryBtn.addEventListener('click'"), 'pre-hydration retry button must bind click via addEventListener');
-      assert.ok(html.includes("data-retry-bound"), 'retry listener must guard against duplicate binding');
-      assert.ok(html.includes('scriptErrorDomListenerAdded'), 'DOMContentLoaded deferral must guard against duplicate listeners');
-      assert.match(html, /addEventListener\(\s*['"]error['"][\s\S]*?,\s*true\s*\)/, 'script error listener must register in capture phase');
-
       assert.ok(projectJs.includes("window.__MONDO_BOOTSTRAP_STATE__ = 'hydrating';"));
       assert.ok(projectJs.includes("window.__MONDO_BOOTSTRAP_STATE__ = 'ready';"));
     });

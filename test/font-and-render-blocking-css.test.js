@@ -14,8 +14,6 @@ const EXPECTED_FONT_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@4
 
 const HTML_ENTRYPOINTS = [
   'index.html',
-  'work/index.html',
-  'work/project.html',
   'privacy/index.html',
   'admin/index.html'
 ];
@@ -129,37 +127,9 @@ describe('MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimiz
     }
   });
 
-  describe('3. Elimination of Redundant Stylesheet Fetch in Project Page', () => {
-    it('public/work/project.html does NOT execute window.fetch for /css/style.css', () => {
-      const projectPath = path.join(publicDir, 'work', 'project.html');
-      const html = fs.readFileSync(projectPath, 'utf8');
-
-      // The redundant fetch block must be eliminated
-      assert.equal(
-        html.includes("window.fetch('/css/style.css'"),
-        false,
-        'project.html must NOT fetch /css/style.css via JavaScript'
-      );
-      assert.equal(
-        html.includes('id="mondo-local-css-fallback"'),
-        false,
-        'project.html must NOT inject mondo-local-css-fallback style element'
-      );
-      assert.equal(
-        html.includes('id="mondo-async-fonts"'),
-        false,
-        'project.html must NOT inject mondo-async-fonts link element'
-      );
-    });
-
-    it('public/work/project.html preserves critical CSS and main stylesheet contract (retired is-project-css-pending removed)', () => {
-      const projectPath = path.join(publicDir, 'work', 'project.html');
-      const html = fs.readFileSync(projectPath, 'utf8');
-
-      // Critical CSS and active stylesheet link must remain intact
-      assert.ok(html.includes('id="mondo-pilot-critical-css"'), 'Must preserve #mondo-pilot-critical-css');
-      assert.ok(html.includes('id="mondo-main-stylesheet"'), 'Must preserve #mondo-main-stylesheet link');
-      assert.equal(html.includes('html.is-project-css-pending'), false, 'Retired html.is-project-css-pending FOUC guard must remain absent');
+  describe('3. Retired Project Detail HTML Removal', () => {
+    it('public/work/project.html is removed (MAINTENANCE-04A-FIX-03)', () => {
+      assert.equal(fs.existsSync(path.join(publicDir, 'work', 'project.html')), false);
     });
   });
 
@@ -183,12 +153,12 @@ describe('MONDO Phase 5D-C.2B & C.2F: Font Loading & Render-Blocking CSS Optimiz
   });
 
   describe('5. Production Build & Distribution Integrity', () => {
-    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 6 JS canonical + 6 JS hashed', () => {
+    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 4 JS canonical + 4 JS hashed', () => {
       const cssFiles = fs.readdirSync(path.join(distDir, 'css'));
       const jsFiles = fs.readdirSync(path.join(distDir, 'js'));
 
       assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS files (canonical + hashed)');
-      assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS files (6 canonical + 6 hashed)');
+      assert.equal(jsFiles.length, 8, 'Must have exactly 8 JS files (4 canonical + 4 hashed)');
     });
 
     it('manifest.json reflects valid style.bundle.css matching on-disk size', () => {

@@ -1,0 +1,299 @@
+/* =============================================================================
+   MONDO — MAINTENANCE-04A: CINEMATIC THUMBNAIL MARQUEE
+   -----------------------------------------------------------------------------
+   Owner Manual Editing Map (tune directly below):
+   - Card width : --marquee-card-width
+   - Card gap   : --marquee-gap
+   - Row gap    : --marquee-row-gap
+   - Speed px/s : --marquee-speed (read dynamically by thumbnail-marquee.js)
+   - Edge fade  : --marquee-fade-width
+   - Radius     : --marquee-radius
+   Strictly scoped to Homepage #selected-work-grid (.thumbnail-marquee).
+   ============================================================================= */
+
+.selected-work #selected-work-grid.is-marquee-active {
+  display: block;
+}
+
+.thumbnail-marquee {
+  /* --- Owner-tunable controls --- */
+  --marquee-card-width: clamp(310px, 25vw, 396px);
+  --marquee-gap: clamp(16px, 1.4vw, 20px);
+  --marquee-row-gap: clamp(14px, 1.5vw, 20px);
+  --marquee-speed: 30;
+  --marquee-fade-width: clamp(52px, 8vw, 136px);
+  --marquee-radius: 12px;
+
+  position: relative;
+  width: var(--marquee-vp-width, 100vw);
+  max-width: none;
+  margin-inline: calc(50% - var(--marquee-vp-width, 100vw) / 2);
+  padding-block: 4px 0;
+  overflow-x: clip;
+}
+
+.thumbnail-marquee__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--marquee-row-gap);
+}
+
+.thumbnail-marquee__row {
+  position: relative;
+  width: 100%;
+  overflow-x: clip;
+  overflow-y: visible;
+  padding-block: 6px;
+  touch-action: pan-y pinch-zoom;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 var(--marquee-fade-width),
+    #000 calc(100% - var(--marquee-fade-width)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 var(--marquee-fade-width),
+    #000 calc(100% - var(--marquee-fade-width)),
+    transparent 100%
+  );
+}
+
+.thumbnail-marquee__track {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+  gap: var(--marquee-gap);
+  transform: translate3d(0, 0, 0);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-duration: var(--marquee-duration, 36s);
+  animation-play-state: paused;
+}
+
+.thumbnail-marquee[data-marquee-mode="marquee"] .thumbnail-marquee__row[data-direction="left"] .thumbnail-marquee__track {
+  animation-name: mondo-marquee-left;
+}
+
+.thumbnail-marquee[data-marquee-mode="marquee"] .thumbnail-marquee__row[data-direction="right"] .thumbnail-marquee__track {
+  animation-name: mondo-marquee-right;
+}
+
+/* :where() keeps specificity low so row :hover / :focus-within always override cleanly */
+.thumbnail-marquee:where([data-marquee-mode="marquee"][data-in-view="true"][data-doc-hidden="false"][data-ready="true"]) .thumbnail-marquee__track {
+  animation-play-state: running;
+  will-change: transform;
+}
+
+.thumbnail-marquee__group {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--marquee-gap);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+@keyframes mondo-marquee-left {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(-1 * var(--marquee-cycle, 0px)), 0, 0);
+  }
+}
+
+@keyframes mondo-marquee-right {
+  from {
+    transform: translate3d(calc(-1 * var(--marquee-cycle, 0px)), 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Desktop hover pauses strictly the relevant row */
+@media (hover: hover) and (pointer: fine) {
+  .thumbnail-marquee[data-marquee-mode="marquee"] .thumbnail-marquee__row:hover .thumbnail-marquee__track {
+    animation-play-state: paused;
+  }
+}
+
+/* Static mode (1 thumbnail): calm, centered, zero cloning, no edge fade */
+.thumbnail-marquee[data-marquee-mode="static"] {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.thumbnail-marquee[data-marquee-mode="static"] .thumbnail-marquee__row {
+  -webkit-mask-image: none;
+  mask-image: none;
+  overflow-x: visible;
+}
+
+.thumbnail-marquee[data-marquee-mode="static"] .thumbnail-marquee__track {
+  width: 100%;
+  justify-content: center;
+  animation: none;
+  transform: none;
+  will-change: auto;
+}
+
+.thumbnail-marquee[data-marquee-mode="static"] .thumbnail-marquee__group {
+  display: grid;
+  grid-template-columns: repeat(var(--marquee-static-cols, 1), minmax(0, 1fr));
+  width: 100%;
+  max-width: calc(var(--marquee-static-cols, 1) * 420px + (var(--marquee-static-cols, 1) - 1) * var(--marquee-gap));
+}
+
+.thumbnail-marquee[data-marquee-mode="static"] .marquee-card {
+  width: 100%;
+}
+
+/* Card anatomy: crisp non-navigating 16:9 thumbnail (titles removed in FIX-03) */
+.marquee-card {
+  flex: 0 0 auto;
+  width: var(--marquee-card-width);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.marquee-card__item {
+  display: block;
+  border-radius: var(--marquee-radius);
+  cursor: default;
+}
+
+.marquee-card__media {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--marquee-radius);
+  background-color: var(--color-surface);
+  border: 1px solid rgba(214, 218, 223, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(236, 240, 244, 0.18),
+    0 12px 26px -12px rgba(0, 0, 0, 0.85);
+  transition:
+    border-color 0.24s ease-out,
+    box-shadow 0.24s ease-out;
+}
+
+.marquee-card__media > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.96);
+  transform: scale(1);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.24s ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .marquee-card__item:hover .marquee-card__media {
+    border-color: rgba(237, 248, 255, 0.62);
+    box-shadow:
+      0 0 0 1px rgba(237, 248, 255, 0.18),
+      0 0 22px rgba(217, 240, 255, 0.18),
+      0 16px 32px -12px rgba(0, 0, 0, 0.9);
+  }
+
+  .marquee-card__item:hover .marquee-card__media > img {
+    filter: brightness(1.05);
+    transform: scale(1.025);
+  }
+}
+
+/* Rebalanced two-filter container on homepage Selected Work */
+.selected-work .filter-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Responsive sizing: Tablet */
+@media (max-width: 1023px) {
+  .thumbnail-marquee {
+    --marquee-card-width: clamp(260px, 37vw, 320px);
+    --marquee-gap: 16px;
+    --marquee-row-gap: 16px;
+    --marquee-fade-width: clamp(32px, 6.5vw, 80px);
+  }
+}
+
+/* Responsive sizing: Mobile */
+@media (max-width: 639px) {
+  .thumbnail-marquee {
+    --marquee-card-width: clamp(216px, 60vw, 258px);
+    --marquee-gap: 12px;
+    --marquee-row-gap: 14px;
+    --marquee-fade-width: clamp(16px, 4.5vw, 32px);
+    --marquee-radius: 10px;
+  }
+
+  .thumbnail-marquee[data-marquee-mode="static"] .thumbnail-marquee__group {
+    grid-template-columns: repeat(var(--marquee-static-mobile-cols, 1), minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .thumbnail-marquee {
+    --marquee-card-width: 212px;
+  }
+}
+
+/* Reduced motion: static, horizontally browsable unique thumbnails (zero cloning) */
+@media (prefers-reduced-motion: reduce) {
+  .thumbnail-marquee {
+    --marquee-fade-width: 0px;
+  }
+
+  .thumbnail-marquee__row {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    -webkit-mask-image: none;
+    mask-image: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(214, 218, 223, 0.28) transparent;
+    padding-inline: max(20px, calc(50% - 640px));
+    padding-bottom: 10px;
+  }
+
+  .thumbnail-marquee__row::-webkit-scrollbar {
+    height: 6px;
+  }
+
+  .thumbnail-marquee__row::-webkit-scrollbar-thumb {
+    background: rgba(214, 218, 223, 0.28);
+    border-radius: 999px;
+  }
+
+  .thumbnail-marquee__track {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto !important;
+  }
+
+  .thumbnail-marquee__group--clone {
+    display: none !important;
+  }
+
+  .marquee-card {
+    scroll-snap-align: start;
+  }
+
+  .marquee-card__media,
+  .marquee-card__media > img {
+    transition: none !important;
+  }
+}

@@ -24,8 +24,6 @@ import * as iconsEntry from '../public/js/icons.js';
 import * as brandEntry from '../public/js/brand.js';
 import * as apiEntry from '../public/js/api.js';
 import * as homeEntry from '../public/js/home.js';
-import * as workEntry from '../public/js/work.js';
-import * as projectEntry from '../public/js/project.js';
 import * as introEntry from '../public/js/intro.js';
 
 // =============================================================================
@@ -65,8 +63,6 @@ test('root entry points re-export all legacy symbols required by admin and consu
   assert.equal(typeof apiEntry.checkSession, 'function');
 
   assert.equal(typeof homeEntry.initHome, 'function');
-  assert.equal(typeof workEntry.initWorkPage, 'function');
-  assert.equal(typeof projectEntry.initProjectPage, 'function');
   assert.equal(typeof introEntry.initIntro, 'function');
 });
 
@@ -125,7 +121,9 @@ test('brand module produces authentic mark markup with expected classes and ARIA
 test('renderProjectCard generates eager/lazy loading, concept tags, and video badges', () => {
   const p1 = clientProjects[0]; // rainbow-orchard, concept, no video
   const card1 = renderProjectCard(p1, 0);
-  assert.match(card1, /href="\/work\/rainbow-orchard"/);
+  assert.match(card1, /<article class="project-card" data-slug="rainbow-orchard"/);
+  assert.doesNotMatch(card1, /href="\/work\//);
+  assert.doesNotMatch(card1, /class="project-view"/);
   assert.match(card1, /loading="eager"/);
   assert.doesNotMatch(card1, /class="concept-label"/);
   assert.match(card1, /Game thumbnail/);

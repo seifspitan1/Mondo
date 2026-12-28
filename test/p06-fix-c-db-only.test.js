@@ -847,19 +847,16 @@ describe('DBONLY-37..40, 44, 45: Responsive metadata, zero fallbacks & clean HTM
     assert.equal(cardMod.LOCAL_PROJECTS, undefined);
 
     const homeHtml = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
-    const workHtml = fs.readFileSync(path.join(process.cwd(), 'public/work/index.html'), 'utf8');
-    const projHtml = fs.readFileSync(path.join(process.cwd(), 'public/work/project.html'), 'utf8');
 
-    for (const html of [homeHtml, workHtml]) {
-      assert.equal(html.includes('class="project-card"'), false);
-      assert.equal(html.includes('Rainbow Orchard'), false);
-      assert.equal(html.includes('content="https://www.mondo-studio.org/assets/film/poster-brand-mark.webp"'), true);
-      assert.equal(html.includes('data-catalog-state="loading"'), true);
-    }
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/index.html')), false);
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'public/work/project.html')), false);
+    assert.equal(homeHtml.includes('class="project-card"'), false);
+    assert.equal(homeHtml.includes('Rainbow Orchard'), false);
+    assert.equal(homeHtml.includes('content="https://www.mondo-studio.org/assets/mondo-og-image.png"'), true);
+    assert.equal(homeHtml.includes('data-catalog-state="loading"'), true);
     assert.equal(homeHtml.includes('id="mondo-film-video"'), true);
     assert.equal(homeHtml.includes('id="packages-grid"'), true);
     assert.equal(homeHtml.includes('class="faq-list"'), true);
-    assert.equal(projHtml.includes('pre-rendered portfolio collection'), false);
 
     // Partial empty-filter notice stays recoverable
     const g = makeGrid('work-grid');

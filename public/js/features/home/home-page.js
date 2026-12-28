@@ -16,6 +16,12 @@ import {
   renderWorkUnavailableState
 } from '../work/filter.js';
 import { cleanupTrailerPreviews } from '../work/trailer-preview.js';
+import {
+  buildMarqueeSignature,
+  cleanupThumbnailMarquee,
+  renderThumbnailMarqueeHtml,
+  setupThumbnailMarquee
+} from '../work/thumbnail-marquee.js';
 import { isValidFaqList, renderFaqs } from '../faq/faq-list.js';
 import { createCleanMorphRuntime } from '../film/film-playback-engine.js';
 
@@ -414,21 +420,67 @@ export async function mountHome({
     : (root.querySelector ? root.querySelector('#selected-work-grid') : null);
   let activeHomeFetchSeq = 0;
 
+  const renderHomeWork = ({ grid, displayList, filter, isPartial, onRetry, partialNoticeHtml }) => {
+    if (filter !== 'Thumbnails' || displayList.length === 0) {
+      cleanupThumbnailMarquee();
+      grid.classList?.remove?.('is-marquee-active');
+      if (grid.dataset) delete grid.dataset.marqueeSignature;
+      return false;
+    }
+
+    if (typeof grid.removeAttribute === 'function') {
+      grid.removeAttribute('aria-busy');
+      grid.removeAttribute('aria-label');
+    }
+    grid.classList?.add?.('is-marquee-active');
+    grid.innerHTML = partialNoticeHtml + renderThumbnailMarqueeHtml(displayList, { cycleRepeats: 1, eager: false });
+    if (grid.dataset) {
+      grid.dataset.catalogState = isPartial ? CATALOG_STATES.PARTIAL : CATALOG_STATES.LOADED;
+      grid.dataset.marqueeSignature = buildMarqueeSignature(displayList);
+    }
+    if (isPartial && onRetry && grid.querySelector) {
+      const retryBtn = grid.querySelector('.work-retry-btn');
+      if (retryBtn && typeof retryBtn.addEventListener === 'function') {
+        retryBtn.addEventListener('click', onRetry);
+      }
+    }
+    setupThumbnailMarquee(grid, displayList);
+    return true;
+  };
+
+  const reconcileHomeWork = ({ grid, expected, filter, currentState, desiredState }) => {
+    if (filter !== 'Thumbnails' || expected.length === 0) {
+      return grid.dataset?.marqueeSignature ? false : undefined;
+    }
+    const expectedSig = buildMarqueeSignature(expected);
+    const hasMarquee = Boolean(grid.querySelector && grid.querySelector('.thumbnail-marquee'));
+    return Boolean(
+      currentState === desiredState &&
+      hasMarquee &&
+      grid.dataset?.marqueeSignature === expectedSig
+    );
+  };
+
   const applyHomeProjects = (projects, catalogState) => {
     if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
     setupWorkFilter(projects, {
       root,
       catalogState,
-      onRetry: () => loadHomeContent({ fresh: true })
+      onRetry: () => loadHomeContent({ fresh: true }),
+      customRenderer: renderHomeWork,
+      customReconciler: reconcileHomeWork
     });
   };
 
   const applyHomeUnavailable = (message) => {
     if (!workGrid || currentOp !== activeHomeOp || (signal && signal.aborted)) return;
+    cleanupThumbnailMarquee();
     setupWorkFilter([], {
       root,
       catalogState: CATALOG_STATES.UNAVAILABLE,
-      onRetry: () => loadHomeContent({ fresh: true })
+      onRetry: () => loadHomeContent({ fresh: true }),
+      customRenderer: renderHomeWork,
+      customReconciler: reconcileHomeWork
     });
     renderWorkUnavailableState(workGrid, {
       message: message || 'Portfolio projects are temporarily unavailable. Please try again.',
@@ -455,10 +507,13 @@ export async function mountHome({
     if (currentOp !== activeHomeOp || (signal && signal.aborted)) return;
     const seq = ++activeHomeFetchSeq;
     if (workGrid) {
+      cleanupThumbnailMarquee();
       setupWorkFilter([], {
         root,
         catalogState: CATALOG_STATES.LOADING,
-        onRetry: () => loadHomeContent({ fresh: true })
+        onRetry: () => loadHomeContent({ fresh: true }),
+        customRenderer: renderHomeWork,
+        customReconciler: reconcileHomeWork
       });
       renderWorkLoadingState(workGrid);
     }
@@ -576,6 +631,7 @@ export function unmountHome({ root = document } = {}) {
     activePackagesTimeoutCleanup = null;
   }
   cleanupTrailerPreviews();
+  cleanupThumbnailMarquee();
   if (activeCleanMorphRuntime && typeof activeCleanMorphRuntime.destroy === 'function') {
     activeCleanMorphRuntime.destroy();
     activeCleanMorphRuntime = null;

@@ -97,10 +97,9 @@ test('Phase 5B.3A Removal: site.js is clean native navigation with no transition
 test('Phase 5B.3A Removal: HTML pages contain zero transition hooks or session keys', () => {
   const htmlPages = [
     path.join(rootDir, 'public', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'index.html'),
-    path.join(rootDir, 'public', 'work', 'project.html'),
     path.join(rootDir, 'public', 'privacy', 'index.html')
   ];
+  assert.equal(fs.existsSync(path.join(rootDir, 'public', 'work', 'project.html')), false);
 
   for (const pagePath of htmlPages) {
     const content = fs.readFileSync(pagePath, 'utf8');
@@ -341,9 +340,6 @@ test('Pure Crossfade: only approved public routes can transition', () => {
   const supported = [
     '/',
     '/index.html',
-    '/work',
-    '/work/',
-    '/work/sample-project',
     '/privacy/'
   ];
 
@@ -361,7 +357,10 @@ test('Pure Crossfade: only approved public routes can transition', () => {
     '/assets/film/file.mp4',
     '/dist/js/site.bundle.js',
     '/start',
+    '/work',
+    '/work/',
     '/work/project.html',
+    '/work/sample-project',
     '/work/admin',
     '/work/x/y'
   ];
@@ -380,8 +379,13 @@ test('Pure Crossfade: only approved public routes can transition', () => {
   );
 
   assert.equal(
-    isEligibleCrossfadePair('/', '/work/project-one'),
+    isEligibleCrossfadePair('/', '/privacy'),
     true
+  );
+
+  assert.equal(
+    isEligibleCrossfadePair('/', '/work/project-one'),
+    false
   );
 
   assert.equal(
@@ -447,12 +451,13 @@ test('Pure Crossfade: same-document links are not cross-page transitions', async
         );
       }
 
-      for (const href of ['/work', '/privacy']) {
+      for (const href of ['/privacy']) {
         const anchor = makeAnchor(href);
 
         assert.equal(isSameDocumentLink(anchor), false);
         assert.equal(isEligibleCrossfadeLink(anchor), true);
       }
+      assert.equal(isEligibleCrossfadeLink(makeAnchor('/work/sample-project')), false);
     }
   );
 
@@ -472,7 +477,7 @@ test('Pure Crossfade: same-document links are not cross-page transitions', async
   );
 
   await withLocation(
-    new URL('/work', 'http://localhost:3005'),
+    new URL('/privacy', 'http://localhost:3005'),
     () => {
       assert.equal(
         isEligibleCrossfadeLink(makeAnchor('/#services')),
@@ -481,17 +486,7 @@ test('Pure Crossfade: same-document links are not cross-page transitions', async
 
       assert.equal(
         isEligibleCrossfadeLink(makeAnchor('/work/sample-project')),
-        true
-      );
-    }
-  );
-
-  await withLocation(
-    new URL('/work/sample-project', 'http://localhost:3005'),
-    () => {
-      assert.equal(
-        isEligibleCrossfadeLink(makeAnchor('/work')),
-        true
+        false
       );
     }
   );
@@ -593,7 +588,7 @@ test('Pure Crossfade: fallback click fades out and Escape cancels safely', async
       window: page.window
     });
 
-    const event = makeClick(makeAnchor('/work'));
+    const event = makeClick(makeAnchor('/privacy'));
     page.docListeners.get('click')(event);
 
     assert.equal(event.defaultPrevented, true);
@@ -613,7 +608,7 @@ test('Pure Crossfade: fallback click fades out and Escape cancels safely', async
       JSON.parse(
         page.storage.get('mondo_pure_crossfade_pending')
       ).to,
-      '/work'
+      '/privacy'
     );
 
     page.docListeners.get('keydown')({
@@ -742,7 +737,7 @@ test('Pure Crossfade: native transitions do not delay link clicks and skip exclu
           url: 'http://localhost:3005/'
         },
         entry: {
-          url: 'http://localhost:3005/work'
+          url: 'http://localhost:3005/privacy'
         }
       },
       viewTransition
@@ -821,10 +816,10 @@ test('Pure Crossfade: stale inbound fallback token does not hide the page', asyn
 
 test('Pure Crossfade: inbound fallback fades in and bfcache restore clears opacity', async () => {
   const page = createPage({
-    pathname: '/work',
+    pathname: '/privacy',
     saved: {
       mondo_pure_crossfade_pending: JSON.stringify({
-        to: '/work',
+        to: '/privacy',
         ts: Date.now()
       })
     }

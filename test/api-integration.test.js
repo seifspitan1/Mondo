@@ -58,7 +58,7 @@ test('GET / serves homepage HTML', async () => {
   const res = await fetch(`${baseUrl}/`);
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.match(text, /Make your[\s\S]*?game the[\s\S]*?next click\./);
+  assert.match(text, /Good game\.[\s\S]*?Now get it[\s\S]*?clicked\./);
   const packagesGridOpen = text.match(/<div\b[^>]*\bid="packages-grid"[^>]*>/i);
   assert.ok(packagesGridOpen, 'Homepage HTML must render #packages-grid');
   assert.match(packagesGridOpen[0], /\bdata-packages-state="loading"/);
@@ -89,17 +89,13 @@ test('GET / serves homepage HTML', async () => {
   assert.equal(text.includes('class="project-card"'), false);
 });
 
-test('GET /work serves work portfolio HTML', async () => {
-  const res = await fetch(`${baseUrl}/work`);
-  assert.equal(res.status, 200);
-  const text = await res.text();
-  assert.match(text, /Ideas that<br \s*\/?>\s*<span>play\s+bigger\.<\/span>/);
-  assert.match(text, /data-catalog-state="loading"/);
-  assert.match(text, /class="work-skeleton"/);
-  assert.equal(text.includes('class="project-card"'), false);
+test('GET /work redirects permanently (301) to /#work', async () => {
+  const res = await fetch(`${baseUrl}/work`, { redirect: 'manual' });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('location'), '/#work');
 });
 
-test('GET /work/:slug serves project detail HTML with project metadata when DB is configured and 503 when unconfigured', async () => {
+test('GET /work/:slug returns 503 when DB is unconfigured and 301 -> /#work when published (MAINTENANCE-04A-FIX-03)', async () => {
   const origUrl = process.env.SUPABASE_URL;
   const origKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.SUPABASE_URL;
@@ -108,25 +104,21 @@ test('GET /work/:slug serves project detail HTML with project metadata when DB i
 
   let fakeDb = null;
   try {
-    const unconfRes = await fetch(`${baseUrl}/work/rainbow-orchard`);
+    const unconfRes = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
     assert.equal(unconfRes.status, 503);
     assert.equal(unconfRes.headers.get('cache-control'), 'no-store');
     assert.equal(unconfRes.headers.get('x-robots-tag'), 'noindex, nofollow');
     const unconfText = await unconfRes.text();
-    assert.match(unconfText, /id="project-main"/);
-    assert.match(unconfText, /\/dist\/js\/project\.bundle\.js/);
+    assert.match(unconfText, /Project lookup temporarily unavailable\./);
 
     fakeDb = await startFakeSupabase(defaultProjects);
     process.env.SUPABASE_URL = fakeDb.url;
     process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-service-role-key-api-integration';
     _resetSupabaseClientForTesting();
 
-    const res = await fetch(`${baseUrl}/work/rainbow-orchard`);
-    assert.equal(res.status, 200);
-    const text = await res.text();
-    assert.match(text, /Rainbow Orchard — MONDO/);
-    assert.match(text, /<link rel="canonical" href="https:\/\/www\.mondo-studio\.org\/work\/rainbow-orchard" \/>/);
-    assert.match(text, /\/dist\/js\/project\.bundle\.js/);
+    const res = await fetch(`${baseUrl}/work/rainbow-orchard`, { redirect: 'manual' });
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('location'), '/#work');
   } finally {
     if (fakeDb) await fakeDb.close();
     if (origUrl !== undefined) process.env.SUPABASE_URL = origUrl;
@@ -156,7 +148,7 @@ test('GET /admin serves admin panel HTML', async () => {
   const res = await fetch(`${baseUrl}/admin`);
   assert.equal(res.status, 200);
   const text = await res.text();
-  assert.match(text, /Studio Workspace — MONDO/);
+  assert.match(text, /MONDO \| Admin Dashboard/);
   assert.match(text, /admin(\.bundle)?\.js/);
 });
 

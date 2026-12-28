@@ -115,19 +115,6 @@
   }
 }
 
-.project-meta-link {
-  display: block;
-  width: 100%;
-  color: inherit;
-  text-decoration: none;
-}
-
-.project-meta-link:focus-visible {
-  outline: 2px solid var(--color-ice);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
 /* -----------------------------------------------------------------------------
    3. CHANGE 04C — CENTERED ASPECT-RATIO-PRESERVING VIDEO MODAL
    ----------------------------------------------------------------------------- */

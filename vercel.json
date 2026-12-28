@@ -1,11 +1,28 @@
 {
   "version": 2,
   "cleanUrls": true,
-  "functions": {
-    "api/seo.js": {
-      "includeFiles": "public/work/project.html"
+  "redirects": [
+    {
+      "source": "/work",
+      "destination": "/#work",
+      "permanent": true
+    },
+    {
+      "source": "/work/",
+      "destination": "/#work",
+      "permanent": true
+    },
+    {
+      "source": "/work/index.html",
+      "destination": "/#work",
+      "permanent": true
+    },
+    {
+      "source": "/work/index",
+      "destination": "/#work",
+      "permanent": true
     }
-  },
+  ],
   "rewrites": [
     {
       "source": "/css/style.css",
@@ -22,14 +39,6 @@
     {
       "source": "/js/intro.js",
       "destination": "/dist/js/intro.bundle.js"
-    },
-    {
-      "source": "/js/work.js",
-      "destination": "/dist/js/work.bundle.js"
-    },
-    {
-      "source": "/js/project.js",
-      "destination": "/dist/js/project.bundle.js"
     },
     {
       "source": "/js/admin.js",
@@ -70,7 +79,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-P7FOsPEoRy94mN38elxUjrz80X1J8mhP3SCOOx82Sd8=' 'sha256-iMpW+K2z/xaa5LrIVpspN1MCZ0RSFkuJnMz3nqe4y0w=' 'sha256-wDXyYvPu6LfNsnC0oJeFMruD6bb8HY6TlHzwEC0VHfM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
         }
       ]
     },
@@ -160,24 +169,6 @@
       ]
     },
     {
-      "source": "/work",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/work/:slug",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
-    },
-    {
       "source": "/privacy",
       "headers": [
         {
@@ -217,7 +208,7 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
+          "value": "no-store"
         }
       ]
     },
@@ -230,7 +221,7 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
+          "value": "no-store"
         }
       ]
     },
@@ -251,7 +242,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-P7FOsPEoRy94mN38elxUjrz80X1J8mhP3SCOOx82Sd8=' 'sha256-iMpW+K2z/xaa5LrIVpspN1MCZ0RSFkuJnMz3nqe4y0w=' 'sha256-wDXyYvPu6LfNsnC0oJeFMruD6bb8HY6TlHzwEC0VHfM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
         }
       ]
     },
@@ -272,7 +263,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-P7FOsPEoRy94mN38elxUjrz80X1J8mhP3SCOOx82Sd8=' 'sha256-iMpW+K2z/xaa5LrIVpspN1MCZ0RSFkuJnMz3nqe4y0w=' 'sha256-wDXyYvPu6LfNsnC0oJeFMruD6bb8HY6TlHzwEC0VHfM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self'; connect-src 'self' https://*.storage.supabase.co https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'"
         }
       ]
     }

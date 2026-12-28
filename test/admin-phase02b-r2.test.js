@@ -320,18 +320,19 @@ test('4 & 5. Public project page removes obsolete fact/concept sections while ke
   // Preserved functional elements (header contact button intentionally removed from project detail intro)
   assert.match(introHtml, /Rainbow Orchard/);
   assert.match(introHtml, /THUMBNAILS/);
-  assert.match(introHtml, /href="\/work"/);
+  assert.match(introHtml, /href="\/#work"/);
   assert.doesNotMatch(introHtml, /href="\/start/);
   assert.doesNotMatch(introHtml, /href="\/#contact-mondo"/);
   assert.match(mediaHtml, /src="\/assets\/rainbow-orchard\.webp"/);
   assert.match(storyHtml, /THE IDEA/);
   assert.ok(storyHtml.includes(target.description));
-  assert.match(exploreHtml, /href="\/work\/cat-battle"/);
+  assert.match(exploreHtml, /data-slug="cat-battle"/);
 
-  // Portfolio card also omits concept badge
+  // Portfolio card also omits concept badge and retired project links (FIX-03)
   const cardHtml = renderProjectCard(target, 0);
   assert.doesNotMatch(cardHtml, /concept-label/);
-  assert.match(cardHtml, /href="\/work\/rainbow-orchard"/);
+  assert.match(cardHtml, /<article class="project-card" data-slug="rainbow-orchard"/);
+  assert.doesNotMatch(cardHtml, /href="\/work\//);
 });
 
 // =============================================================================

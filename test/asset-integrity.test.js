@@ -62,8 +62,6 @@ test('Portfolio project media integrity: all migrated project artwork pairs exis
 test('Production HTML reference integrity: all referenced local stylesheets and scripts exist', () => {
   const htmlFiles = [
     'public/index.html',
-    'public/work/index.html',
-    'public/work/project.html',
     'public/privacy/index.html',
     'public/admin/index.html'
   ];

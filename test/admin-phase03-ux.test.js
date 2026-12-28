@@ -750,11 +750,11 @@ test('16. Public Services and Packages sections and defaults remain unchanged', 
   // Public Services section intact
   assert.match(html, /<section id="services" class="section services-section">/);
   assert.match(html, /Game Thumbnails/);
-  assert.match(html, /One frame\. A whole reason to play\./);
+  assert.match(html, /We find the best moment in your game and put it in one picture\./);
   assert.match(html, /Game Trailers/);
-  assert.match(html, /Show the fun\. Build the anticipation\./);
-  assert.match(html, /Creative Testing/);
-  assert.match(html, /Find the idea your players respond to\./);
+  assert.match(html, /30 seconds that show what your game is actually like to play\./);
+  assert.match(html, /Thumbnail Testing/);
+  assert.match(html, /Run 3 ideas at once and keep the ones players click\./);
 
   // Public Packages section intact
   assert.match(html, /<section id="packages" class="section packages-section">/);

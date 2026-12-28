@@ -401,15 +401,7 @@ test('renderProject manages empty related-state reservation, known aspect-ratio 
   assert.equal(root.els.get('project-main').classList.contains('has-project-not-found'), false);
 });
 
-test('project.html empty hydration containers have zero whitespace/comments so CSS :empty matches pre-hydration', () => {
-  const html = fs.readFileSync(path.join(repoRoot, 'public/work/project.html'), 'utf8');
-  for (const id of ['project-intro-wrap', 'project-media', 'project-story', 'explore-grid']) {
-    const re = new RegExp(`id="${id}"></`);
-    assert.ok(re.test(html), `#${id} must be strictly empty pre-hydration for CSS :empty reservation`);
-  }
-  const css = fs.readFileSync(path.join(repoRoot, 'public/css/pages/project.css'), 'utf8');
-  assert.ok(css.includes('.project-intro:empty'));
-  assert.ok(css.includes('.project-large-media:empty'));
-  assert.ok(css.includes('#explore-grid:empty:not([data-related-state="empty"])'));
-  assert.ok(css.includes('#explore-grid[data-related-state="empty"]'));
+test('retired public/work/project.html and public/css/pages/project.css are removed (MAINTENANCE-04A-FIX-03)', () => {
+  assert.equal(fs.existsSync(path.join(repoRoot, 'public/work/project.html')), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, 'public/css/pages/project.css')), false);
 });

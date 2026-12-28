@@ -97,17 +97,17 @@ export const defaultSettings = {
   services: [
     {
       title: 'Game Thumbnails',
-      description: 'One frame. A whole reason to play.',
+      description: 'We find the best moment in your game and put it in one picture.',
       detail: 'Clear concepts, expressive characters, and compositions that communicate your game at a glance.'
     },
     {
       title: 'Game Trailers',
-      description: 'Show the fun. Build the anticipation.',
+      description: '30 seconds that show what your game is actually like to play.',
       detail: 'From the first hook to the final frame: creative direction, gameplay storytelling, editing, and sound scoped to your game.'
     },
     {
-      title: 'Creative Testing',
-      description: 'Find the idea your players respond to.',
+      title: 'Thumbnail Testing',
+      description: 'Run 3 ideas at once and keep the ones players click.',
       detail: 'Explore distinct hooks and visual directions, then use the performance data you share to plan the next creative round.'
     }
   ],

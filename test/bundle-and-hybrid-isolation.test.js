@@ -159,18 +159,20 @@ describe('MONDO Phase 5D-C.2A: Global JavaScript Bundle Optimization & Hybrid Ru
   });
 
   describe('3. Build Output Integrity & Cache Safety', () => {
-    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 6 JS canonical + 6 JS hashed', () => {
+    it('dist directory contains exactly 1 CSS canonical + 1 CSS hashed, 4 JS canonical + 4 JS hashed', () => {
       const cssFiles = fs.readdirSync(path.join(distDir, 'css'));
       const jsFiles = fs.readdirSync(path.join(distDir, 'js'));
 
       assert.equal(cssFiles.length, 2, 'Must have exactly 2 CSS files (canonical + hashed)');
-      assert.equal(jsFiles.length, 12, 'Must have exactly 12 JS files (6 canonical + 6 hashed)');
+      assert.equal(jsFiles.length, 8, 'Must have exactly 8 JS files (4 canonical + 4 hashed)');
 
-      const expectedCanonicalJs = ['home', 'site', 'intro', 'work', 'project', 'admin'];
+      const expectedCanonicalJs = ['home', 'site', 'intro', 'admin'];
       for (const entry of expectedCanonicalJs) {
         assert.ok(jsFiles.includes(`${entry}.bundle.js`), `${entry}.bundle.js must exist`);
       }
       assert.equal(jsFiles.some((f) => f.startsWith('start.bundle')), false, 'Removed start bundle must not exist');
+      assert.equal(jsFiles.some((f) => f.startsWith('work.bundle')), false, 'Removed work bundle must not exist');
+      assert.equal(jsFiles.some((f) => f.startsWith('project.bundle')), false, 'Removed project bundle must not exist');
     });
 
     it('all generated bundles in manifest match their on-disk byte size', () => {

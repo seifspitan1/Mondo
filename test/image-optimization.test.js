@@ -109,12 +109,9 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
       assert.ok(content.includes('decoding="sync"'), 'Must preserve decoding="sync" on critical hero');
     });
 
-    it('project.bundle.js contains compiled DB-metadata responsive image logic', () => {
+    it('project.bundle.js is removed with retired /work/:slug project detail page (MAINTENANCE-04A-FIX-03)', () => {
       const bundlePath = path.join(publicDir, 'dist', 'js', 'project.bundle.js');
-      assert.ok(fs.existsSync(bundlePath), 'project.bundle.js must exist');
-      const bundleContent = fs.readFileSync(bundlePath, 'utf8');
-      assert.ok(bundleContent.includes('isDynamicResponsive'), 'project.bundle.js must contain buildProjectImageAttrs logic');
-      assert.ok(bundleContent.includes('min(53vw, 683px)'), 'project.bundle.js must contain DYNAMIC_DETAIL_SIZES');
+      assert.equal(fs.existsSync(bundlePath), false, 'project.bundle.js must be removed');
     });
   });
 
@@ -131,12 +128,8 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
       );
     });
 
-    it('public/work/index.html renders zero static project cards after DB-only cutover and shows neutral skeleton', () => {
-      const workHtml = fs.readFileSync(path.join(publicDir, 'work', 'index.html'), 'utf8');
-      const matches = [...workHtml.matchAll(/class="project-cover"/g)];
-      assert.equal(matches.length, 0, 'Must contain 0 static project cards after P06-FIX-C DB-only cutover');
-      assert.ok(workHtml.includes('data-catalog-state="loading"'));
-      assert.ok(workHtml.includes('class="work-skeleton"'));
+    it('standalone public/work/index.html archive is removed (MAINTENANCE-04A-FIX-02)', () => {
+      assert.equal(fs.existsSync(path.join(publicDir, 'work', 'index.html')), false);
     });
 
     it('renderProjectCard generator applies responsive srcset and DYNAMIC_CARD_SIZES from explicit DB metadata', () => {
@@ -179,8 +172,6 @@ describe('MONDO Phase 5D-C.2C: Image Optimization & Viewport Delivery', () => {
   describe('5. HTML Entrypoint Image Intrinsic Dimensions & Decoding', () => {
     const entrypoints = [
       'index.html',
-      'work/index.html',
-      'work/project.html',
       'privacy/index.html'
     ];
 

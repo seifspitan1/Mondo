@@ -92,7 +92,8 @@ test('renderProjectCard generates expected markup and metadata-driven srcset', (
   const html = renderProjectCard(localProject, 0);
 
   assert.match(html, /class="project-card"/);
-  assert.match(html, /href="\/work\/rainbow-orchard"/);
+  assert.match(html, /data-slug="rainbow-orchard"/);
+  assert.doesNotMatch(html, /href="\/work\//);
   assert.match(html, /rainbow-orchard-small\.webp 800w/);
   assert.match(html, /loading="eager"/); // index 0 is eager
   assert.doesNotMatch(html, /class="concept-label"/);

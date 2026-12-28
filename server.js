@@ -124,7 +124,7 @@ app.use((req, res, next) => {
   const lowerPath = String(req.path || '').toLowerCase();
   if (lowerPath === '/work/project' || lowerPath === '/work/project.html') {
     res.setHeader(NOINDEX_ROBOTS_HEADER.key, NOINDEX_ROBOTS_HEADER.value);
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.setHeader('Cache-Control', 'no-store');
   }
   next();
 });
@@ -150,8 +150,6 @@ const bundleMappings = {
   '/js/home.js': path.join(distDir, 'js', 'home.bundle.js'),
   '/js/site.js': path.join(distDir, 'js', 'site.bundle.js'),
   '/js/intro.js': path.join(distDir, 'js', 'intro.bundle.js'),
-  '/js/work.js': path.join(distDir, 'js', 'work.bundle.js'),
-  '/js/project.js': path.join(distDir, 'js', 'project.bundle.js'),
   '/js/admin.js': path.join(distDir, 'js', 'admin.bundle.js')
 };
 
@@ -166,6 +164,15 @@ for (const [routePath, bundleFilePath] of Object.entries(bundleMappings)) {
     next();
   });
 }
+
+// Permanent redirect for retired standalone /work archive variants (never matches /work/:slug)
+app.get(['/work', '/work/', '/work/index', '/work/index.html'], (req, res) => {
+  const rawUrl = String(req.originalUrl || req.url || '');
+  const qIdx = rawUrl.indexOf('?');
+  const search = qIdx >= 0 ? rawUrl.slice(qIdx) : '';
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.redirect(301, search ? `/${search}#work` : '/#work');
+});
 
 // 3. Serve static assets with appropriate caching
 app.use(express.static(publicDir, {
@@ -205,11 +212,6 @@ app.all('/work/:slug', (req, res, next) => {
     return handleProjectDocumentRequest(req, res, slug);
   }
   next();
-});
-
-app.get('/work', (req, res) => {
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-  res.sendFile(path.join(publicDir, 'work', 'index.html'));
 });
 
 app.get('/privacy', (req, res) => {

@@ -48,10 +48,9 @@ describe('MONDO — SCROLL REFINEMENT 01-R4: Match ShatormFX Scroll Experience',
 
     const publicPages = [
       'index.html',
-      'work/index.html',
-      'work/project.html',
       'privacy/index.html'
     ];
+    assert.equal(fs.existsSync(path.join(publicDir, 'work/project.html')), false);
 
     publicPages.forEach((pageRel) => {
       it(`public/${pageRel} does not contain .scroll-progress markup`, () => {

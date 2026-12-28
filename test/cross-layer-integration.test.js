@@ -110,10 +110,11 @@ test('Scenario A — Project Publishing: Full cross-layer lifecycle from Admin t
     assert.equal(publicData.ok, true);
     assert.equal(publicData.projects.length, 5);
 
-    // 2. Verify Work collection HTML rendering with public card component
+    // 2. Verify non-linking project card HTML rendering (MAINTENANCE-04A-FIX-03)
     const renderedCard = renderProjectCard(testProject, 0);
     assert.match(renderedCard, /Stellar Odyssey/);
-    assert.match(renderedCard, /href="\/work\/stellar-odyssey"/);
+    assert.match(renderedCard, /<article class="project-card" data-slug="stellar-odyssey"/);
+    assert.doesNotMatch(renderedCard, /href="\/work\//);
     assert.match(renderedCard, /cosmic-egg\.webp/);
     assert.match(renderedCard, /video-label/);
 

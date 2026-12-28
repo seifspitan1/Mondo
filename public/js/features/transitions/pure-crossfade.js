@@ -4,8 +4,6 @@
  * Replaces the legacy Quiet Mark black overlay + MONDO logo transition with a
  * genuine, opacity-only 340ms ease-in-out crossfade across supported public routes:
  *   - Homepage:        /
- *   - Work archive:    /work/
- *   - Project details: /work/:slug
  *   - Privacy:         /privacy/
  *
  * Architecture:
@@ -61,10 +59,8 @@ export function normalizeCrossfadePath(pathname) {
  * public routes eligible for Pure Crossfade.
  * Supported routes:
  *   - /
- *   - /work
- *   - /work/:slug
  *   - /privacy
- * Excludes /admin, /api, /media, /assets, /dist, and static files.
+ * Excludes retired /work, /work/:slug, /admin, /api, /media, /assets, /dist, and static files.
  *
  * @param {string} pathname
  * @returns {boolean}
@@ -75,17 +71,7 @@ export function isSupportedCrossfadeRoute(pathname) {
   if (norm.startsWith('/admin') || norm.startsWith('/api') || norm.startsWith('/media') || norm.startsWith('/assets') || norm.startsWith('/dist')) {
     return false;
   }
-  if (norm === '/' || norm === '/work' || norm === '/privacy') {
-    return true;
-  }
-  if (norm.startsWith('/work/')) {
-    const segments = norm.split('/').filter(Boolean);
-    if (segments.length === 2 && segments[0] === 'work') {
-      const slug = segments[1];
-      return Boolean(slug && !slug.includes('.') && !RESERVED_WORK_SEGMENTS.has(slug.toLowerCase()));
-    }
-  }
-  return false;
+  return norm === '/' || norm === '/privacy';
 }
 
 /**

@@ -40,9 +40,9 @@ describe('MONDO Phase 05-R1 — Homepage Project Thumbnails Monochrome-to-Color 
     const isolatedCssFiles = [
       'public/css/components/project-cards.css',
       'public/css/pages/work.css',
-      'public/css/pages/project.css',
       'public/css/pages/admin.css'
     ];
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/css/pages/project.css')), false);
     for (const rel of isolatedCssFiles) {
       const css = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
       assert.equal(css.includes('grayscale('), false, `${rel} must not contain grayscale() filter`);
@@ -50,11 +50,10 @@ describe('MONDO Phase 05-R1 — Homepage Project Thumbnails Monochrome-to-Color 
     }
 
     const nonHomeHtmlFiles = [
-      'public/work/index.html',
-      'public/work/project.html',
       'public/privacy/index.html',
       'public/admin/index.html'
     ];
+    assert.equal(fs.existsSync(path.join(ROOT_DIR, 'public/work/project.html')), false);
     for (const rel of nonHomeHtmlFiles) {
       const html = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
       assert.equal(html.includes('selected-work'), false, `${rel} must not contain .selected-work`);
